@@ -77,7 +77,7 @@ not spool them or keep a copy.
 The server announces, five times a minute, that it exists, what it is
 called and which port to connect to, to everyone on the segment.
 Clients announce nothing at all, which is one thing the peer-to-peer
-version could not say. `UITK_CHAT_NO_DISCOVERY=1` turns the announcement
+version could not say. `COMMS_CHAT_LAN_NO_DISCOVERY=1` turns the announcement
 off; every client then has to be told the address.
 
 ### Losing the server
@@ -123,14 +123,21 @@ The client daemon exposes the whole history, the roster and the send path
 over its Unix socket with no authentication of its own, so the socket
 **is** the authorisation boundary and is treated as one:
 
-* the directory holding it is created 0700 and its owner checked;
-* the socket is bound under umask 0177 and chmodded 0600, so there is no
-  window in which another user could connect;
-* a lock file stops a second daemon stealing the path from a running one,
-  rather than the older habit of removing the socket and hoping;
-* every accepted connection is checked with `SO_PEERCRED` and dropped
-  unless it comes from your own uid (or root, which can read the files
-  anyway).
+* the directory holding it is created 0700 and, where it is this
+  application's own (not /tmp or `$XDG_RUNTIME_DIR` itself), its owner
+  checked;
+* the socket is made mode 0600 (goframework.io's networking-connections);
+  for the instant between binding it and setting the mode it has the
+  umask's mode, and a connection made then is still checked as below;
+* a lock file (flock, LockFileEx) stops a second daemon stealing the path
+  from a running one, rather than the older habit of removing the socket
+  and hoping;
+* every accepted connection is checked against the system's record of who
+  made it (networking-connections/peer: `SO_PEERCRED` on Linux and
+  OpenBSD, `LOCAL_PEERCRED` on FreeBSD and macOS, `LOCAL_PEEREID` on
+  NetBSD, the peer process's token on Windows) and dropped unless it
+  comes from your own user (or root, which can read the files anyway). A
+  system that keeps no such record lets nobody in.
 
 Another user on the same machine cannot read your history or send
 messages as you.

@@ -5,9 +5,9 @@ import (
 	"testing"
 
 	"github.com/codemodify/comms-chat-lan/chat"
-	"github.com/codemodify/uitoolkit/a11y"
-	"github.com/codemodify/uitoolkit/style"
-	"github.com/codemodify/uitoolkit/widget"
+	"goframework.io/desktop-ui/a11y"
+	"goframework.io/desktop-ui/style"
+	"goframework.io/desktop-ui/widget"
 )
 
 // findIdentityBar is deliberately a Walk rather than a field read: Walk

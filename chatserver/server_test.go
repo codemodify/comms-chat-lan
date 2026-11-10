@@ -455,6 +455,7 @@ func TestAServerRestartKeepsTheConversation(t *testing.T) {
 		}
 		s := New(store, chatwire.NoDiscovery())
 		s.Port = -1
+		s.Host = "127.0.0.1"
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
 		go func() { done <- s.Run(ctx) }()
@@ -601,7 +602,7 @@ func assertNoUI(t *testing.T, pkg string) {
 	}
 	var offenders []string
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if strings.Contains(line, "uitoolkit") || strings.Contains(line, "paintengine2d") {
+		if isUIPackage(line) {
 			offenders = append(offenders, line)
 		}
 	}
@@ -621,4 +622,24 @@ func waitUntil(t *testing.T, what string, ok func() bool) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatalf("timed out waiting for %s", what)
+}
+
+// uiModules are the module paths of every user-interface toolkit this
+// application has been built on: goframework.io's desktop and terminal
+// toolkits and the painter, and the libraries before them.
+var uiModules = []string{
+	"goframework.io/desktop-ui", "goframework.io/terminal-ui", "goframework.io/graphics-paint2d",
+	"github.com/codemodify/uitoolkit", "github.com/codemodify/paintengine2d",
+	"github.com/rivo/tview", "github.com/gdamore/tcell",
+}
+
+// isUIPackage reports whether a package path belongs to one of them
+// (desktop-ui-widgets and terminal-ui-text among them).
+func isUIPackage(pkg string) bool {
+	for _, module := range uiModules {
+		if strings.HasPrefix(pkg, module) {
+			return true
+		}
+	}
+	return false
 }

@@ -65,18 +65,26 @@ bytes, your login name as a nickname, an avatar colour derived from the id
 up.
 
 ```sh
-comms-chat-lan-server -name "the office"       # what it calls itself
-comms-chat-lan-server -port 47772              # the default
-comms-chat-lan-clientd -server kestrel         # where multicast does not reach
-comms-chat-lan-clientd -nick sam               # a different name for this run
-comms-chat-lan-clientd -no-discovery           # listen for nothing
-comms-chat-lan-client-gui -light               # the light appearance
-UITK_THEME=win95 comms-chat-lan-client-gui     # any uitoolkit theme pack
-comms-chat-lan-client-gui -sample              # a window with sample data, no server at all
+comms-chat-lan-server --name "the office"      # what it calls itself
+comms-chat-lan-server --port 47772             # the default
+comms-chat-lan-clientd --server kestrel        # where multicast does not reach
+comms-chat-lan-clientd --nick sam              # a different name for this run
+comms-chat-lan-clientd --no-discovery          # listen for nothing
+comms-chat-lan-clientd help                    # every flag
+comms-chat-lan-client-gui --light              # the light appearance
+GOFRAMEWORK_DESKTOP_UI_THEME=win95 comms-chat-lan-client-gui   # any desktop-ui theme pack
+comms-chat-lan-client-gui --sample             # a window with sample data, no server at all
 ```
 
-Full list of environment variables:
-[docs/architecture.md](docs/architecture.md).
+The daemons' flags are long, with two dashes (goframework.io's
+cliflags); `help` lists them. Both daemons run by hand or as a service
+(systemd, the Windows service manager: goframework.io's app-as-service),
+and stop on Ctrl+C or SIGTERM.
+
+The application's own environment variables are `COMMS_CHAT_LAN_*`
+(`COMMS_CHAT_LAN_SERVER`, `COMMS_CHAT_LAN_SOCK`, ...; they were
+`UITK_CHAT_*` until 2026-11-10, and the old names are no longer read).
+Full list: [docs/architecture.md](docs/architecture.md).
 
 ## What it does
 
@@ -94,7 +102,7 @@ Full list of environment variables:
 * **Files and images**, offered and accepted or declined, relayed through
   the server. Nothing is written to your disk until you say yes.
 * **Notifications**, a tray icon, and a window that is keyboard-reachable
-  throughout and correct in every uitoolkit theme pack.
+  throughout and correct in every desktop-ui theme pack.
 
 ## Architecture, in a paragraph
 
@@ -106,12 +114,12 @@ server, enrols, says what it last saw and is told what it missed, and
 keeps a local copy so the front ends stay responsive and can read history
 while the server is unreachable. It exposes that copy over a Unix socket
 as JSON-RPC 2.0, one object per line. `comms-chat-lan-client-gui`
-(uitoolkit) and `comms-chat-lan-client-tui` (tview) are clients of that
-socket and nothing more — they open no network socket, parse no protocol
-and hold no state beyond what they are showing. Neither daemon links a
-user interface at all: `go list -deps` on either, piped through
-`grep uitoolkit`, is empty, and a test fails the build if that stops being
-true. See [docs/architecture.md](docs/architecture.md).
+(desktop-ui) and `comms-chat-lan-client-tui` (terminal-ui) are clients of
+that socket and nothing more — they open no network socket, parse no
+protocol and hold no state beyond what they are showing. Neither daemon
+links a user interface at all: `go list -deps` on either names no
+desktop-ui, terminal-ui or graphics-paint2d package, and a test fails the
+build if that stops being true. See [docs/architecture.md](docs/architecture.md).
 
 ## Discovery: what it is, and what it is not
 
@@ -137,8 +145,8 @@ added later as a second one without anything else moving.
 Where multicast does not cross the segment, tell the client instead:
 
 ```sh
-comms-chat-lan-clientd -server kestrel
-UITK_CHAT_SERVER=10.0.0.5:47772 comms-chat-lan-clientd
+comms-chat-lan-clientd --server kestrel
+COMMS_CHAT_LAN_SERVER=10.0.0.5:47772 comms-chat-lan-clientd
 ```
 
 ## Security: read this
@@ -155,7 +163,7 @@ What it *does* do: nothing leaves your machine until you send it; nothing
 is written to your disk from a file offer until you accept it, and then
 only under a fresh name inside your download directory; the client
 daemon's socket is mode 0600 and checks every connection against your own
-user id, so another user on the machine cannot read your history or send
+user, as the system records it (on Linux, the BSDs, macOS and Windows), so another user on the machine cannot read your history or send
 as you.
 
 The full position, including what the SHA-256 on a file transfer is and
@@ -172,24 +180,37 @@ and worth the two minutes.
 
 ## Built on
 
-[uitoolkit](https://github.com/codemodify/uitoolkit) — the Go desktop
-toolkit the window is written against, including its accessibility tree
-and its theme packs.
+[goframework.io](https://goframework.io), the owner's Go framework
+(standard library only), built against the local workspace (`go.work`,
+written by `goframework.io/tools/app-workspace.py`):
 
-The terminal front end uses [tview](https://github.com/rivo/tview) (MIT)
-over [tcell](https://github.com/gdamore/tcell) (Apache 2.0). Everything
-else is the Go standard library, `golang.org/x/net/ipv4` for multicast and
-`golang.org/x/sys/unix` for the socket options. All dependencies are
-permissively licensed.
+* the window: desktop-ui, desktop-ui-widgets (its transcript package is
+  the chat pane), desktop-ui-platform-all (Wayland, X11, the tray and
+  notifications, Win32, AppKit), desktop-ui-themes-all, desktop-ui-icons,
+  graphics-paint2d;
+* the terminal front end: terminal-ui, terminal-ui-widgets (its
+  transcript package), terminal-ui-text (the composer);
+* the daemons: cliflags, app-as-service, logging-config,
+  networking-connections (the socket) and its peer package (who is on the
+  other end), vfs-source-disk (the socket's lock, atomic writes, the
+  user's folders), xtend-user.
+
+The beacon still uses `golang.org/x/net/ipv4` and `golang.org/x/sys/unix`
+for its multicast socket: goframework has no general multicast socket yet
+(handover.md says what is missing).
 
 ## Testing
 
-Every test goes through `tools/testenv.sh`, which takes away the display
-and gives the process a private D-Bus bus. A uitoolkit test that reaches
-the real session bus opens a real window on whoever is running it.
+The tests open no window and no terminal: the desktop window is built
+offscreen (`GOFRAMEWORK_DESKTOP_UI_BACKEND=offscreen`, no tray, no
+notifications), the terminal UI runs on terminal-ui's terminal in memory
+(`uitest`), and every server a test starts listens on 127.0.0.1 with
+discovery off. `tools/testenv.sh` also takes the display and the session
+bus away; `TestAClientFindsAServerOverMulticast` in chatwire joins a real
+multicast group, so run it only where that is welcome.
 
 ```sh
-tools/testenv.sh go test ./...
+GOPROXY=off tools/testenv.sh go test ./...
 ```
 
 ## Licence

@@ -9,7 +9,7 @@ import (
 // seam in this package through which a desktop is reachable at all, and it
 // is deliberately a plain function value rather than a call into a UI
 // toolkit: that is what lets `go list -deps` on either daemon come back
-// with no uitoolkit package in it.
+// with no desktop-ui or terminal-ui package in it.
 //
 // comms-chat-lan-clientd leaves it nil. It only broadcasts the
 // chat.notify event, and each front end decides what to do with it — the

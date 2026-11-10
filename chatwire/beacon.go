@@ -11,6 +11,9 @@ import (
 	"sync"
 	"time"
 
+	// GAP: goframework has no general multicast socket (networking-rtp's
+	// Multicast is an RTP session's option, networking-dns's sockets are
+	// its own for 5353), so the beacon joins and sends through x/net.
 	"golang.org/x/net/ipv4"
 
 	"github.com/codemodify/comms-chat-lan/chat"
@@ -34,7 +37,7 @@ import (
 // discoverable only by this application's own clients. `avahi-browse` will
 // not show it. Where multicast does not reach — a client on another
 // segment, a VPN, a container network without a multicast route — the
-// client is told the address instead, with -server or UITK_CHAT_SERVER.
+// client is told the address instead, with -server or COMMS_CHAT_LAN_SERVER.
 const (
 	// BeaconGroup is the IPv4 multicast group. 239.192.0.0/14 is the
 	// IPv4 organisation-local scope (RFC 2365): it is routed inside a
@@ -82,7 +85,7 @@ type Beacon struct {
 }
 
 // NewBeacon is the beacon configured from the environment:
-// UITK_CHAT_IFACE pins the interface. A server calls [Beacon.Update] on
+// COMMS_CHAT_LAN_IFACE pins the interface. A server calls [Beacon.Update] on
 // it; a client leaves it silent and only listens.
 func NewBeacon() *Beacon {
 	return &Beacon{Iface: strings.TrimSpace(os.Getenv(chat.EnvIface)), Loopback: true}
@@ -154,6 +157,10 @@ func (b *Beacon) Run(ctx context.Context, ev DiscoveryEvents) error {
 	}
 	defer func() { _ = pc.Close() }()
 
+	// GAP: one socket on the group's port, shared with other processes,
+	// joined on every multicast interface, loopback as asked, TTL 1, and
+	// announcements sent out of each interface in turn: what a general
+	// multicast socket in the framework would give (see handover.md).
 	p := ipv4.NewPacketConn(pc)
 	ifaces := b.multicastInterfaces(ev)
 	joined := 0
@@ -281,7 +288,7 @@ func (b *Beacon) announce(p *ipv4.PacketConn, addr *net.UDPAddr, ifaces []net.In
 }
 
 // multicastInterfaces is every interface worth announcing on: up,
-// multicast-capable, and with an IPv4 address. UITK_CHAT_IFACE pins one.
+// multicast-capable, and with an IPv4 address. COMMS_CHAT_LAN_IFACE pins one.
 func (b *Beacon) multicastInterfaces(ev DiscoveryEvents) []net.Interface {
 	all, err := net.Interfaces()
 	if err != nil {

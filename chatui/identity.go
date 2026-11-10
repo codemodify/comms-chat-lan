@@ -2,12 +2,12 @@ package chatui
 
 import (
 	"github.com/codemodify/comms-chat-lan/chat"
-	"github.com/codemodify/paintengine2d"
-	"github.com/codemodify/uitoolkit/a11y"
-	"github.com/codemodify/uitoolkit/layout"
-	"github.com/codemodify/uitoolkit/platform"
-	"github.com/codemodify/uitoolkit/style"
-	"github.com/codemodify/uitoolkit/widget"
+	"goframework.io/desktop-ui/a11y"
+	"goframework.io/desktop-ui/layout"
+	"goframework.io/desktop-ui/platform"
+	"goframework.io/desktop-ui/style"
+	"goframework.io/desktop-ui/widget"
+	"goframework.io/graphics-paint2d"
 )
 
 // identityBar sits above the conversation list and says whose window this
@@ -65,25 +65,25 @@ func (b *identityBar) set(self chat.Identity, note string) {
 	b.Invalidate()
 }
 
-func (b *identityBar) Measure(c layout.Constraints) paintengine2d.Point {
+func (b *identityBar) Measure(c layout.Constraints) paint2d.Point {
 	lk := b.Look()
 	h := style.Dip(lk, idPadY)*2 + style.Dip(lk, idAvatar)
 	w := c.MaxW
 	if !c.HasMaxW() || w <= 0 {
 		w = style.Dip(lk, 220)
 	}
-	return paintengine2d.Pt(w, h)
+	return paint2d.Pt(w, h)
 }
 
-func (b *identityBar) Arrange(r paintengine2d.Rect) { b.SetBounds(r) }
+func (b *identityBar) Arrange(r paint2d.Rect) { b.SetBounds(r) }
 
-func (b *identityBar) Paint(ctx *paintengine2d.Context) {
+func (b *identityBar) Paint(ctx *paint2d.Context) {
 	lk := b.Look()
 	pal := lk.Palette()
 	r := b.LocalBounds()
 
 	if b.hover && b.onActivate != nil {
-		ctx.DrawRect(r, paintengine2d.Fill(pal.Highlight))
+		ctx.DrawRect(r, paint2d.Fill(pal.Highlight))
 	}
 	if b.Focused() {
 		lk.DrawFocusRing(ctx, r)
@@ -95,12 +95,12 @@ func (b *identityBar) Paint(ctx *paintengine2d.Context) {
 	bold := lk.BoldFont()
 	muted := lk.MutedFont()
 
-	circle := paintengine2d.XYWH(r.Min.X+padX, r.Min.Y+padY, av, av)
-	ctx.DrawOval(circle, paintengine2d.Fill(parseColor(b.color, pal.Accent)))
+	circle := paint2d.XYWH(r.Min.X+padX, r.Min.Y+padY, av, av)
+	ctx.DrawOval(circle, paint2d.Fill(parseColor(b.color, pal.Accent)))
 	mark := initials(b.nick)
 	mw := bold.Advance(mark)
 	bold.Draw(ctx, mark,
-		paintengine2d.Pt(circle.Min.X+(av-mw)/2, circle.Min.Y+(av-bold.Height())/2),
+		paint2d.Pt(circle.Min.X+(av-mw)/2, circle.Min.Y+(av-bold.Height())/2),
 		pal.TextOnAccent)
 
 	x := circle.Max.X + style.Dip(lk, idGap)
@@ -108,9 +108,9 @@ func (b *identityBar) Paint(ctx *paintengine2d.Context) {
 	if textW < 0 {
 		textW = 0
 	}
-	bold.Draw(ctx, bold.Fit(b.nick, textW), paintengine2d.Pt(x, r.Min.Y+padY), pal.Text)
+	bold.Draw(ctx, bold.Fit(b.nick, textW), paint2d.Pt(x, r.Min.Y+padY), pal.Text)
 	muted.Draw(ctx, muted.Fit(b.note, textW),
-		paintengine2d.Pt(x, r.Min.Y+padY+bold.Height()+style.Dip(lk, 1)), pal.TextMuted)
+		paint2d.Pt(x, r.Min.Y+padY+bold.Height()+style.Dip(lk, 1)), pal.TextMuted)
 }
 
 func (b *identityBar) MouseEnter() { b.hover = true; b.Invalidate() }

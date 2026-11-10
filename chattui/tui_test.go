@@ -9,14 +9,16 @@ import (
 	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chatclientd"
 	"github.com/codemodify/comms-chat-lan/chatwire"
-	"github.com/gdamore/tcell/v2"
+	"goframework.io/terminal-ui/uitest"
 )
 
 // newTestUI starts a whole daemon in this process, with discovery off so
-// the test never touches the real network, and points a terminal UI at it.
-func newTestUI(t *testing.T) (*UI, *chat.Client) {
+// the test never touches the real network, and points a terminal UI at it,
+// in an app on a terminal in memory (uitest) that the test starts when it
+// wants the loop.
+func newTestUI(t *testing.T) (*UI, *chat.Client, *uitest.Driver) {
 	t.Helper()
-	t.Setenv("UITK_CHAT_HOME", t.TempDir())
+	t.Setenv(chat.EnvHome, t.TempDir())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	socket, stop, err := chatclientd.StartInProcess(ctx, chatwire.NoDiscovery())
@@ -35,11 +37,21 @@ func newTestUI(t *testing.T) (*UI, *chat.Client) {
 		stop()
 		cancel()
 	})
-	return New(cli), cli
+	driver := uitest.NewDriver(t, uitest.Size(120, 34))
+	return New(driver.App, cli), cli, driver
+}
+
+// transcriptText is the pane's entries as lines of text.
+func (u *UI) transcriptText() string {
+	var lines []string
+	for _, e := range u.entries {
+		lines = append(lines, entryText(e))
+	}
+	return strings.Join(lines, "\n")
 }
 
 func TestTheTerminalUIShowsTheConversationItIsGiven(t *testing.T) {
-	u, cli := newTestUI(t)
+	u, cli, _ := newTestUI(t)
 
 	if _, err := cli.JoinRoom("general"); err != nil {
 		t.Fatal(err)
@@ -49,21 +61,20 @@ func TestTheTerminalUIShowsTheConversationItIsGiven(t *testing.T) {
 	}
 	u.reloadAll()
 
-	if n := u.list.GetItemCount(); n != 1 {
-		t.Fatalf("%d conversations in the list, want 1", n)
+	if len(u.convs) != 1 {
+		t.Fatalf("%d conversations in the list, want 1", len(u.convs))
 	}
-	main, _ := u.list.GetItemText(0)
-	if !strings.Contains(main, "general") {
-		t.Fatalf("the room is not in the list: %q", main)
+	if !strings.Contains(convTitle(u.convs[0]), "general") {
+		t.Fatalf("the room is not in the list: %q", convTitle(u.convs[0]))
 	}
 	u.selectIndex(0)
-	if got := u.log.GetText(true); !strings.Contains(got, "good morning") {
+	if got := u.transcriptText(); !strings.Contains(got, "good morning") {
 		t.Fatalf("the transcript does not hold the message:\n%s", got)
 	}
 }
 
 func TestSlashCommandsReachTheDaemon(t *testing.T) {
-	u, cli := newTestUI(t)
+	u, cli, _ := newTestUI(t)
 
 	u.submit("/join general")
 	rooms, err := cli.Rooms()
@@ -92,13 +103,13 @@ func TestSlashCommandsReachTheDaemon(t *testing.T) {
 }
 
 func TestAnUnknownCommandSaysSoRatherThanSendingIt(t *testing.T) {
-	u, cli := newTestUI(t)
+	u, cli, _ := newTestUI(t)
 	u.submit("/join general")
 	u.selectConv(chat.RoomConv("general"))
 	u.selectIndex(0)
 
 	u.submit("/nonsense")
-	if got := u.log.GetText(true); !strings.Contains(got, "no such command") {
+	if got := u.transcriptText(); !strings.Contains(got, "no such command") {
 		t.Fatalf("no complaint about an unknown command:\n%s", got)
 	}
 	msgs, _ := cli.Messages(chat.RoomConv("general"), 0)
@@ -107,11 +118,11 @@ func TestAnUnknownCommandSaysSoRatherThanSendingIt(t *testing.T) {
 	}
 }
 
-// TestTheTerminalUIDrawsOnASimulatedTerminal runs the real event loop
-// against tcell's simulation screen, so the layout is exercised without a
-// terminal and without touching the one the tests are running in.
+// TestTheTerminalUIDrawsOnASimulatedTerminal runs the real event loop on
+// uitest's terminal in memory, so the layout and the keys are exercised
+// without a terminal and without touching the one the tests run in.
 func TestTheTerminalUIDrawsOnASimulatedTerminal(t *testing.T) {
-	u, cli := newTestUI(t)
+	u, cli, driver := newTestUI(t)
 	if _, err := cli.JoinRoom("standup"); err != nil {
 		t.Fatal(err)
 	}
@@ -119,91 +130,39 @@ func TestTheTerminalUIDrawsOnASimulatedTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	screen := tcell.NewSimulationScreen("UTF-8")
-	if err := screen.Init(); err != nil {
-		t.Fatal(err)
-	}
-	screen.SetSize(120, 34)
-	u.app.SetScreen(screen)
+	driver.Start(u.Root())
+	driver.App.Do(u.Start)
+	driver.Wait(shows(driver, "standup", "Conversations", "morning", "Ctrl+G keys and commands"))
+	t.Logf("the first screen:\n%s", driver.Screen())
 
-	done := make(chan error, 1)
-	go func() { done <- u.Run() }()
-	t.Cleanup(func() {
-		u.app.Stop()
-		select {
-		case <-done:
-		case <-time.After(3 * time.Second):
-		}
+	// Typing in the composer and Enter sends.
+	driver.Type("on my way")
+	driver.Press("enter")
+	driver.Wait(func() bool {
+		msgs, _ := cli.Messages(chat.RoomConv("standup"), 0)
+		return len(msgs) == 2 && msgs[1].Body == "on my way"
 	})
-
-	if !waitForText(t, u, screen, "standup", 5*time.Second) {
-		t.Fatalf("the room never appeared on screen:\n%s", u.snapshot(screen))
-	}
-	if !waitForText(t, u, screen, "Conversations", 3*time.Second) {
-		t.Fatalf("the sidebar never drew:\n%s", u.snapshot(screen))
-	}
+	driver.Wait(shows(driver, "on my way"))
 
 	// Ctrl+G is the one key a new user is told about, so it had better
 	// put the help up.
-	screen.InjectKey(tcell.KeyCtrlG, 0, tcell.ModCtrl)
-	if !waitForText(t, u, screen, "Keys and commands", 3*time.Second) {
-		t.Fatalf("Ctrl+G did not open the help:\n%s", u.snapshot(screen))
-	}
+	driver.Press("ctrl+g")
+	driver.Wait(shows(driver, "Keys and commands"))
 	// And Escape had better take it away again.
-	screen.InjectKey(tcell.KeyEscape, 0, tcell.ModNone)
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if !strings.Contains(u.snapshot(screen), "Keys and commands") {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatalf("Escape did not close the help:\n%s", u.snapshot(screen))
+	driver.Press("escape")
+	driver.Wait(func() bool { return !strings.Contains(driver.Screen(), "Keys and commands") })
 }
 
-func waitForText(t *testing.T, u *UI, s tcell.SimulationScreen, want string, d time.Duration) bool {
-	t.Helper()
-	deadline := time.Now().Add(d)
-	for time.Now().Before(deadline) {
-		if strings.Contains(u.snapshot(s), want) {
-			return true
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	return false
-}
-
-// snapshot reads the simulation screen from tview's own goroutine.
-// SimulationScreen.GetContents hands back the live cell slice, which the
-// draw goroutine is still writing to, so reading it from the test
-// goroutine is a genuine data race in anybody's test. Queueing the read
-// onto the loop serialises it with the drawing.
-func (u *UI) snapshot(s tcell.SimulationScreen) string {
-	ch := make(chan string, 1)
-	go u.app.QueueUpdate(func() { ch <- screenText(s) })
-	select {
-	case text := <-ch:
-		return text
-	case <-time.After(3 * time.Second):
-		return ""
-	}
-}
-
-func screenText(s tcell.SimulationScreen) string {
-	cells, w, h := s.GetContents()
-	var b strings.Builder
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			r := cells[y*w+x].Runes
-			if len(r) == 0 || r[0] == 0 {
-				b.WriteByte(' ')
-				continue
+func shows(driver *uitest.Driver, texts ...string) func() bool {
+	return func() bool {
+		screen := driver.Screen()
+		for _, text := range texts {
+			if !strings.Contains(screen, text) {
+				return false
 			}
-			b.WriteRune(r[0])
 		}
-		b.WriteByte('\n')
+		return true
 	}
-	return b.String()
 }
 
 func TestHumanSizeReadsLikeASize(t *testing.T) {
@@ -235,7 +194,7 @@ func TestAMessageLineShowsWhetherItGotThere(t *testing.T) {
 	} {
 		m := base
 		m.State = state
-		if got := messageLine(m, self, nil); !strings.Contains(got, want) {
+		if got := entryText(messageEntry(m, self, nil)); !strings.Contains(got, want) {
 			t.Errorf("state %q renders as %q, want it to mention %q", state, got, want)
 		}
 	}
@@ -243,7 +202,7 @@ func TestAMessageLineShowsWhetherItGotThere(t *testing.T) {
 	// know, and pretending would be a lie in the one place it matters.
 	theirs := base
 	theirs.From, theirs.Mine, theirs.State = "bbbb", false, chat.StateDelivered
-	if got := messageLine(theirs, self, nil); strings.Contains(got, "✓") {
+	if got := entryText(messageEntry(theirs, self, nil)); strings.Contains(got, "✓") {
 		t.Errorf("an incoming message claims delivery: %q", got)
 	}
 }

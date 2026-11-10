@@ -9,9 +9,10 @@
 //	comms-chat-lan-clientd &
 //	comms-chat-lan-client-tui
 //
-//	UITK_CHAT_SOCK=/tmp/chat.sock comms-chat-lan-client-tui
+//	COMMS_CHAT_LAN_SOCK=/tmp/chat.sock comms-chat-lan-client-tui
 //
-// Ctrl+G lists every key and every command.
+// Ctrl+G lists every key and every command. Built on goframework.io's
+// terminal-ui.
 package main
 
 import (
@@ -23,6 +24,7 @@ import (
 
 	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chattui"
+	ui "goframework.io/terminal-ui"
 )
 
 func main() {
@@ -37,7 +39,10 @@ func main() {
 	}
 	defer func() { _ = cli.Close() }()
 
-	if err := chattui.New(cli).Run(); err != nil {
+	app := ui.New(ui.Options{Mouse: ui.MouseClicks, Title: "comms-chat-lan"})
+	view := chattui.New(app, cli)
+	app.Do(view.Start)
+	if err := app.Run(view.Root()); err != nil {
 		log.Fatalf("comms-chat-lan-client-tui: %v", err)
 	}
 }

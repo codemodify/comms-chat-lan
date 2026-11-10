@@ -1,11 +1,11 @@
 package chatui
 
 import (
-	"github.com/codemodify/paintengine2d"
-	"github.com/codemodify/uitoolkit/layout"
-	"github.com/codemodify/uitoolkit/platform"
-	"github.com/codemodify/uitoolkit/widget"
-	"github.com/codemodify/uitoolkit/widgets"
+	"goframework.io/desktop-ui-widgets"
+	"goframework.io/desktop-ui/layout"
+	"goframework.io/desktop-ui/platform"
+	"goframework.io/desktop-ui/widget"
+	"goframework.io/graphics-paint2d"
 )
 
 // shortcutRoot wraps the whole window so keys that belong to the
@@ -34,20 +34,20 @@ func newShortcutRoot(sess *session, child widget.Component, onKey func(widget.Ke
 	return s
 }
 
-func (s *shortcutRoot) Measure(c layout.Constraints) paintengine2d.Point {
+func (s *shortcutRoot) Measure(c layout.Constraints) paint2d.Point {
 	return s.Children()[0].Measure(c)
 }
 
-func (s *shortcutRoot) Arrange(r paintengine2d.Rect) {
+func (s *shortcutRoot) Arrange(r paint2d.Rect) {
 	s.SetBounds(r)
-	s.Children()[0].Arrange(paintengine2d.XYWH(0, 0, r.Dx(), r.Dy()))
+	s.Children()[0].Arrange(paint2d.XYWH(0, 0, r.Dx(), r.Dy()))
 	if !s.ready && s.Host() != nil && s.onReady != nil {
 		s.ready = true
 		s.onReady(s)
 	}
 }
 
-func (s *shortcutRoot) Paint(*paintengine2d.Context) {}
+func (s *shortcutRoot) Paint(*paint2d.Context) {}
 
 func (s *shortcutRoot) KeyPress(e widget.KeyEvent) bool {
 	return s.onKey != nil && s.onKey(e)
@@ -82,17 +82,17 @@ func (s *session) handleKey(e widget.KeyEvent) bool {
 		s.composer.RequestFocus()
 		return true
 	case platform.KeyPageUp:
-		s.scroll.ScrollBy(-s.pageStep())
+		s.script.Scroll(-s.pageStep())
 		return true
 	case platform.KeyPageDown:
-		s.scroll.ScrollBy(s.pageStep())
+		s.script.Scroll(s.pageStep())
 		return true
 	}
 	return false
 }
 
 func (s *session) pageStep() float32 {
-	if h := s.scroll.Bounds().Dy(); h > 0 {
+	if h := s.script.Bounds().Dy(); h > 0 {
 		return h * 0.8
 	}
 	return 200

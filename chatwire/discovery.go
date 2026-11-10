@@ -153,7 +153,7 @@ func isHex(s string) bool {
 	return len(s) > 0
 }
 
-// noDiscovery is the Discovery used when UITK_CHAT_NO_DISCOVERY is set, or
+// noDiscovery is the Discovery used when COMMS_CHAT_LAN_NO_DISCOVERY is set, or
 // when a client was told where the server is: it announces nothing and
 // hears nothing, so both daemons are usable — and testable — on a network
 // where multicast is unwelcome or does not cross the segment.

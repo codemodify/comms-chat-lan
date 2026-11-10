@@ -1,8 +1,8 @@
-// Package chattui is comms-chat-lan's terminal front end. It is a client
-// of comms-chat-lan-clientd over the same Unix socket and the same
-// JSON-RPC as the desktop UI, and it holds no business logic: everything
-// it shows came from a method call, and everything it changes is a
-// method call.
+// Package chattui is comms-chat-lan's terminal front end, on
+// goframework.io's terminal-ui. It is a client of comms-chat-lan-clientd
+// over the same Unix socket and the same JSON-RPC as the desktop UI, and
+// it holds no business logic: everything it shows came from a method
+// call, and everything it changes is a method call.
 //
 // It is meant to be used over ssh for a whole working day, so it is
 // entirely keyboard-driven, it redraws only what changed, and it survives
@@ -17,21 +17,33 @@ import (
 	"time"
 
 	"github.com/codemodify/comms-chat-lan/chat"
-	"github.com/gdamore/tcell/v2"
-	"github.com/rivo/tview"
+	colors "goframework.io/terminal-colors"
+	ui "goframework.io/terminal-ui"
+	text "goframework.io/terminal-ui-text"
+	widgets "goframework.io/terminal-ui-widgets"
+	"goframework.io/terminal-ui-widgets/transcript"
+	"goframework.io/terminal/cells"
 )
 
-// UI is the whole terminal front end.
+// UI is the whole terminal front end. Its widgets belong to the app's
+// goroutine: what arrives from the daemon is handed to it with App.Do.
 type UI struct {
-	app    *tview.Application
+	app    *ui.App
 	client *chat.Client
 
-	pages    *tview.Pages
-	list     *tview.List
-	log      *tview.TextView
-	input    *tview.InputField
-	status   *tview.TextView
-	headline *tview.TextView
+	root     ui.Widget
+	list     *widgets.List
+	pane     *transcript.Transcript
+	composer *text.TextArea
+	status   *widgets.StatusBar
+	headline *widgets.Label
+
+	// entries is what the pane shows: the conversation, then the lines
+	// this UI wrote itself (note), which the next reload drops.
+	entries []transcript.TranscriptEntry
+	// colorOf is each entry's sender's colour, by key, for the mark the
+	// pane paints in its gutter.
+	colorOf map[string]string
 
 	mu      sync.Mutex
 	convs   []chat.Conversation
@@ -46,13 +58,22 @@ type UI struct {
 	// lastTyping throttles the typing.set calls: one keystroke is not one
 	// round trip, and over ssh that matters.
 	lastTyping time.Time
+	notes      int // the lines note wrote, for their keys
 }
 
-// New builds the terminal UI over a connected client.
-func New(cli *chat.Client) *UI {
+// The keys this UI's commands are bound to; Ctrl+G lists them.
+const (
+	listWidth  = 32
+	gutter     = 2  // the sender's mark, and a blank
+	scrollStep = 10 // Ctrl+U, Ctrl+D
+)
+
+// New builds the terminal UI over a connected client, in app.
+func New(app *ui.App, cli *chat.Client) *UI {
 	u := &UI{
-		app:      tview.NewApplication(),
+		app:      app,
 		client:   cli,
+		colorOf:  map[string]string{},
 		typing:   map[chat.ConversationID][]chat.PeerID{},
 		peerName: map[chat.PeerID]string{},
 		up:       true,
@@ -62,57 +83,80 @@ func New(cli *chat.Client) *UI {
 }
 
 func (u *UI) build() {
-	u.headline = tview.NewTextView().SetDynamicColors(true)
-	u.headline.SetTextAlign(tview.AlignLeft)
+	u.headline = widgets.NewLabel("")
+	u.headline.SetTruncate(widgets.TruncateEnd)
 
-	u.list = tview.NewList().ShowSecondaryText(true)
-	u.list.SetBorder(true).SetTitle(" Conversations ")
-	u.list.SetChangedFunc(func(i int, _, _ string, _ rune) { u.selectIndex(i) })
-
-	u.log = tview.NewTextView().
-		SetDynamicColors(true).
-		SetWordWrap(true).
-		SetScrollable(true)
-	u.log.SetBorder(true)
-	u.log.SetChangedFunc(func() { u.app.Draw() })
-
-	u.input = tview.NewInputField().SetLabel("> ")
-	u.input.SetFieldWidth(0)
-	u.input.SetDoneFunc(func(key tcell.Key) {
-		if key != tcell.KeyEnter {
-			return
-		}
-		text := strings.TrimSpace(u.input.GetText())
-		u.input.SetText("")
-		if text == "" {
-			return
-		}
-		u.submit(text)
+	u.list = widgets.NewList(0, u.paintConv)
+	u.list.SetBorder(true, "Conversations")
+	u.list.SetWidth(ui.Cells(listWidth))
+	u.list.OnSelect(func(i int) { u.selectIndex(i) })
+	u.list.OnActivate(func(i int) {
+		u.selectIndex(i)
+		u.composer.Focus()
 	})
-	u.input.SetChangedFunc(func(text string) { u.noteTyping(text != "") })
 
-	u.status = tview.NewTextView().SetDynamicColors(true)
+	u.pane = transcript.NewTranscript()
+	u.pane.SetBorder(true, "")
+	u.pane.SetGutter(gutter)
+	u.pane.SetEntryPaint(u.paintMark)
+	u.pane.SetEmpty("Nothing selected yet.")
 
-	right := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(u.headline, 1, 0, false).
-		AddItem(u.log, 0, 1, false).
-		AddItem(u.input, 1, 0, true)
+	u.composer = text.NewTextArea("")
+	u.composer.SetRows(1, 4)
+	u.composer.SetWidth(ui.Fill(1))
+	u.composer.OnSubmit(func(typed string) {
+		typed = strings.TrimSpace(typed)
+		u.composer.SetText("")
+		if typed != "" {
+			u.submit(typed)
+		}
+	})
+	u.composer.OnChange(func(typed string) { u.noteTyping(typed != "") })
+	prompt := widgets.NewLabel("> ")
+	input := ui.Row(prompt, u.composer)
 
-	body := tview.NewFlex().
-		AddItem(u.list, 32, 0, false).
-		AddItem(right, 0, 1, true)
+	u.status = widgets.NewStatusBar()
 
-	root := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(body, 0, 1, true).
-		AddItem(u.status, 1, 0, false)
+	right := ui.Column(u.headline, u.pane, input)
+	right.SetWidth(ui.Fill(1))
+	body := ui.Row(u.list, right)
+	body.SetHeight(ui.Fill(1))
+	u.root = ui.Column(body, u.status)
 
-	u.pages = tview.NewPages().AddPage("main", root, true, true)
-	u.app.SetRoot(u.pages, true)
-	u.app.SetInputCapture(u.keys)
+	// Enter sends, as the single-line composer always did; Alt+Enter
+	// starts a line (Shift+Enter where the terminal tells it apart).
+	u.app.Bind("textarea.submit", "enter")
+	u.app.Retitle("textarea.submit", "Send")
+	u.app.Bind("edit.newline", "alt+enter", "shift+enter")
+	// Ctrl+U and Ctrl+D page the transcript without leaving the composer,
+	// where the cursor spends its life: the text area's own commands on
+	// them (delete to the line's start, delete forward) give them up;
+	// Delete still deletes forward.
+	u.app.Bind("edit.deleteToLineStart")
+	u.app.Bind("edit.deleteForward", "delete")
+	for _, command := range []ui.Command{
+		{Name: "chat.join", Title: "Join a room", Keys: []string{"ctrl+n"}, Run: func() {
+			u.prompt("Join room", "", func(s string) { u.submit("/join " + s) })
+		}},
+		{Name: "chat.help", Title: "Keys and commands", Keys: []string{"ctrl+g"}, Run: u.showHelp},
+		{Name: "chat.presence", Title: "Presence", Keys: []string{"ctrl+p"}, Run: u.cyclePresence},
+		{Name: "chat.scrollUp", Title: "Scroll up", Keys: []string{"ctrl+u"}, Hidden: true, Run: func() { u.pane.Scroll(-scrollStep) }},
+		{Name: "chat.scrollDown", Title: "Scroll down", Keys: []string{"ctrl+d"}, Hidden: true, Run: func() { u.pane.Scroll(scrollStep) }},
+		// Alt+Up / Alt+Down move between conversations from anywhere, so
+		// the hands never leave the composer.
+		{Name: "chat.previous", Title: "Previous", Keys: []string{"alt+up"}, Hidden: true, Run: func() { u.moveSelection(-1) }},
+		{Name: "chat.next", Title: "Next", Keys: []string{"alt+down"}, Hidden: true, Run: func() { u.moveSelection(1) }},
+	} {
+		u.app.AddCommand(command)
+	}
 }
 
-// Run connects the event stream and blocks until the user quits.
-func (u *UI) Run() error {
+// Root is the UI's widget, to run in the app.
+func (u *UI) Root() ui.Widget { return u.root }
+
+// Start connects the event stream, shows what the daemon has and puts
+// the cursor in the composer. It runs on the app's goroutine (App.Do).
+func (u *UI) Start() {
 	u.client.OnEvent(u.onEvent)
 	u.client.AutoReconnect(func(up bool) {
 		u.mu.Lock()
@@ -125,16 +169,14 @@ func (u *UI) Run() error {
 			u.drawStatus()
 		})
 	})
+	u.composer.Focus()
 	u.reloadAll()
-	return u.app.Run()
 }
 
-// post runs fn on the tview goroutine. Everything that arrives from the
-// daemon arrives on the client's reader goroutine, and tview is not safe
-// to touch from there.
-func (u *UI) post(fn func()) {
-	go u.app.QueueUpdateDraw(fn)
-}
+// post runs fn on the app's goroutine. Everything that arrives from the
+// daemon arrives on the client's reader goroutine, and the widgets are
+// not safe to touch from there.
+func (u *UI) post(fn func()) { u.app.Do(fn) }
 
 // ------------------------------------------------------------------ events
 
@@ -165,103 +207,47 @@ func (u *UI) onEvent(ev chat.Event) {
 		u.post(u.drawHeadline)
 	case chat.EventTransfer:
 		u.post(func() {
-			if ev.Transfer != nil {
-				u.note(transferLine(*ev.Transfer))
-			}
 			u.reloadMessages()
+			if ev.Transfer != nil {
+				u.note(transferTone(*ev.Transfer), transferLine(*ev.Transfer))
+			}
 		})
 	case chat.EventNotify:
 		// The terminal's own notification: a bell, once, and a line in
-		// the status bar. Anything more elaborate belongs to a terminal
+		// the transcript. Anything more elaborate belongs to a terminal
 		// emulator, not to us.
 		u.post(func() {
+			// GAP: terminal-ui has no bell; BEL is written past the
+			// renderer, on the app's goroutine so it cannot split a
+			// frame's escape sequence. Wanted: App.Bell().
 			fmt.Print("\a")
-			u.note("[yellow]" + ev.Title + ":[-] " + ev.Body)
+			u.note(widgets.ToneWarning, ev.Title+": "+ev.Body)
 		})
 	}
 }
 
 func removePeer(list []chat.PeerID, id chat.PeerID) []chat.PeerID {
-	out := list[:0]
+	out := make([]chat.PeerID, 0, len(list))
 	for _, p := range list {
 		if p != id {
 			out = append(out, p)
 		}
 	}
-	return append([]chat.PeerID(nil), out...)
+	return out
 }
 
 // ------------------------------------------------------------------ keys
 
-func (u *UI) keys(ev *tcell.EventKey) *tcell.EventKey {
-	switch ev.Key() {
-	case tcell.KeyCtrlC:
-		u.app.Stop()
-		return nil
-	case tcell.KeyTab:
-		u.cycleFocus(1)
-		return nil
-	case tcell.KeyBacktab:
-		u.cycleFocus(-1)
-		return nil
-	case tcell.KeyCtrlN:
-		u.prompt("Join room", "", func(s string) { u.submit("/join " + s) })
-		return nil
-	case tcell.KeyCtrlG:
-		u.showHelp()
-		return nil
-	case tcell.KeyCtrlP:
-		u.cyclePresence()
-		return nil
-	case tcell.KeyCtrlU:
-		// Page the transcript without leaving the composer, which is
-		// where the cursor spends its life.
-		row, _ := u.log.GetScrollOffset()
-		u.log.ScrollTo(row-10, 0)
-		return nil
-	case tcell.KeyCtrlD:
-		row, _ := u.log.GetScrollOffset()
-		u.log.ScrollTo(row+10, 0)
-		return nil
-	}
-	switch ev.Rune() {
-	case 0:
-	}
-	// Alt+Up / Alt+Down move between conversations from anywhere, so the
-	// hands never leave the composer.
-	if ev.Modifiers()&tcell.ModAlt != 0 {
-		switch ev.Key() {
-		case tcell.KeyUp:
-			u.moveSelection(-1)
-			return nil
-		case tcell.KeyDown:
-			u.moveSelection(1)
-			return nil
-		}
-	}
-	return ev
-}
-
-func (u *UI) cycleFocus(dir int) {
-	order := []tview.Primitive{u.input, u.list, u.log}
-	cur := u.app.GetFocus()
-	at := 0
-	for i, p := range order {
-		if p == cur {
-			at = i
-		}
-	}
-	at = (at + dir + len(order)) % len(order)
-	u.app.SetFocus(order[at])
-}
-
 func (u *UI) moveSelection(delta int) {
-	n := u.list.GetItemCount()
+	u.mu.Lock()
+	n := len(u.convs)
+	u.mu.Unlock()
 	if n == 0 {
 		return
 	}
-	i := (u.list.GetCurrentItem() + delta + n) % n
-	u.list.SetCurrentItem(i)
+	i := (u.list.Selected() + delta + n) % n
+	u.list.SetSelected(i)
+	u.selectIndex(i)
 }
 
 func (u *UI) cyclePresence() {
@@ -281,7 +267,7 @@ func (u *UI) cyclePresence() {
 		u.mu.Unlock()
 		u.drawStatus()
 	} else {
-		u.note("[red]" + err.Error())
+		u.fail(err)
 	}
 }
 
@@ -294,11 +280,11 @@ func (u *UI) submit(text string) {
 	if !strings.HasPrefix(text, "/") {
 		conv := u.currentConv()
 		if conv == "" {
-			u.note("[yellow]pick a conversation first (Tab, then the arrows)")
+			u.warn("pick a conversation first (Tab, then the arrows)")
 			return
 		}
 		if _, err := u.client.Send(conv, text); err != nil {
-			u.note("[red]" + err.Error())
+			u.fail(err)
 		}
 		u.noteTyping(false)
 		return
@@ -313,12 +299,12 @@ func (u *UI) submit(text string) {
 		u.showHelp()
 	case "/join":
 		if arg == "" {
-			u.note("[yellow]usage: /join <room>")
+			u.warn("usage: /join <room>")
 			return
 		}
 		room, err := u.client.JoinRoom(arg)
 		if err != nil {
-			u.note("[red]" + err.Error())
+			u.fail(err)
 			return
 		}
 		u.reloadConvs()
@@ -329,17 +315,17 @@ func (u *UI) submit(text string) {
 			arg = conv.Room()
 		}
 		if arg == "" {
-			u.note("[yellow]usage: /leave <room>")
+			u.warn("usage: /leave <room>")
 			return
 		}
 		if err := u.client.LeaveRoom(arg); err != nil {
-			u.note("[red]" + err.Error())
+			u.fail(err)
 			return
 		}
 		u.reloadConvs()
 	case "/nick":
 		if arg == "" {
-			u.note("[yellow]usage: /nick <name>")
+			u.warn("usage: /nick <name>")
 			return
 		}
 		u.mu.Lock()
@@ -348,7 +334,7 @@ func (u *UI) submit(text string) {
 		id.Nick = arg
 		out, err := u.client.SetIdentity(id)
 		if err != nil {
-			u.note("[red]" + err.Error())
+			u.fail(err)
 			return
 		}
 		u.mu.Lock()
@@ -359,17 +345,17 @@ func (u *UI) submit(text string) {
 		u.showPeers()
 	case "/send":
 		if arg == "" {
-			u.note("[yellow]usage: /send <path to a file>")
+			u.warn("usage: /send <path to a file>")
 			return
 		}
 		conv := u.currentConv()
 		if conv == "" || conv.IsRoom() {
-			u.note("[yellow]files go to one peer, not to a room")
+			u.warn("files go to one peer, not to a room")
 			return
 		}
 		go func() {
 			if _, err := u.client.OfferFile(conv, arg); err != nil {
-				u.post(func() { u.note("[red]" + err.Error()) })
+				u.post(func() { u.fail(err) })
 			}
 		}()
 	case "/accept", "/decline":
@@ -379,9 +365,9 @@ func (u *UI) submit(text string) {
 	case "/status":
 		u.showStatus()
 	case "/quit":
-		u.app.Stop()
+		u.app.Quit()
 	default:
-		u.note("[yellow]no such command: " + cmd + "  (/help)")
+		u.warn("no such command: " + cmd + "  (/help)")
 	}
 }
 
@@ -391,7 +377,7 @@ func (u *UI) submit(text string) {
 func (u *UI) answerTransfer(accept bool, id string) {
 	list, err := u.client.Transfers()
 	if err != nil {
-		u.note("[red]" + err.Error())
+		u.fail(err)
 		return
 	}
 	var pick chat.Transfer
@@ -408,7 +394,7 @@ func (u *UI) answerTransfer(accept bool, id string) {
 		break
 	}
 	if !found {
-		u.note("[yellow]no file offer is waiting")
+		u.warn("no file offer is waiting")
 		return
 	}
 	if accept {
@@ -417,16 +403,14 @@ func (u *UI) answerTransfer(accept bool, id string) {
 		err = u.client.DeclineFile(pick.ID, "declined")
 	}
 	if err != nil {
-		u.note("[red]" + err.Error())
+		u.fail(err)
 	}
 }
 
 // ------------------------------------------------------------- the panels
 
-func (u *UI) showHelp() {
-	u.showText(" Keys and commands ", strings.TrimSpace(`
-[::b]Keys[-::-]
-  Tab / Shift+Tab   move between the composer, the list and the transcript
+const helpText = `Keys
+  Tab / Shift+Tab   move between the list, the transcript and the composer
   Alt+Up / Alt+Down previous / next conversation, without leaving the composer
   Ctrl+U / Ctrl+D   scroll the transcript up / down
   Ctrl+N            join a room
@@ -435,7 +419,7 @@ func (u *UI) showHelp() {
   Ctrl+C            quit
   Escape            close a panel
 
-[::b]Commands[-::-]
+Commands
   /join <room>      join a room and open it
   /leave [room]     leave a room (the current one by default)
   /nick <name>      change the name the LAN sees
@@ -447,18 +431,18 @@ func (u *UI) showHelp() {
   /status           what the daemon is doing
   /quit             quit
 
-[::b]What this is[-::-]
+What this is
   A LAN chat with one server on your own network and no accounts.
   Enrolment is open, nothing is encrypted and nobody is authenticated:
   anyone who can reach the server can join in and read what goes past.
-  See docs/security.md.
-`))
-}
+  See docs/security.md.`
+
+func (u *UI) showHelp() { u.showText("Keys and commands", helpText) }
 
 func (u *UI) showPeers() {
 	peers, err := u.client.Peers()
 	if err != nil {
-		u.note("[red]" + err.Error())
+		u.fail(err)
 		return
 	}
 	var b strings.Builder
@@ -470,18 +454,17 @@ func (u *UI) showPeers() {
 		if p.Blocked {
 			mark = "x"
 		}
-		fmt.Fprintf(&b, "%s [%s]%-24s[-]  %-8s %-21s %s\n",
-			mark, tcellHex(p.Color), p.DisplayName(), p.Presence.Valid(),
-			p.Addr, strings.Join(p.Rooms, " "))
+		fmt.Fprintf(&b, "%s %-24s  %-8s %-21s %s\n",
+			mark, p.DisplayName(), p.Presence.Valid(), p.Addr, strings.Join(p.Rooms, " "))
 	}
 	b.WriteString("\nx = blocked here: the server still relays them, this machine drops them.")
-	u.showText(" Who is here ", b.String())
+	u.showText("Who is here", b.String())
 }
 
 func (u *UI) showTransfers() {
 	list, err := u.client.Transfers()
 	if err != nil {
-		u.note("[red]" + err.Error())
+		u.fail(err)
 		return
 	}
 	var b strings.Builder
@@ -494,20 +477,20 @@ func (u *UI) showTransfers() {
 			b.WriteString("    " + tr.Path + "\n")
 		}
 	}
-	u.showText(" Files ", b.String())
+	u.showText("Files", strings.TrimRight(b.String(), "\n"))
 }
 
 func (u *UI) showStatus() {
 	st, err := u.client.Status()
 	if err != nil {
-		u.note("[red]" + err.Error())
+		u.fail(err)
 		return
 	}
 	link := "connected"
 	if !st.Connected {
 		link = "not connected — showing what this machine already has"
 	}
-	u.showText(" Daemon ", fmt.Sprintf(
+	u.showText("Daemon", fmt.Sprintf(
 		"version    %s\nsocket     %s\nserver     %s\nlink       %s\ndiscovery  %s\ncursor     %d\nstorage    %s\npeople     %d (%d here now)\nfront ends %d\nup since   %s",
 		st.Version, st.Socket, st.Server, link, st.Discovery, st.Cursor, storage(st.DataDir),
 		st.Peers, st.Online, st.Clients, st.Started.Format(time.RFC1123)))
@@ -520,58 +503,33 @@ func storage(dir string) string {
 	return dir
 }
 
-// showText puts a scrollable panel over the chat until Escape.
+// showText puts a scrollable panel over the chat until Escape, which
+// gives the focus back to where it was.
 func (u *UI) showText(title, body string) {
-	view := tview.NewTextView().SetDynamicColors(true).SetScrollable(true)
-	view.SetText(body)
-	view.SetBorder(true).SetTitle(title + " — Escape closes ")
-	view.SetDoneFunc(func(tcell.Key) { u.closePanel() })
-	view.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
-		if ev.Key() == tcell.KeyEscape {
-			u.closePanel()
-			return nil
-		}
-		return ev
-	})
-	u.pages.AddPage("panel", view, true, true)
-	u.app.SetFocus(view)
-}
-
-func (u *UI) closePanel() {
-	u.pages.RemovePage("panel")
-	u.app.SetFocus(u.input)
+	view := widgets.NewScrollView(widgets.NewLabel(body))
+	rows := strings.Count(body, "\n") + 1
+	if most := u.app.Size().Height - 6; most > 0 && rows > most {
+		rows = most
+	}
+	view.SetHeight(ui.Cells(rows))
+	widgets.ShowDialog(u.app, title+" — Escape closes", view)
 }
 
 // prompt asks for one line.
 func (u *UI) prompt(title, value string, done func(string)) {
-	field := tview.NewInputField().SetLabel(title + ": ").SetText(value)
-	field.SetFieldWidth(40)
-	field.SetDoneFunc(func(key tcell.Key) {
-		text := strings.TrimSpace(field.GetText())
-		u.closePanel()
-		if key == tcell.KeyEnter && text != "" {
-			done(text)
+	field := widgets.NewInput("")
+	field.SetWidth(ui.Cells(40))
+	field.SetText(value)
+	var dialog *widgets.Dialog
+	field.OnSubmit(func(string) {
+		typed := strings.TrimSpace(field.Text())
+		dialog.Close()
+		if typed != "" {
+			done(typed)
 		}
 	})
-	form := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(nil, 0, 1, false).
-		AddItem(field, 1, 0, true).
-		AddItem(nil, 0, 1, false)
-	form.SetBorder(true).SetTitle(" " + title + " — Escape cancels ")
-	u.pages.AddPage("panel", centred(form, 60, 5), true, true)
-	u.app.SetFocus(field)
-}
-
-// centred puts a fixed-size box in the middle of the terminal, whatever
-// size the terminal is.
-func centred(p tview.Primitive, width, height int) tview.Primitive {
-	return tview.NewFlex().
-		AddItem(nil, 0, 1, false).
-		AddItem(tview.NewFlex().SetDirection(tview.FlexRow).
-			AddItem(nil, 0, 1, false).
-			AddItem(p, height, 0, true).
-			AddItem(nil, 0, 1, false), width, 0, true).
-		AddItem(nil, 0, 1, false)
+	dialog = widgets.ShowDialog(u.app, title+" — Escape cancels", field)
+	field.Focus()
 }
 
 // ------------------------------------------------------------- the drawing
@@ -596,7 +554,7 @@ func (u *UI) reloadAll() {
 func (u *UI) reloadConvs() {
 	convs, err := u.client.Conversations()
 	if err != nil {
-		u.note("[red]" + err.Error())
+		u.fail(err)
 		return
 	}
 	peers, _ := u.client.Peers()
@@ -611,56 +569,81 @@ func (u *UI) reloadConvs() {
 	current := u.current
 	u.mu.Unlock()
 
-	// Rebuilding the list loses the selection, so it is put back by
-	// conversation id rather than by index: the order changes whenever
-	// somebody speaks.
-	u.list.Clear()
+	// The selection is put back by conversation id rather than by index:
+	// the order changes whenever somebody speaks.
+	u.list.SetCount(len(convs))
 	selected := -1
 	for i, c := range convs {
 		if c.ID == current {
 			selected = i
 		}
-		u.list.AddItem(convTitle(c), convSubtitle(c), 0, nil)
 	}
 	if selected >= 0 {
-		u.list.SetCurrentItem(selected)
+		u.list.SetSelected(selected)
 	} else if len(convs) > 0 && current == "" {
-		u.list.SetCurrentItem(0)
+		u.list.SetSelected(0)
 		u.selectIndex(0)
 	}
+	u.list.Invalidate()
+}
+
+// paintConv draws a row of the conversation list: the presence or the
+// room's mark, the name, the unread count, and the last line said, muted,
+// in what room is left.
+func (u *UI) paintConv(painter *ui.Painter, i int, style ui.Style) {
+	u.mu.Lock()
+	if i < 0 || i >= len(u.convs) {
+		u.mu.Unlock()
+		return
+	}
+	c := u.convs[i]
+	u.mu.Unlock()
+	theme := painter.Theme()
+	x := 1
+	mark, markStyle := "#", withGround(theme.Accent, style)
+	if c.Room == "" {
+		mark = "•"
+		switch c.Presence.Valid() {
+		case chat.PresenceOnline:
+			markStyle = withGround(theme.Success, style)
+		case chat.PresenceAway:
+			markStyle = withGround(theme.Warning, style)
+		case chat.PresenceBusy:
+			markStyle = withGround(theme.Error, style)
+		default:
+			markStyle = withGround(theme.Muted, style)
+		}
+	}
+	x += painter.Text(x, 0, mark+" ", markStyle)
+	x += painter.Text(x, 0, convTitle(c), style)
+	if c.Unread > 0 {
+		bold := style
+		bold.Attributes |= colors.Bold
+		x += painter.Text(x, 0, fmt.Sprintf("  (%d)", c.Unread), bold)
+	}
+	painter.Text(x, 0, "  "+convSubtitle(c), withGround(theme.Muted, style))
+}
+
+// withGround is role's colours on the row's ground, so a selected row
+// stays one band.
+func withGround(role, row ui.Style) ui.Style {
+	role.Background = row.Background
+	return role
 }
 
 func convTitle(c chat.Conversation) string {
-	name := c.Title
-	if c.Room == "" {
-		switch c.Presence.Valid() {
-		case chat.PresenceOnline:
-			name = "[green]•[-] " + name
-		case chat.PresenceAway:
-			name = "[yellow]•[-] " + name
-		case chat.PresenceBusy:
-			name = "[red]•[-] " + name
-		default:
-			name = "[gray]•[-] " + name
-		}
-	} else {
-		name = "[blue]#[-] " + c.Room
+	if c.Room != "" {
+		return c.Room
 	}
-	if c.Unread > 0 {
-		name += fmt.Sprintf("  [::b](%d)[-::-]", c.Unread)
-	}
-	return name
+	return c.Title
 }
 
 func convSubtitle(c chat.Conversation) string {
 	line := strings.TrimSpace(strings.ReplaceAll(c.Last, "\n", " "))
 	if line == "" && c.Members > 0 {
-		return fmt.Sprintf("  %d here", c.Members)
+		return fmt.Sprintf("%d here", c.Members)
 	}
-	if len([]rune(line)) > 28 {
-		line = string([]rune(line)[:27]) + "…"
-	}
-	return "  " + line
+	return line
 }
 
 func (u *UI) selectIndex(i int) {
@@ -678,6 +661,8 @@ func (u *UI) selectIndex(i int) {
 	u.mu.Unlock()
 
 	u.reloadMessages()
+	u.pane.SetSelected("")
+	u.pane.End()
 	u.drawHeadline()
 	go func() {
 		if _, err := u.client.MarkRead(conv); err == nil {
@@ -691,7 +676,8 @@ func (u *UI) selectConv(id chat.ConversationID) {
 	for i, c := range u.convs {
 		if c.ID == id {
 			u.mu.Unlock()
-			u.list.SetCurrentItem(i)
+			u.list.SetSelected(i)
+			u.selectIndex(i)
 			return
 		}
 	}
@@ -706,13 +692,15 @@ func (u *UI) currentConv() chat.ConversationID {
 
 func (u *UI) reloadMessages() {
 	conv := u.currentConv()
+	clear(u.colorOf)
 	if conv == "" {
-		u.log.SetText("\n  Nothing selected yet.\n\n  Peers appear in the list on the left a few seconds after they\n  start. [::b]Ctrl+N[-::-] joins a room; [::b]Ctrl+G[-::-] lists every key and command.")
+		u.pane.SetEmpty("Nothing selected yet. Peers appear on the left a few seconds after they start; Ctrl+N joins a room; Ctrl+G lists every key and command.")
+		u.setEntries(nil)
 		return
 	}
 	msgs, err := u.client.Messages(conv, 500)
 	if err != nil {
-		u.note("[red]" + err.Error())
+		u.fail(err)
 		return
 	}
 	u.mu.Lock()
@@ -720,23 +708,41 @@ func (u *UI) reloadMessages() {
 	names := u.peerName
 	u.mu.Unlock()
 
-	var b strings.Builder
+	entries := make([]transcript.TranscriptEntry, 0, len(msgs)+4)
 	lastDay := ""
 	for _, m := range msgs {
 		if day := m.Sent.Format("Monday 2 January 2006"); day != lastDay {
 			lastDay = day
-			fmt.Fprintf(&b, "\n[gray]──── %s ────[-]\n", day)
+			entries = append(entries, transcript.TranscriptEntry{
+				Body: transcript.TranscriptText("──── "+day+" ────", widgets.ToneMuted),
+			})
 		}
-		b.WriteString(messageLine(m, selfID, names))
+		e := messageEntry(m, selfID, names)
+		entries = append(entries, e)
+		if !m.System && e.Key != "" {
+			u.colorOf[e.Key] = chat.ColorForID(m.From)
+		}
 	}
-	u.log.SetText(b.String())
-	u.log.ScrollToEnd()
+	u.pane.SetEmpty("No messages yet.")
+	u.setEntries(entries)
 }
 
-func messageLine(m chat.Message, self chat.PeerID, names map[chat.PeerID]string) string {
-	stamp := m.Sent.Format("15:04")
+func (u *UI) setEntries(entries []transcript.TranscriptEntry) {
+	u.entries = entries
+	u.pane.SetEntries(entries)
+}
+
+// messageEntry is a message as the pane's entry, IRC-like: "15:04 nick "
+// its header, the words beside it and under it, and for one of ours
+// whether it got there.
+func messageEntry(m chat.Message, self chat.PeerID, names map[chat.PeerID]string) transcript.TranscriptEntry {
+	stamp := m.Sent.Format("15:04") + " "
+	e := transcript.TranscriptEntry{Key: string(m.ID)}
 	if m.System {
-		return fmt.Sprintf("[gray]%s  · %s[-]\n", stamp, m.Body)
+		e.Header = []transcript.TranscriptSpan{{Text: stamp, Tone: widgets.ToneMuted}}
+		e.Body = transcript.TranscriptText("· "+m.Body, widgets.ToneMuted)
+		e.Indent = cells.Width(stamp)
+		return e
 	}
 	who := m.FromNick
 	if who == "" {
@@ -746,31 +752,59 @@ func messageLine(m chat.Message, self chat.PeerID, names map[chat.PeerID]string)
 			who = chat.ShortID(m.From)
 		}
 	}
-	colour := tcellHex(chat.ColorForID(m.From))
-	mark := ""
+	e.Header = []transcript.TranscriptSpan{
+		{Text: stamp, Tone: widgets.ToneMuted},
+		{Text: who + "  ", Tone: widgets.ToneAccent, Bold: true},
+	}
+	e.Indent = cells.Width(stamp) + cells.Width(who+"  ")
+	if m.Transfer != nil {
+		e.Body = []transcript.TranscriptLine{{Spans: []transcript.TranscriptSpan{
+			{Text: m.Transfer.Name, Bold: true},
+			{Text: "  " + humanSize(m.Transfer.Size)},
+		}}}
+	} else {
+		e.Body = transcript.TranscriptText(m.Body, widgets.ToneNormal)
+	}
 	if m.From == self || m.Mine {
+		var mark transcript.TranscriptSpan
 		switch m.State {
 		case chat.StateQueued:
-			mark = " [yellow](waiting)[-]"
+			mark = transcript.TranscriptSpan{Text: " (waiting)", Tone: widgets.ToneWarning}
 		case chat.StateSending:
-			mark = " [gray](sending)[-]"
+			mark = transcript.TranscriptSpan{Text: " (sending)", Tone: widgets.ToneMuted}
 		case chat.StateFailed:
-			mark = " [red](not delivered)[-]"
+			mark = transcript.TranscriptSpan{Text: " (not delivered)", Tone: widgets.ToneDanger}
 		case chat.StateDelivered:
-			mark = " [green]✓[-]"
+			mark = transcript.TranscriptSpan{Text: " ✓", Tone: widgets.ToneSuccess}
+		}
+		if mark.Text != "" && len(e.Body) > 0 {
+			last := &e.Body[len(e.Body)-1]
+			last.Spans = append(last.Spans, mark)
 		}
 	}
-	body := tview.Escape(m.Body)
-	if m.Transfer != nil {
-		body = fmt.Sprintf("[::b]%s[-::-]  %s", tview.Escape(m.Transfer.Name), humanSize(m.Transfer.Size))
+	return e
+}
+
+// paintMark draws the sender's mark in the pane's gutter, in the colour
+// the peer id gives them: the same on every machine, as the window's
+// avatar is.
+func (u *UI) paintMark(painter *ui.Painter, entry transcript.TranscriptEntry, _ bool) {
+	hex, ok := u.colorOf[entry.Key]
+	if !ok {
+		return
 	}
-	return fmt.Sprintf("[gray]%s[-] [%s::b]%s[-::-]  %s%s\n", stamp, colour, who, body, mark)
+	style := painter.Theme().Accent
+	if c, err := colors.Hex(hex); err == nil {
+		style.Foreground = c
+	}
+	painter.Text(0, 0, "●", style)
 }
 
 func (u *UI) drawHeadline() {
 	conv := u.currentConv()
 	if conv == "" {
 		u.headline.SetText("")
+		u.pane.SetBorder(true, "")
 		return
 	}
 	view, err := u.client.Conversation(conv)
@@ -778,14 +812,14 @@ func (u *UI) drawHeadline() {
 		u.headline.SetText("")
 		return
 	}
-	line := " [::b]" + view.Conv.Title + "[-::-]"
+	line := " " + view.Conv.Title
 	if conv.IsRoom() {
 		line += fmt.Sprintf("   %d here", view.Conv.Members)
 	} else if len(view.Peers) == 1 {
 		p := view.Peers[0]
 		line += "   " + string(p.Presence.Valid())
 		if p.Addr != "" {
-			line += "   [gray]" + p.Addr + "[-]"
+			line += "   " + p.Addr
 		}
 	}
 	u.mu.Lock()
@@ -802,10 +836,10 @@ func (u *UI) drawHeadline() {
 			}
 		}
 		sort.Strings(list)
-		line += "   [gray]" + strings.Join(list, ", ") + " is typing…[-]"
+		line += "   " + strings.Join(list, ", ") + " is typing…"
 	}
 	u.headline.SetText(line)
-	u.log.SetTitle(" " + view.Conv.Title + " ")
+	u.pane.SetBorder(true, view.Conv.Title)
 }
 
 func (u *UI) drawStatus() {
@@ -813,21 +847,32 @@ func (u *UI) drawStatus() {
 	self, up, where := u.self, u.up, u.where
 	u.mu.Unlock()
 	if !up {
-		u.status.SetText(" [red]comms-chat-lan-clientd is not answering — reconnecting…[-]")
+		u.status.SetLeft("comms-chat-lan-clientd is not answering — reconnecting…")
+		u.status.SetRight("")
 		return
 	}
-	colour := tcellHex(self.Color)
-	u.status.SetText(fmt.Sprintf(
-		" [%s::b]%s[-::-]  %s  [gray]·[-]  %s   [gray]Ctrl+G keys and commands   Ctrl+N join a room   Ctrl+C quit[-]",
-		colour, self.Nick, self.Presence.Valid(), where))
+	u.status.SetLeft(fmt.Sprintf("%s  %s  ·  %s", self.Nick, self.Presence.Valid(), where))
+	u.status.SetRight("Ctrl+G keys and commands   Ctrl+N join a room   Ctrl+C quit")
 }
 
 // note puts one line in the transcript that came from us rather than from
-// the LAN. It is not stored anywhere.
-func (u *UI) note(text string) {
-	fmt.Fprintf(u.log, "[gray]%s[-] %s\n", time.Now().Format("15:04"), text)
-	u.log.ScrollToEnd()
+// the LAN. It is not stored anywhere, and the next reload drops it.
+func (u *UI) note(tone widgets.LabelTone, text string) {
+	u.notes++
+	stamp := time.Now().Format("15:04") + " "
+	e := transcript.TranscriptEntry{
+		Key:    fmt.Sprintf("note:%d", u.notes),
+		Header: []transcript.TranscriptSpan{{Text: stamp, Tone: widgets.ToneMuted}},
+		Body:   transcript.TranscriptText(text, tone),
+		Indent: cells.Width(stamp),
+	}
+	u.entries = append(u.entries, e)
+	u.pane.Append(e)
+	u.pane.End()
 }
+
+func (u *UI) warn(text string) { u.note(widgets.ToneWarning, text) }
+func (u *UI) fail(err error)   { u.note(widgets.ToneDanger, err.Error()) }
 
 // noteTyping tells the daemon we are composing, at most twice a second.
 // One keystroke is not one round trip, which over ssh matters.
@@ -849,12 +894,31 @@ func (u *UI) noteTyping(on bool) {
 
 // ------------------------------------------------------------------ helpers
 
-// tcellHex turns "#rrggbb" into the form tview's dynamic colour tags want.
-func tcellHex(s string) string {
-	if len(s) == 7 && s[0] == '#' {
-		return s
+// entryText is an entry's words as a line, as a reader of the pane sees
+// them: its header, its body, its notes.
+func entryText(e transcript.TranscriptEntry) string {
+	var b strings.Builder
+	for _, s := range e.Header {
+		b.WriteString(s.Text)
 	}
-	return "white"
+	for _, lines := range [][]transcript.TranscriptLine{e.Body, e.Notes} {
+		for _, line := range lines {
+			for _, s := range line.Spans {
+				b.WriteString(s.Text)
+			}
+		}
+	}
+	return b.String()
+}
+
+func transferTone(tr chat.Transfer) widgets.LabelTone {
+	switch {
+	case tr.Error != "":
+		return widgets.ToneDanger
+	case tr.State == chat.TransferIncoming:
+		return widgets.ToneWarning
+	}
+	return widgets.ToneNormal
 }
 
 func transferLine(tr chat.Transfer) string {
@@ -868,10 +932,10 @@ func transferLine(tr chat.Transfer) string {
 	}
 	line := fmt.Sprintf("%s %-32s %9s  %s", dir, tr.Name, humanSize(tr.Size), state)
 	if tr.Error != "" {
-		line += "  [red]" + tr.Error + "[-]"
+		line += "  " + tr.Error
 	}
 	if tr.State == chat.TransferIncoming {
-		line += "   [yellow]/accept or /decline[-]"
+		line += "   /accept or /decline"
 	}
 	return line
 }

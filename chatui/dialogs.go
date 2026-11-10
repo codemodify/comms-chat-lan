@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/codemodify/comms-chat-lan/chat"
-	"github.com/codemodify/uitoolkit/widgets"
+	"goframework.io/desktop-ui-widgets"
 )
 
 // showPreferences is the one place a person changes what the LAN sees of
@@ -242,7 +242,7 @@ Treat it the way you would treat talking out loud in the same room.
 
 func (s *session) showAbout() {
 	st, err := s.cli.Status()
-	body := "comms-chat-lan\n\nLAN chat with one server and no accounts.\nBuilt on uitoolkit — https://github.com/codemodify/uitoolkit\n"
+	body := "comms-chat-lan\n\nLAN chat with one server and no accounts.\nBuilt on goframework.io's desktop-ui — https://goframework.io\n"
 	if err == nil {
 		body += fmt.Sprintf("\ndaemon      %s\nserver      %s (%s)\ndiscovery   %s\nstorage     %s\nyour id     %s\n",
 			st.Version, st.Server, connectedWord(st.Connected), st.Discovery, storageName(st.DataDir), st.Self.ID)

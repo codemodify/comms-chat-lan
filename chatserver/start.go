@@ -13,7 +13,7 @@ import (
 
 // Open builds the server comms-chat-lan-server runs from the environment:
 // the authoritative store in dir (or memory, when dir is empty) and the
-// beacon, unless UITK_CHAT_NO_DISCOVERY says otherwise.
+// beacon, unless COMMS_CHAT_LAN_NO_DISCOVERY says otherwise.
 //
 // The server's own identity.json gives it the 16 random bytes it
 // announces itself by, and which name the ordering its sequence numbers
@@ -45,7 +45,8 @@ func StartInProcess(ctx context.Context, disc chatwire.Discovery) (addr string, 
 		return "", nil, nil, err
 	}
 	srv = New(store, disc)
-	srv.Port = -1 // any free port: a test must not fight the real server
+	srv.Port = -1          // any free port: a test must not fight the real server
+	srv.Host = "127.0.0.1" // and must not be reachable from the network
 
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)

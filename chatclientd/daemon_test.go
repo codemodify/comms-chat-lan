@@ -517,7 +517,7 @@ func TestNeitherDaemonLinksAUserInterface(t *testing.T) {
 		}
 		var offenders []string
 		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-			if strings.Contains(line, "uitoolkit") || strings.Contains(line, "paintengine2d") {
+			if isUIPackage(line) {
 				offenders = append(offenders, line)
 			}
 		}
@@ -554,7 +554,7 @@ func TestMentionsMatchesWholeWordsOnly(t *testing.T) {
 func TestAFileIsOfferedAcceptedAndArrivesIntact(t *testing.T) {
 	home := tempHome(t)
 	downloads := filepath.Join(home, "downloads")
-	t.Setenv("UITK_CHAT_DOWNLOADS", downloads)
+	t.Setenv(chat.EnvDownloads, downloads)
 
 	addr, stopServer := startServer(t)
 	defer stopServer()
@@ -611,7 +611,7 @@ func TestAFileIsOfferedAcceptedAndArrivesIntact(t *testing.T) {
 func TestADeclinedFileLeavesNothingOnDisk(t *testing.T) {
 	home := tempHome(t)
 	downloads := filepath.Join(home, "downloads")
-	t.Setenv("UITK_CHAT_DOWNLOADS", downloads)
+	t.Setenv(chat.EnvDownloads, downloads)
 
 	addr, stopServer := startServer(t)
 	defer stopServer()
@@ -656,4 +656,24 @@ func TestAFileCannotBeSentToARoom(t *testing.T) {
 	if _, err := alice.cli.OfferFile(chat.RoomConv("general"), os.Args[0]); err == nil {
 		t.Fatal("a room file offer was accepted")
 	}
+}
+
+// uiModules are the module paths of every user-interface toolkit this
+// application has been built on: goframework.io's desktop and terminal
+// toolkits and the painter, and the libraries before them.
+var uiModules = []string{
+	"goframework.io/desktop-ui", "goframework.io/terminal-ui", "goframework.io/graphics-paint2d",
+	"github.com/codemodify/uitoolkit", "github.com/codemodify/paintengine2d",
+	"github.com/rivo/tview", "github.com/gdamore/tcell",
+}
+
+// isUIPackage reports whether a package path belongs to one of them
+// (desktop-ui-widgets and terminal-ui-text among them).
+func isUIPackage(pkg string) bool {
+	for _, module := range uiModules {
+		if strings.HasPrefix(pkg, module) {
+			return true
+		}
+	}
+	return false
 }

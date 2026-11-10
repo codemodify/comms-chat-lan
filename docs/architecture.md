@@ -27,7 +27,7 @@ much as the features.
           ▼                               ▼
  ┌──────────────────────────┐  ┌──────────────────────────┐
  │ comms-chat-lan-client-gui│  │ comms-chat-lan-client-tui│
- │ uitoolkit                │  │ tview / tcell            │
+ │ desktop-ui               │  │ terminal-ui              │
  └──────────────────────────┘  └──────────────────────────┘
 ```
 
@@ -47,8 +47,9 @@ down, and a message typed into a disconnected client is not lost.
 
 Concretely:
 
-* `go list -deps ./cmd/comms-chat-lan-server | grep uitoolkit` and the
-  same for `comms-chat-lan-clientd` are both **empty**, and
+* `go list -deps ./cmd/comms-chat-lan-server` and the same for
+  `comms-chat-lan-clientd` name **no** desktop-ui, terminal-ui or
+  graphics-paint2d package (nor uitoolkit, tview or tcell), and
   `TestNeitherDaemonLinksAUserInterface` fails the build if either stops
   being. Neither daemon links a toolkit, can open a window, or needs a
   display or a session bus.
@@ -131,17 +132,21 @@ types. Specified in [protocol.md](protocol.md).
 | `link.go` | finding the server, enrolling, resuming, staying connected |
 | `files.go` | the client's half of file transfer |
 | `cursor.go` | how far through the server's sequence this machine has got |
-| `rpc.go` | the socket server and its one dispatch switch |
-| `socklock.go` | the socket's hardening: lock, umask, SO_PEERCRED |
+| `rpc.go` | the socket server (`Listen`, then `Serve`) and its one dispatch switch |
+| `socket.go` | the socket's hardening, on every system: the folder ours and 0700, a lock (vfs-source-disk), mode 0600 (networking-connections), each connection's user checked (networking-connections/peer) |
 | `start.go` | opening a daemon from the environment; the in-process one |
 
 ### `chatui` and `chattui`
 
-Unchanged in role. `chatui.Open(app, window, client)` returns a component;
-the `session` struct behind it is the window's state and nothing more.
-`transcript` is the only widget this application paints itself. `chattui`
-is one `UI` struct over the same client, with `app.QueueUpdateDraw` where
-the GUI uses `app.Post`.
+Unchanged in role. `chatui.Open(app, window, client)` returns a component
+on goframework.io's desktop-ui; the `session` struct behind it is the
+window's state and nothing more. The message pane is desktop-ui-widgets'
+Transcript (`transcript.go` says what each entry is and paints the
+avatar in its gutter); `identity.go`, the strip saying whose window it
+is, is the one widget painted by hand, on graphics-paint2d. `chattui` is
+one `UI` struct over the same client on terminal-ui, its message pane
+terminal-ui-widgets' Transcript and its composer terminal-ui-text's
+TextArea, with `App.Do` where the GUI uses `Application.Post`.
 
 ## Extending it
 
@@ -174,30 +179,38 @@ of them are `chat.Dial(socket)` and method calls.
 
 | variable | effect |
 |---|---|
-| `UITK_CHAT_HOME` | the data directory (history, roster, identity) |
-| `UITK_CHAT_SOCK` | the client daemon's socket path |
-| `UITK_CHAT_SERVER` | the server's address, for a client that cannot hear the beacon |
-| `UITK_CHAT_PORT` | the port the server listens on |
-| `UITK_CHAT_NICK` | override the nickname for one run |
-| `UITK_CHAT_NO_DISCOVERY` | announce nothing, hear nothing |
-| `UITK_CHAT_IFACE` | pin the beacon to one interface |
-| `UITK_CHAT_NO_NOTIFY` | never raise a desktop notification |
-| `UITK_CHAT_DOWNLOADS` | where accepted files land |
-| `UITK_THEME` | any uitoolkit theme pack, for the GUI |
+| `COMMS_CHAT_LAN_HOME` | the data directory (history, roster, identity) |
+| `COMMS_CHAT_LAN_SOCK` | the client daemon's socket path |
+| `COMMS_CHAT_LAN_SERVER` | the server's address, for a client that cannot hear the beacon |
+| `COMMS_CHAT_LAN_PORT` | the port the server listens on |
+| `COMMS_CHAT_LAN_NICK` | override the nickname for one run |
+| `COMMS_CHAT_LAN_NO_DISCOVERY` | announce nothing, hear nothing |
+| `COMMS_CHAT_LAN_IFACE` | pin the beacon to one interface |
+| `COMMS_CHAT_LAN_NO_NOTIFY` | never raise a desktop notification |
+| `COMMS_CHAT_LAN_DOWNLOADS` | where accepted files land |
+| `GOFRAMEWORK_DESKTOP_UI_THEME` | any desktop-ui theme pack, for the GUI (desktop-ui's own; the other `GOFRAMEWORK_DESKTOP_UI_*` too) |
+
+The application's own variables were `UITK_CHAT_*` until 2026-11-10; the
+old names are not read.
 
 ## Testing
 
-Every `go test` in this repository goes through `tools/testenv.sh`, which
-takes away the display, gives the process a private D-Bus session bus with
-no service directory, and points the XDG directories at a temporary one.
-This is not belt and braces: a uitoolkit test that reaches the real
-session bus will raise a real notification and a real tray icon on the
-desktop of whoever is running the tests.
+The tests open no window and no terminal. The window is built offscreen
+(`platform.EnvBackend` set to `offscreen`, `platform.EnvTray` to `stub`,
+`platform.EnvNotify` to `off`), the terminal UI runs on terminal-ui's
+terminal in memory (`terminal-ui/uitest`), and every server a test starts
+listens on 127.0.0.1 (`Server.Host`) with discovery off. `tools/testenv.sh`
+takes the display and the session bus away as well, and points the XDG
+directories at a temporary one. Build against the local goframework
+workspace (go.work) with `GOPROXY=off`.
 
 ```sh
-tools/testenv.sh go test ./...
-tools/testenv.sh go test -race ./...
+GOPROXY=off tools/testenv.sh go test ./...
+GOPROXY=off tools/testenv.sh go test -race ./...
 ```
+
+`TestAClientFindsAServerOverMulticast` joins a real multicast group: run
+the chatwire tests only where that is welcome.
 
 The tests that matter most are the ones that hold the design in place
 rather than the ones that cover a line:
@@ -222,5 +235,7 @@ rather than the ones that cover a line:
 * `TestTheWindowIsAccessible` and
   `TestTheWindowPaintsInVeryDifferentThemes` — the real window,
   offscreen, audited and painted in three theme packs.
-* `TestTheTerminalUIDrawsOnASimulatedTerminal` — the real tview loop on
-  tcell's simulation screen.
+* `TestTheTerminalUIDrawsOnASimulatedTerminal` — the real terminal-ui
+  loop on uitest's terminal in memory: typing, Enter, Ctrl+G, Escape.
+* `TestTheSocketIsOursAlone` — mode 0600, a second daemon refused, our own
+  user let in by the system's record of the peer.

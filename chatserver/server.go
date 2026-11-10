@@ -68,6 +68,10 @@ type Server struct {
 	// Port is the TCP port clients connect to. Zero means
 	// [chatwire.DefaultServerPort]; a test passes -1 for any free port.
 	Port int
+	// Host is the address the listener binds: empty for every interface,
+	// which is what a server on the LAN is for; 127.0.0.1 for a server
+	// that must not be reachable from the network (StartInProcess).
+	Host string
 	// Name is what the server calls itself in its announcement.
 	Name string
 	// Log receives one line for anything worth knowing about. Nil discards.
@@ -164,7 +168,7 @@ func (s *Server) Run(ctx context.Context) error {
 			port = p
 		}
 	}
-	ln, err := net.Listen("tcp", ":"+strconv.Itoa(port))
+	ln, err := net.Listen("tcp", net.JoinHostPort(s.Host, strconv.Itoa(port)))
 	if err != nil {
 		return fmt.Errorf("chat: server listener: %w", err)
 	}

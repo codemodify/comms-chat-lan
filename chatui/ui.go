@@ -1,5 +1,5 @@
 // Package chatui is comms-chat-lan's desktop front end, built on
-// uitoolkit (https://github.com/codemodify/uitoolkit).
+// goframework.io's desktop-ui.
 //
 // It is a client of comms-chat-lan-clientd and nothing else: it opens no
 // socket of its own, speaks no protocol to the LAN, never sees the
@@ -16,23 +16,22 @@ import (
 	"time"
 
 	"github.com/codemodify/comms-chat-lan/chat"
-	"github.com/codemodify/uitoolkit/app"
-	"github.com/codemodify/uitoolkit/platform"
-	"github.com/codemodify/uitoolkit/widget"
-	"github.com/codemodify/uitoolkit/widgets"
+	"goframework.io/desktop-ui"
+	"goframework.io/desktop-ui-widgets"
+	"goframework.io/desktop-ui/platform"
+	"goframework.io/desktop-ui/widget"
 )
 
 // session is one open window.
 type session struct {
-	app *app.Application
-	win *app.Window
+	app *ui.Application
+	win *ui.Window
 	cli *chat.Client
 
 	// Widgets.
 	root      widget.Component
 	list      *widgets.ListView
 	script    *transcript
-	scroll    *widgets.ScrollView
 	composer  *widgets.TextField
 	sendBtn   *widgets.Button
 	attachBtn *widgets.Button
@@ -74,9 +73,9 @@ type session struct {
 
 // Open builds the window's content over a connected client. The look is
 // the application's, so the window is whatever theme pack the toolkit
-// resolved (and whatever UITK_THEME asked for): nothing here paints a
+// resolved (and whatever GOFRAMEWORK_DESKTOP_UI_THEME asked for): nothing here paints a
 // colour of its own except the peer avatars, which come from the palette.
-func Open(a *app.Application, win *app.Window, cli *chat.Client) widget.Component {
+func Open(a *ui.Application, win *ui.Window, cli *chat.Client) widget.Component {
 	s := &session{
 		app: a, win: win, cli: cli,
 		peers:     map[chat.PeerID]chat.Peer{},
@@ -105,7 +104,7 @@ func Open(a *app.Application, win *app.Window, cli *chat.Client) widget.Componen
 }
 
 // post runs fn on the UI goroutine. Daemon events arrive on the client's
-// reader goroutine, and uitoolkit widgets may only be touched from the
+// reader goroutine, and desktop-ui widgets may only be touched from the
 // goroutine that pumps the loop.
 //
 // When no loop is pumping — a headless test, the one-frame screenshot —
@@ -162,7 +161,6 @@ func (s *session) build() {
 	s.script.colorOf = s.peerColor
 	s.script.transferOf = s.transfer
 	s.script.onActivate = s.activateMessage
-	s.scroll = widgets.NewScrollView(s.script)
 
 	s.offerText = widgets.NewLabel("")
 	s.acceptBtn = widgets.NewButton("Accept", s.acceptOffer)
@@ -190,7 +188,7 @@ func (s *session) build() {
 	header := widgets.NewColumn(s.title, s.subtitle).WithGap(2).WithPadding(12, 10, 12, 8)
 
 	right := widgets.NewColumn(header, widgets.NewSeparator()).WithGap(0)
-	right.AddFlex(s.scroll, 1)
+	right.AddFlex(s.script, 1)
 	right.Add(s.offerBar)
 	right.Add(widgets.NewSeparator())
 	right.Add(composerRow)
@@ -200,7 +198,7 @@ func (s *session) build() {
 	left := widgets.NewColumn(s.me, widgets.NewSeparator()).WithGap(0)
 	left.AddFlex(s.list, 1)
 
-	split := widgets.NewSplitter(true, left, right)
+	split := widgets.NewSplitter(widgets.SplitColumns, left, right)
 	split.Ratio = 0.26
 
 	s.status = widgets.NewStatusBar("", "", "")
@@ -432,22 +430,17 @@ func presenceMark(p chat.Presence) string {
 func (s *session) reloadMessages() {
 	conv := s.currentConv()
 	if conv == "" {
-		s.script.SetMessages(nil)
+		s.script.SetMessages("", nil)
 		return
 	}
 	msgs, err := s.cli.Messages(conv, 500)
 	if err != nil {
 		return
 	}
-	s.script.SetMessages(msgs)
-	// A conversation is read bottom-up: land on the newest line. It has
-	// to happen twice — once now, for the case where the transcript is
-	// already the right size, and once after the next layout, because
-	// until the transcript has measured the new messages the scroll view
-	// does not yet know how far down "the bottom" is.
-	pin := func() { s.scroll.ScrollTo(s.scroll.MaxOffset()) }
-	pin()
-	s.script.afterLayout = pin
+	// A conversation is read bottom-up: the transcript lands on the
+	// newest line of a conversation it was not showing, and follows the
+	// newest as messages arrive until the reader scrolls back.
+	s.script.SetMessages(conv, msgs)
 	s.drawOfferBar()
 }
 

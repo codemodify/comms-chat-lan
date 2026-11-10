@@ -8,6 +8,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// GAP: a multicast port several processes share is the general multicast
+// socket's to set (see beacon.go); until then x/sys sets it.
+//
 // reusePort sets SO_REUSEADDR and SO_REUSEPORT on the beacon socket before
 // it is bound, so several copies of the app on one machine can all join the
 // group port. Trying the app out means running two of them side by side,

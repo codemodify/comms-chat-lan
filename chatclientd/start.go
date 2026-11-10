@@ -14,7 +14,7 @@ import (
 
 // Open builds the client daemon comms-chat-lan-clientd runs from the
 // environment: the cache in dir (or memory, when dir is empty) and the
-// beacon listener, unless UITK_CHAT_NO_DISCOVERY says otherwise or an
+// beacon listener, unless COMMS_CHAT_LAN_NO_DISCOVERY says otherwise or an
 // address was given, in which case there is nothing to discover.
 func Open(dir, addr string) (*Daemon, error) {
 	store, err := chat.NewStore(dir)

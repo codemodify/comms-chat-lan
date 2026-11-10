@@ -54,9 +54,9 @@ network with no multicast route, a switch that drops it — the client is
 **told** the address instead:
 
 ```sh
-comms-chat-lan-clientd -server kestrel
-comms-chat-lan-clientd -server 10.0.0.5:47772
-UITK_CHAT_SERVER=10.0.0.5:47772 comms-chat-lan-clientd
+comms-chat-lan-clientd --server kestrel
+comms-chat-lan-clientd --server 10.0.0.5:47772
+COMMS_CHAT_LAN_SERVER=10.0.0.5:47772 comms-chat-lan-clientd
 ```
 
 A bare host name gets the default port, 47772. An address given this way
@@ -109,7 +109,7 @@ this is tried out for the first time, and it is how the tests work.
 
 ### Turning it off
 
-`UITK_CHAT_NO_DISCOVERY=1`, or `-no-discovery` on either binary. The
+`COMMS_CHAT_LAN_NO_DISCOVERY=1`, or `--no-discovery` on either binary. The
 server then announces nothing and every client has to be told where it is.
 
 ---
@@ -291,11 +291,11 @@ is the same server: its id and its history are on disk, so the cursors
 every client is holding are still positions in the same sequence, and each
 client is sent only what it missed while the process was down.
 
-An `-ephemeral` server is a different matter: it keeps nothing, so its
+An `--ephemeral` server is a different matter: it keeps nothing, so its
 sequence starts again and every client's cursor is ahead of it. Each one
 is told `reset` and sent what little there is. That is the correct
 behaviour for a server that has genuinely forgotten, and it is why
-`-ephemeral` is for trying things out rather than for running anything.
+`--ephemeral` is for trying things out rather than for running anything.
 
 ### Two clients on one identity
 

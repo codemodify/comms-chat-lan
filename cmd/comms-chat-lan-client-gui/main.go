@@ -6,10 +6,10 @@
 //	comms-chat-lan-clientd &     # the daemon owns everything
 //	comms-chat-lan-client-gui
 //
-//	UITK_CHAT_SOCK=/tmp/chat.sock comms-chat-lan-client-gui
-//	UITK_THEME=win95 comms-chat-lan-client-gui   # any uitoolkit theme pack
+//	COMMS_CHAT_LAN_SOCK=/tmp/chat.sock comms-chat-lan-client-gui
+//	GOFRAMEWORK_DESKTOP_UI_THEME=win95 comms-chat-lan-client-gui   # any desktop-ui theme pack
 //
-// Built on uitoolkit: https://github.com/codemodify/uitoolkit
+// Built on goframework.io's desktop-ui.
 package main
 
 import (
@@ -23,10 +23,12 @@ import (
 	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chatclientd"
 	"github.com/codemodify/comms-chat-lan/chatui"
-	"github.com/codemodify/uitoolkit"
-	"github.com/codemodify/uitoolkit/icons"
-	"github.com/codemodify/uitoolkit/platform"
-	"github.com/codemodify/uitoolkit/style"
+	ui "goframework.io/desktop-ui"
+	icons "goframework.io/desktop-ui-icons"
+	_ "goframework.io/desktop-ui-platform-all" // Wayland and X11 (with the tray and notifications), Win32 or AppKit
+	_ "goframework.io/desktop-ui-themes-all"   // every look the person may have chosen
+	"goframework.io/desktop-ui/platform"
+	"goframework.io/desktop-ui/style"
 )
 
 func main() {
@@ -66,7 +68,7 @@ func main() {
 	if *light {
 		look = style.WithTheme(look, style.ThemeLight)
 	}
-	a := uitoolkit.New(uitoolkit.Options{Look: look, Headless: *headless, WatchLook: true})
+	a := ui.New(ui.Options{Look: look, Headless: *headless, WatchLook: true, AppID: "comms-chat-lan"})
 	a.SetIcon(icons.AppIconRGB("message-circle", 0x2f, 0x6f, 0xd0)...)
 
 	win, err := a.NewWindow(platform.WindowOptions{

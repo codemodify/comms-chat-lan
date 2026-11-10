@@ -10,13 +10,15 @@ import (
 
 	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chatclientd"
-	"github.com/codemodify/uitoolkit"
-	"github.com/codemodify/uitoolkit/a11y"
-	"github.com/codemodify/uitoolkit/app"
-	"github.com/codemodify/uitoolkit/platform"
-	"github.com/codemodify/uitoolkit/style"
-	"github.com/codemodify/uitoolkit/widget"
-	"github.com/codemodify/uitoolkit/widgets"
+	ui "goframework.io/desktop-ui"
+	_ "goframework.io/desktop-ui-themes-adwaita" // the three looks TestTheWindowPaintsInVeryDifferentThemes paints in
+	_ "goframework.io/desktop-ui-themes-breeze"
+	_ "goframework.io/desktop-ui-themes-win95"
+	widgets "goframework.io/desktop-ui-widgets"
+	"goframework.io/desktop-ui/a11y"
+	"goframework.io/desktop-ui/platform"
+	"goframework.io/desktop-ui/style"
+	"goframework.io/desktop-ui/widget"
 )
 
 // These tests build the real window offscreen. They never open anything on
@@ -27,13 +29,15 @@ import (
 
 // openWindow is a whole application: a seeded daemon, a headless window
 // and the real content.
-func openWindow(t *testing.T, look style.LookAndFeel) (*app.Application, *app.Window, *chat.Client) {
+func openWindow(t *testing.T, look style.LookAndFeel) (*ui.Application, *ui.Window, *chat.Client) {
 	t.Helper()
-	t.Setenv("UITK_CHAT_HOME", t.TempDir())
+	t.Setenv(chat.EnvHome, t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	// A tray item would keep the loop alive and reach for a session bus.
-	t.Setenv("UITK_TRAY", "stub")
-	t.Setenv("UITK_NOTIFY", "off")
+	// Offscreen whatever the environment says, and no tray item, which
+	// would keep the loop alive and reach for a session bus.
+	t.Setenv(platform.EnvBackend, "offscreen")
+	t.Setenv(platform.EnvTray, "stub")
+	t.Setenv(platform.EnvNotify, "off")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	socket, stop, err := chatclientd.StartSample(ctx)
@@ -48,7 +52,7 @@ func openWindow(t *testing.T, look style.LookAndFeel) (*app.Application, *app.Wi
 		t.Fatal(err)
 	}
 
-	a := uitoolkit.New(uitoolkit.Options{Look: look, Headless: true})
+	a := ui.New(ui.Options{Look: look, Headless: true})
 	w, err := a.NewWindow(platform.WindowOptions{
 		Title: "Chat", Width: 1100, Height: 720, Headless: true,
 	})
@@ -197,7 +201,7 @@ func TestTheWindowShowsTheConversationAndSends(t *testing.T) {
 	}
 	s.selectConv(chat.RoomConv("general"))
 	a.PumpOnce()
-	if len(s.script.rows) == 0 {
+	if s.script.Len() == 0 {
 		t.Fatal("the transcript is empty")
 	}
 
@@ -290,19 +294,30 @@ func TestEveryMenuItemWithAShortcutAlsoHasALabel(t *testing.T) {
 	}
 }
 
-func TestWrapTextNeverRunsOffTheEdge(t *testing.T) {
-	look := style.DarkLook()
-	f := look.Font()
-	const maxW = 180
-	text := "A paragraph long enough to need several lines, with one enormous " +
-		"unbreakableworditisreallyveryunreasonablylongindeed in the middle of it."
-	for _, line := range wrapText(f, text, maxW) {
-		if f.Advance(line) > maxW+1 {
-			t.Errorf("line %q is %.1f wide, over %d", line, f.Advance(line), maxW)
-		}
+// A message's entry says who and when over the words, says whether one of
+// ours got there (in the danger tone when it did not), and the app's own
+// lines have no header and no avatar.
+func TestAMessageEntrySaysWhoWhenAndWhetherItGotThere(t *testing.T) {
+	tr := newTranscript()
+	sent := time.Date(2026, 11, 10, 9, 41, 0, 0, time.Local)
+	mine := tr.entryOf(chat.Message{ID: "m1", FromNick: "sam", Body: "on my way", Sent: sent, Mine: true, State: chat.StateFailed})
+	if len(mine.Header) != 2 || mine.Header[0].Text != "sam" || !mine.Header[0].Bold {
+		t.Fatalf("header %+v", mine.Header)
 	}
-	if got := wrapText(f, "", maxW); len(got) != 1 {
-		t.Fatalf("an empty message wrapped to %d lines", len(got))
+	if !strings.Contains(mine.Header[1].Text, "09:41") || !strings.Contains(mine.Header[1].Text, "not delivered") ||
+		mine.Header[1].Tone != widgets.ToneDanger {
+		t.Fatalf("meta %+v", mine.Header[1])
+	}
+	if len(mine.Body) != 1 || mine.Body[0].Spans[0].Text != "on my way" {
+		t.Fatalf("body %+v", mine.Body)
+	}
+	theirs := tr.entryOf(chat.Message{ID: "m2", FromNick: "nadia", Body: "ok", Sent: sent, State: chat.StateDelivered})
+	if strings.Contains(theirs.Header[1].Text, "delivered") {
+		t.Fatalf("somebody else's message claims %q", theirs.Header[1].Text)
+	}
+	system := tr.entryOf(chat.Message{ID: "m3", Body: "nadia joined", System: true})
+	if len(system.Header) != 0 || system.Body[0].Spans[0].Tone != widgets.ToneMuted {
+		t.Fatalf("system line %+v", system)
 	}
 }
 
@@ -323,7 +338,7 @@ func TestInitialsAreOneOrTwoLetters(t *testing.T) {
 // sessionOf digs the session out of the window. The package exports a
 // component, not a struct, so the tests reach the state through the tree
 // the way the toolkit does.
-func sessionOf(t *testing.T, w *app.Window) *session {
+func sessionOf(t *testing.T, w *ui.Window) *session {
 	t.Helper()
 	s := sessionOfWindow(w)
 	if s == nil {
@@ -332,7 +347,7 @@ func sessionOf(t *testing.T, w *app.Window) *session {
 	return s
 }
 
-func sessionOfWindow(w *app.Window) *session {
+func sessionOfWindow(w *ui.Window) *session {
 	root, ok := w.Content().(*shortcutRoot)
 	if !ok {
 		return nil

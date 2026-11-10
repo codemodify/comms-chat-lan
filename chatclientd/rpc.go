@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -73,17 +72,47 @@ func NewRPC(d *Daemon, socket string) *RPC {
 }
 
 // ListenAndServe binds the Unix socket, starts the client daemon and
-// serves until ctx is cancelled. It is the whole of
-// comms-chat-lan-clientd's main.
+// serves until ctx is cancelled: Listen, then Serve.
 func ListenAndServe(ctx context.Context, socket string, d *Daemon) error {
-	ln, lock, err := listenSocket(socket)
+	l, err := Listen(ctx, socket)
 	if err != nil {
 		return err
 	}
-	defer lock.release()
-	defer func() { _ = os.Remove(socket + ".lock") }()
+	return l.Serve(ctx, d)
+}
 
-	srv := NewRPC(d, socket)
+// Listener is the front ends' socket, bound and locked, not yet served.
+// A daemon binds it before it says it is ready, so a front end started
+// after it finds the socket there.
+type Listener struct {
+	ln     net.Listener
+	lock   *socketLock
+	socket string
+}
+
+// Listen binds the Unix socket (see socket.go): a second daemon on the
+// same path is refused.
+func Listen(ctx context.Context, socket string) (*Listener, error) {
+	ln, lock, err := listenSocket(ctx, socket)
+	if err != nil {
+		return nil, err
+	}
+	return &Listener{ln: ln, lock: lock, socket: socket}, nil
+}
+
+// Close lets go of a socket that was never served.
+func (l *Listener) Close() {
+	_ = l.ln.Close()
+	l.lock.release()
+}
+
+// Serve starts the client daemon and serves the front ends until ctx is
+// cancelled; the socket is let go when it returns.
+func (l *Listener) Serve(ctx context.Context, d *Daemon) error {
+	ln := l.ln
+	defer l.lock.release()
+
+	srv := NewRPC(d, l.socket)
 	d.OnEvent(srv.broadcast)
 
 	daemonDone := make(chan error, 1)
@@ -93,7 +122,7 @@ func ListenAndServe(ctx context.Context, socket string, d *Daemon) error {
 		<-ctx.Done()
 		_ = ln.Close()
 	}()
-	err = srv.Serve(ln)
+	err := srv.Serve(ln)
 	// The listener is closed, so no new front end can arrive; the ones
 	// already connected are dropped too. Leaving them attached to a
 	// daemon that is shutting down would leave each one waiting out its

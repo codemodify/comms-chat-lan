@@ -4,10 +4,10 @@ import (
 	"os"
 
 	"github.com/codemodify/comms-chat-lan/chat"
-	"github.com/codemodify/uitoolkit/app"
-	"github.com/codemodify/uitoolkit/platform"
-	"github.com/codemodify/uitoolkit/style"
-	"github.com/codemodify/uitoolkit/widgets"
+	"goframework.io/desktop-ui"
+	"goframework.io/desktop-ui-widgets"
+	"goframework.io/desktop-ui/platform"
+	"goframework.io/desktop-ui/style"
 )
 
 // notifier is the desktop-notification seam. It is an interface, and the
@@ -20,7 +20,7 @@ type notifier interface {
 	Close()
 }
 
-var newNotifier = func(a *app.Application) notifier {
+var newNotifier = func(a *ui.Application) notifier {
 	return a.NewNotifier(platform.NotifierOptions{
 		AppName: "Chat", DesktopEntry: "comms-chat-lan",
 	})
@@ -85,8 +85,8 @@ func (s *session) setupTray() {
 	item, err := s.app.NewStatusItem(platform.StatusItemOptions{
 		ID: "comms-chat-lan", Title: "Chat", Tooltip: "Chat on this network",
 		MenuChrome: platform.HostMenu,
-		Icon:       app.StatusIconFromTool(style.IconMail, s.app.Look(), 22),
-		Menu: app.StatusMenuFromItems([]*widgets.MenuItem{
+		Icon:       ui.StatusIconFromTool(style.IconMail, s.app.Look(), 22),
+		Menu: ui.StatusMenuFromItems([]*widgets.MenuItem{
 			widgets.Item("Show Chat", s.showMain),
 			widgets.Sep(),
 			widgets.Item("Quit", s.quit),

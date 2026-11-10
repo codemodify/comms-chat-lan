@@ -47,8 +47,12 @@ const MaxTransferBytes = 2 << 30 // 2 GiB
 // DownloadDir is where accepted files land: $XDG_DOWNLOAD_DIR if it names
 // an existing directory, else ~/Downloads, else the data directory. It is
 // created if it does not exist.
+//
+// GAP: vfs-source-disk's UserPlaces has no Downloads folder (nor the other
+// user folders: xdg-user-dirs' user-dirs.dirs, Windows' Known Folders,
+// macOS's ~/Downloads), so the folder is guessed here.
 func DownloadDir() string {
-	if d := strings.TrimSpace(os.Getenv("UITK_CHAT_DOWNLOADS")); d != "" {
+	if d := strings.TrimSpace(os.Getenv(EnvDownloads)); d != "" {
 		return d
 	}
 	if d := strings.TrimSpace(os.Getenv("XDG_DOWNLOAD_DIR")); d != "" {

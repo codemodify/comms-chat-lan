@@ -6,42 +6,47 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+
+	"goframework.io/vfs"
+	disk "goframework.io/vfs-source-disk"
+	userx "goframework.io/xtend-user"
 )
 
 // Environment variables. Everything the app needs can be overridden, which
 // is what lets a test run a whole second instance beside the real one.
 const (
 	// EnvHome overrides the data directory (history, roster, identity).
-	EnvHome = "UITK_CHAT_HOME"
+	EnvHome = "COMMS_CHAT_LAN_HOME"
 	// EnvSock overrides clientd's Unix socket path.
-	EnvSock = "UITK_CHAT_SOCK"
+	EnvSock = "COMMS_CHAT_LAN_SOCK"
 	// EnvServer tells a client where the server is ("host" or
 	// "host:port"), for a network where the beacon does not cross the
 	// segment. It overrides discovery.
-	EnvServer = "UITK_CHAT_SERVER"
+	EnvServer = "COMMS_CHAT_LAN_SERVER"
 	// EnvPort pins the port the server listens on (default:
 	// chatwire.DefaultServerPort).
-	EnvPort = "UITK_CHAT_PORT"
+	EnvPort = "COMMS_CHAT_LAN_PORT"
 	// EnvNick overrides the advertised nickname for this run.
-	EnvNick = "UITK_CHAT_NICK"
+	EnvNick = "COMMS_CHAT_LAN_NICK"
 	// EnvNoDiscovery=1 starts either daemon without the beacon: the server
 	// announces nothing, a client listens for nothing and has to be told
 	// where the server is. Tests use it, and so does anyone on a network
 	// where multicast is unwelcome.
-	EnvNoDiscovery = "UITK_CHAT_NO_DISCOVERY"
+	EnvNoDiscovery = "COMMS_CHAT_LAN_NO_DISCOVERY"
 	// EnvIface pins the multicast interface by name.
-	EnvIface = "UITK_CHAT_IFACE"
+	EnvIface = "COMMS_CHAT_LAN_IFACE"
 	// EnvNoNotify suppresses desktop notifications.
-	EnvNoNotify = "UITK_CHAT_NO_NOTIFY"
+	EnvNoNotify = "COMMS_CHAT_LAN_NO_NOTIFY"
+	// EnvDownloads overrides where accepted files are saved.
+	EnvDownloads = "COMMS_CHAT_LAN_DOWNLOADS"
 )
 
 // DataDir is where history, the roster and identity.json live:
-// $UITK_CHAT_HOME, else $XDG_DATA_HOME/comms-chat-lan, else
+// $COMMS_CHAT_LAN_HOME, else $XDG_DATA_HOME/comms-chat-lan, else
 // ~/.local/share/comms-chat-lan.
 func DataDir() string {
 	if p := strings.TrimSpace(os.Getenv(EnvHome)); p != "" {
@@ -58,7 +63,7 @@ func DataDir() string {
 }
 
 // DefaultSocket is where comms-chat-lan-clientd listens for front ends:
-// $UITK_CHAT_SOCK, else $XDG_RUNTIME_DIR/comms-chat-lan-clientd.sock,
+// $COMMS_CHAT_LAN_SOCK, else $XDG_RUNTIME_DIR/comms-chat-lan-clientd.sock,
 // else a per-uid path under the temp directory.
 func DefaultSocket() string {
 	if p := strings.TrimSpace(os.Getenv(EnvSock)); p != "" {
@@ -174,8 +179,9 @@ func CanonRooms(in []string) []string {
 }
 
 func defaultNick() string {
-	if u, err := user.Current(); err == nil {
-		if n := strings.TrimSpace(u.Username); n != "" {
+	if u, err := userx.Current(); err == nil {
+		// The login name; Windows' DOMAIN\name without its domain.
+		if n := strings.TrimSpace(u.Name[strings.LastIndex(u.Name, "\\")+1:]); n != "" {
 			if host, err := os.Hostname(); err == nil && host != "" {
 				return n + "@" + strings.TrimSuffix(host, ".local")
 			}
@@ -233,32 +239,12 @@ func ClipRunes(s string, n int) string {
 	return string(r[:n])
 }
 
-// writeFileAtomic writes through a temp file in the same directory, so a
-// crash mid-write leaves the old file rather than half the new one.
+// writeFileAtomic writes the file whole or not at all: vfs-source-disk's
+// WriteFile, a temporary file beside it, synced, renamed over it, the
+// folder synced, so a crash mid-write leaves the old file rather than half
+// the new one.
 func writeFileAtomic(path string, b []byte, mode os.FileMode) error {
-	dir := filepath.Dir(path)
-	f, err := os.CreateTemp(dir, filepath.Base(path)+".tmp*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	defer func() { _ = os.Remove(tmp) }()
-	if _, err := f.Write(b); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Chmod(mode); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return disk.WriteFile(path, b, vfs.Mode(mode))
 }
 
 // AvatarColors is the palette a person may pick from in Preferences. It

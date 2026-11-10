@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 
 	"github.com/codemodify/comms-chat-lan/chatwire"
+	"goframework.io/vfs"
+	disk "goframework.io/vfs-source-disk"
 )
 
 // The cursor: how far through the server's sequence this machine has got.
@@ -61,5 +63,6 @@ func (d *Daemon) saveCursor() {
 	if err != nil {
 		return
 	}
-	_ = os.WriteFile(cursorPath(dir), append(b, '\n'), 0o600)
+	// Whole or not at all, so a crash never leaves half a cursor.
+	_ = disk.WriteFile(cursorPath(dir), append(b, '\n'), vfs.Mode(0o600))
 }
