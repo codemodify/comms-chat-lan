@@ -45,7 +45,7 @@ const (
 )
 
 func newTranscript() *transcript {
-	t := &transcript{Transcript: wtranscript.NewTranscript(), byKey: map[string]chat.Message{}}
+	t := &transcript{Transcript: wtranscript.New(), byKey: map[string]chat.Message{}}
 	t.HeaderAbove = true // the name and time over the message, as a chat reads
 	t.Gutter = avatarSize + avatarGap
 	t.Empty = "No messages yet."
@@ -65,7 +65,7 @@ func newTranscript() *transcript {
 func (t *transcript) SetMessages(conv chat.ConversationID, msgs []chat.Message) {
 	t.msgs = msgs
 	clear(t.byKey)
-	entries := make([]wtranscript.TranscriptEntry, 0, len(msgs))
+	entries := make([]wtranscript.Entry, 0, len(msgs))
 	for i, m := range msgs {
 		e := t.entryOf(m)
 		if i == 0 {
@@ -86,10 +86,10 @@ func (t *transcript) SetMessages(conv chat.ConversationID, msgs []chat.Message) 
 // entryOf is a message as the Transcript shows it: the sender, the time
 // and, for our own, whether it got there over the message's words; a file
 // offer's line in the accent; the app's own lines muted, with no header.
-func (t *transcript) entryOf(m chat.Message) wtranscript.TranscriptEntry {
-	e := wtranscript.TranscriptEntry{Key: string(m.ID), Space: rowGap}
+func (t *transcript) entryOf(m chat.Message) wtranscript.Entry {
+	e := wtranscript.Entry{Key: string(m.ID), Space: rowGap}
 	if m.System {
-		e.Body = wtranscript.TranscriptText(displayBody(m, t.transferOf), widgets.ToneMuted)
+		e.Body = wtranscript.Text(displayBody(m, t.transferOf), widgets.ToneMuted)
 		return e
 	}
 	meta := "  " + m.Sent.Format("15:04")
@@ -100,7 +100,7 @@ func (t *transcript) entryOf(m chat.Message) wtranscript.TranscriptEntry {
 	if m.Mine && m.State == chat.StateFailed {
 		metaTone = widgets.ToneDanger
 	}
-	e.Header = []wtranscript.TranscriptSpan{
+	e.Header = []wtranscript.Span{
 		{Text: t.senderName(m), Bold: true},
 		{Text: meta, Tone: metaTone},
 	}
@@ -108,7 +108,7 @@ func (t *transcript) entryOf(m chat.Message) wtranscript.TranscriptEntry {
 	if m.Transfer != nil {
 		tone = widgets.ToneAccent
 	}
-	e.Body = wtranscript.TranscriptText(displayBody(m, t.transferOf), tone)
+	e.Body = wtranscript.Text(displayBody(m, t.transferOf), tone)
 	return e
 }
 
@@ -116,7 +116,7 @@ func (t *transcript) entryOf(m chat.Message) wtranscript.TranscriptEntry {
 // circle in the peer's colour with their initials. The colour is a
 // function of the peer id, so it is the same on every machine without
 // anyone agreeing on it.
-func (t *transcript) paintEntry(ctx *paint2d.Context, shown wtranscript.TranscriptEntry, box paint2d.Rect, _ bool) {
+func (t *transcript) paintEntry(ctx *paint2d.Context, shown wtranscript.Entry, box paint2d.Rect, _ bool) {
 	m, ok := t.byKey[shown.Key]
 	if !ok || len(shown.Header) == 0 {
 		return

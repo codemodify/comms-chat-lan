@@ -40,7 +40,7 @@ type UI struct {
 
 	// entries is what the pane shows: the conversation, then the lines
 	// this UI wrote itself (note), which the next reload drops.
-	entries []transcript.TranscriptEntry
+	entries []transcript.Entry
 
 	mu      sync.Mutex
 	convs   []chat.Conversation
@@ -90,7 +90,7 @@ func (u *UI) build() {
 		u.composer.Focus()
 	})
 
-	u.pane = transcript.NewTranscript()
+	u.pane = transcript.New()
 	u.pane.SetBorder(true, "")
 	u.pane.SetEmpty("Nothing selected yet.")
 
@@ -697,13 +697,13 @@ func (u *UI) reloadMessages() {
 	names := u.peerName
 	u.mu.Unlock()
 
-	entries := make([]transcript.TranscriptEntry, 0, len(msgs)+4)
+	entries := make([]transcript.Entry, 0, len(msgs)+4)
 	lastDay := ""
 	for _, m := range msgs {
 		if day := m.Sent.Format("Monday 2 January 2006"); day != lastDay {
 			lastDay = day
-			entries = append(entries, transcript.TranscriptEntry{
-				Body: transcript.TranscriptText("──── "+day+" ────", widgets.ToneMuted),
+			entries = append(entries, transcript.Entry{
+				Body: transcript.Text("──── "+day+" ────", widgets.ToneMuted),
 			})
 		}
 		entries = append(entries, messageEntry(m, selfID, names))
@@ -712,7 +712,7 @@ func (u *UI) reloadMessages() {
 	u.setEntries(entries)
 }
 
-func (u *UI) setEntries(entries []transcript.TranscriptEntry) {
+func (u *UI) setEntries(entries []transcript.Entry) {
 	u.entries = entries
 	u.pane.SetEntries(entries)
 }
@@ -721,12 +721,12 @@ func (u *UI) setEntries(entries []transcript.TranscriptEntry) {
 // its header, the nick in the colour the peer id gives them (the same on
 // every machine, as the window's avatar is), the words beside it and
 // under it, and for one of ours whether it got there.
-func messageEntry(m chat.Message, self chat.PeerID, names map[chat.PeerID]string) transcript.TranscriptEntry {
+func messageEntry(m chat.Message, self chat.PeerID, names map[chat.PeerID]string) transcript.Entry {
 	stamp := m.Sent.Format("15:04") + " "
-	e := transcript.TranscriptEntry{Key: string(m.ID)}
+	e := transcript.Entry{Key: string(m.ID)}
 	if m.System {
-		e.Header = []transcript.TranscriptSpan{{Text: stamp, Tone: widgets.ToneMuted}}
-		e.Body = transcript.TranscriptText("· "+m.Body, widgets.ToneMuted)
+		e.Header = []transcript.Span{{Text: stamp, Tone: widgets.ToneMuted}}
+		e.Body = transcript.Text("· "+m.Body, widgets.ToneMuted)
 		e.Indent = cells.Width(stamp)
 		return e
 	}
@@ -738,31 +738,31 @@ func messageEntry(m chat.Message, self chat.PeerID, names map[chat.PeerID]string
 			who = chat.ShortID(m.From)
 		}
 	}
-	nick := transcript.TranscriptSpan{Text: who + "  ", Tone: widgets.ToneAccent, Bold: true}
+	nick := transcript.Span{Text: who + "  ", Tone: widgets.ToneAccent, Bold: true}
 	if c, err := colors.Hex(chat.ColorForID(m.From)); err == nil {
 		nick.Color = c
 	}
-	e.Header = []transcript.TranscriptSpan{{Text: stamp, Tone: widgets.ToneMuted}, nick}
+	e.Header = []transcript.Span{{Text: stamp, Tone: widgets.ToneMuted}, nick}
 	e.Indent = cells.Width(stamp) + cells.Width(who+"  ")
 	if m.Transfer != nil {
-		e.Body = []transcript.TranscriptLine{{Spans: []transcript.TranscriptSpan{
+		e.Body = []transcript.Line{{Spans: []transcript.Span{
 			{Text: m.Transfer.Name, Bold: true},
 			{Text: "  " + humanSize(m.Transfer.Size)},
 		}}}
 	} else {
-		e.Body = transcript.TranscriptText(m.Body, widgets.ToneNormal)
+		e.Body = transcript.Text(m.Body, widgets.ToneNormal)
 	}
 	if m.From == self || m.Mine {
-		var mark transcript.TranscriptSpan
+		var mark transcript.Span
 		switch m.State {
 		case chat.StateQueued:
-			mark = transcript.TranscriptSpan{Text: " (waiting)", Tone: widgets.ToneWarning}
+			mark = transcript.Span{Text: " (waiting)", Tone: widgets.ToneWarning}
 		case chat.StateSending:
-			mark = transcript.TranscriptSpan{Text: " (sending)", Tone: widgets.ToneMuted}
+			mark = transcript.Span{Text: " (sending)", Tone: widgets.ToneMuted}
 		case chat.StateFailed:
-			mark = transcript.TranscriptSpan{Text: " (not delivered)", Tone: widgets.ToneDanger}
+			mark = transcript.Span{Text: " (not delivered)", Tone: widgets.ToneDanger}
 		case chat.StateDelivered:
-			mark = transcript.TranscriptSpan{Text: " ✓", Tone: widgets.ToneSuccess}
+			mark = transcript.Span{Text: " ✓", Tone: widgets.ToneSuccess}
 		}
 		if mark.Text != "" && len(e.Body) > 0 {
 			last := &e.Body[len(e.Body)-1]
@@ -832,10 +832,10 @@ func (u *UI) drawStatus() {
 func (u *UI) note(tone widgets.LabelTone, text string) {
 	u.notes++
 	stamp := time.Now().Format("15:04") + " "
-	e := transcript.TranscriptEntry{
+	e := transcript.Entry{
 		Key:    fmt.Sprintf("note:%d", u.notes),
-		Header: []transcript.TranscriptSpan{{Text: stamp, Tone: widgets.ToneMuted}},
-		Body:   transcript.TranscriptText(text, tone),
+		Header: []transcript.Span{{Text: stamp, Tone: widgets.ToneMuted}},
+		Body:   transcript.Text(text, tone),
 		Indent: cells.Width(stamp),
 	}
 	u.entries = append(u.entries, e)
@@ -868,12 +868,12 @@ func (u *UI) noteTyping(on bool) {
 
 // entryText is an entry's words as a line, as a reader of the pane sees
 // them: its header, its body, its notes.
-func entryText(e transcript.TranscriptEntry) string {
+func entryText(e transcript.Entry) string {
 	var b strings.Builder
 	for _, s := range e.Header {
 		b.WriteString(s.Text)
 	}
-	for _, lines := range [][]transcript.TranscriptLine{e.Body, e.Notes} {
+	for _, lines := range [][]transcript.Line{e.Body, e.Notes} {
 		for _, line := range lines {
 			for _, s := range line.Spans {
 				b.WriteString(s.Text)
