@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	disk "goframework.io/vfs-source-disk"
 )
 
 // File transfers: the parts both daemons agree on — the identifier, the
@@ -44,26 +46,18 @@ const MaxOpenTransfers = 8
 // arbitrary size and having it believed.
 const MaxTransferBytes = 2 << 30 // 2 GiB
 
-// DownloadDir is where accepted files land: $XDG_DOWNLOAD_DIR if it names
-// an existing directory, else ~/Downloads, else the data directory. It is
-// created if it does not exist.
-//
-// GAP: vfs-source-disk's UserPlaces has no Downloads folder (nor the other
-// user folders: xdg-user-dirs' user-dirs.dirs, Windows' Known Folders,
-// macOS's ~/Downloads), so the folder is guessed here.
+// DownloadDir is where accepted files land: $COMMS_CHAT_LAN_DOWNLOADS, else
+// the user's Downloads folder if it exists (vfs-source-disk's UserPlaces:
+// xdg-user-dirs' user-dirs.dirs, in the user's language, Windows' Known
+// Folder, macOS's ~/Downloads), else the data directory. It is created if
+// it does not exist.
 func DownloadDir() string {
 	if d := strings.TrimSpace(os.Getenv(EnvDownloads)); d != "" {
 		return d
 	}
-	if d := strings.TrimSpace(os.Getenv("XDG_DOWNLOAD_DIR")); d != "" {
-		if st, err := os.Stat(d); err == nil && st.IsDir() {
-			return d
-		}
-	}
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		d := filepath.Join(home, "Downloads")
-		if st, err := os.Stat(d); err == nil && st.IsDir() {
-			return d
+	if places, err := disk.UserPlaces("comms-chat-lan"); err == nil && places.Downloads != "" {
+		if st, err := os.Stat(places.Downloads); err == nil && st.IsDir() {
+			return places.Downloads
 		}
 	}
 	return filepath.Join(DataDir(), "files")

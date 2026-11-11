@@ -41,9 +41,6 @@ type UI struct {
 	// entries is what the pane shows: the conversation, then the lines
 	// this UI wrote itself (note), which the next reload drops.
 	entries []transcript.TranscriptEntry
-	// colorOf is each entry's sender's colour, by key, for the mark the
-	// pane paints in its gutter.
-	colorOf map[string]string
 
 	mu      sync.Mutex
 	convs   []chat.Conversation
@@ -64,7 +61,6 @@ type UI struct {
 // The keys this UI's commands are bound to; Ctrl+G lists them.
 const (
 	listWidth  = 32
-	gutter     = 2  // the sender's mark, and a blank
 	scrollStep = 10 // Ctrl+U, Ctrl+D
 )
 
@@ -73,7 +69,6 @@ func New(app *ui.App, cli *chat.Client) *UI {
 	u := &UI{
 		app:      app,
 		client:   cli,
-		colorOf:  map[string]string{},
 		typing:   map[chat.ConversationID][]chat.PeerID{},
 		peerName: map[chat.PeerID]string{},
 		up:       true,
@@ -97,8 +92,6 @@ func (u *UI) build() {
 
 	u.pane = transcript.NewTranscript()
 	u.pane.SetBorder(true, "")
-	u.pane.SetGutter(gutter)
-	u.pane.SetEntryPaint(u.paintMark)
 	u.pane.SetEmpty("Nothing selected yet.")
 
 	u.composer = text.NewTextArea("")
@@ -215,13 +208,10 @@ func (u *UI) onEvent(ev chat.Event) {
 	case chat.EventNotify:
 		// The terminal's own notification: a bell, once, and a line in
 		// the transcript. Anything more elaborate belongs to a terminal
-		// emulator, not to us.
+		// emulator, not to us. The bell rings once the line is drawn.
 		u.post(func() {
-			// GAP: terminal-ui has no bell; BEL is written past the
-			// renderer, on the app's goroutine so it cannot split a
-			// frame's escape sequence. Wanted: App.Bell().
-			fmt.Print("\a")
 			u.note(widgets.ToneWarning, ev.Title+": "+ev.Body)
+			u.app.Bell()
 		})
 	}
 }
@@ -692,7 +682,6 @@ func (u *UI) currentConv() chat.ConversationID {
 
 func (u *UI) reloadMessages() {
 	conv := u.currentConv()
-	clear(u.colorOf)
 	if conv == "" {
 		u.pane.SetEmpty("Nothing selected yet. Peers appear on the left a few seconds after they start; Ctrl+N joins a room; Ctrl+G lists every key and command.")
 		u.setEntries(nil)
@@ -717,11 +706,7 @@ func (u *UI) reloadMessages() {
 				Body: transcript.TranscriptText("──── "+day+" ────", widgets.ToneMuted),
 			})
 		}
-		e := messageEntry(m, selfID, names)
-		entries = append(entries, e)
-		if !m.System && e.Key != "" {
-			u.colorOf[e.Key] = chat.ColorForID(m.From)
-		}
+		entries = append(entries, messageEntry(m, selfID, names))
 	}
 	u.pane.SetEmpty("No messages yet.")
 	u.setEntries(entries)
@@ -733,8 +718,9 @@ func (u *UI) setEntries(entries []transcript.TranscriptEntry) {
 }
 
 // messageEntry is a message as the pane's entry, IRC-like: "15:04 nick "
-// its header, the words beside it and under it, and for one of ours
-// whether it got there.
+// its header, the nick in the colour the peer id gives them (the same on
+// every machine, as the window's avatar is), the words beside it and
+// under it, and for one of ours whether it got there.
 func messageEntry(m chat.Message, self chat.PeerID, names map[chat.PeerID]string) transcript.TranscriptEntry {
 	stamp := m.Sent.Format("15:04") + " "
 	e := transcript.TranscriptEntry{Key: string(m.ID)}
@@ -752,10 +738,11 @@ func messageEntry(m chat.Message, self chat.PeerID, names map[chat.PeerID]string
 			who = chat.ShortID(m.From)
 		}
 	}
-	e.Header = []transcript.TranscriptSpan{
-		{Text: stamp, Tone: widgets.ToneMuted},
-		{Text: who + "  ", Tone: widgets.ToneAccent, Bold: true},
+	nick := transcript.TranscriptSpan{Text: who + "  ", Tone: widgets.ToneAccent, Bold: true}
+	if c, err := colors.Hex(chat.ColorForID(m.From)); err == nil {
+		nick.Color = c
 	}
+	e.Header = []transcript.TranscriptSpan{{Text: stamp, Tone: widgets.ToneMuted}, nick}
 	e.Indent = cells.Width(stamp) + cells.Width(who+"  ")
 	if m.Transfer != nil {
 		e.Body = []transcript.TranscriptLine{{Spans: []transcript.TranscriptSpan{
@@ -783,21 +770,6 @@ func messageEntry(m chat.Message, self chat.PeerID, names map[chat.PeerID]string
 		}
 	}
 	return e
-}
-
-// paintMark draws the sender's mark in the pane's gutter, in the colour
-// the peer id gives them: the same on every machine, as the window's
-// avatar is.
-func (u *UI) paintMark(painter *ui.Painter, entry transcript.TranscriptEntry, _ bool) {
-	hex, ok := u.colorOf[entry.Key]
-	if !ok {
-		return
-	}
-	style := painter.Theme().Accent
-	if c, err := colors.Hex(hex); err == nil {
-		style.Foreground = c
-	}
-	painter.Text(0, 0, "●", style)
 }
 
 func (u *UI) drawHeadline() {

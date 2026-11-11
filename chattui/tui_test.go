@@ -2,6 +2,7 @@ package chattui
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -9,8 +10,71 @@ import (
 	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chatclientd"
 	"github.com/codemodify/comms-chat-lan/chatwire"
+	colors "goframework.io/terminal-colors"
 	"goframework.io/terminal-ui/uitest"
+	"goframework.io/terminal/terminaltest"
 )
+
+// TestANotificationRingsTheBell: a notification from the daemon puts its
+// line in the transcript and rings the terminal's bell once, with the
+// line on the screen as it rings (App.Bell).
+func TestANotificationRingsTheBell(t *testing.T) {
+	u, cli, driver := newTestUI(t)
+	if _, err := cli.JoinRoom("standup"); err != nil {
+		t.Fatal(err)
+	}
+	driver.Start(u.Root())
+	driver.App.Do(u.Start)
+	driver.Wait(shows(driver, "standup"))
+	u.onEvent(chat.Event{Kind: chat.EventNotify, Title: "ana", Body: "are you there?"})
+	driver.Wait(func() bool { return len(driver.Bells()) > 0 })
+	driver.Settle()
+	if bells := driver.Bells(); len(bells) != 1 || !strings.Contains(bells[0], "ana: are you there?") {
+		t.Fatalf("the bells rung: %q, want one, the notification's line on the screen", bells)
+	}
+}
+
+// TestAnAuthorIsDrawnInTheirColour: a message's nick is drawn in the
+// colour the peer id gives them, the window's avatar's, the same on every
+// machine; the daemon's own lines name no one, in no colour.
+func TestAnAuthorIsDrawnInTheirColour(t *testing.T) {
+	t.Setenv(chat.EnvNick, "ana")
+	u, cli, driver := newTestUI(t)
+	if _, err := cli.JoinRoom("standup"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cli.Send(chat.RoomConv("standup"), "morning"); err != nil {
+		t.Fatal(err)
+	}
+	self, err := cli.Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := colors.Hex(chat.ColorForID(self.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := messageEntry(chat.Message{ID: "m", From: self.ID, FromNick: "ana", Body: "x", Sent: time.Now()}, "other", nil); e.Header[1].Color != want {
+		t.Errorf("the nick's span: %+v, want the colour %v", e.Header[1], want)
+	}
+	if e := messageEntry(chat.Message{ID: "s", System: true, Body: "x", Sent: time.Now()}, "other", nil); len(e.Header) != 1 || !e.Header[0].Color.IsDefault() {
+		t.Errorf("a line of the daemon's: %+v", e.Header)
+	}
+	driver.Start(u.Root())
+	driver.App.Do(u.Start)
+	driver.Wait(shows(driver, "ana", "morning"))
+	for y, line := range driver.Lines() {
+		if at := strings.Index(line, " ana  morning"); at >= 0 {
+			x := len([]rune(line[:at])) + 1
+			red, green, blue, _ := want.RGB()
+			if got := driver.Cell(x, y).Style.Foreground; got != terminaltest.Color(fmt.Sprintf("#%02x%02x%02x", red, green, blue)) {
+				t.Errorf("ana is drawn in %q, want %v:\n%s", got, want, driver.Screen())
+			}
+			return
+		}
+	}
+	t.Fatalf("no line of ana's:\n%s", driver.Screen())
+}
 
 // newTestUI starts a whole daemon in this process, with discovery off so
 // the test never touches the real network, and points a terminal UI at it,

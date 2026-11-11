@@ -119,8 +119,9 @@ The port to goframework is done, in six steps (each meant as a commit):
    Ctrl+G, Ctrl+C, Escape) and slash commands. Enter sends (Alt+Enter a
    new line); the composer's own Ctrl+U and Ctrl+D are unbound so they
    scroll the transcript as before (Delete still deletes). The sender's
-   colour is a ● in the transcript's gutter (terminal spans have tones
-   only). `chattui.New(app, client)`, `Root()`, `Start()` (run with
+   colour is the nick span's own colour (TranscriptSpan.Color, R53, made
+   readable on the theme); a notification rings App.Bell (R50); received
+   files go to the user's Downloads folder (disk.UserPlaces, R51). `chattui.New(app, client)`, `Root()`, `Start()` (run with
    `app.Do`).
 4. Daemons: socklock.go (Linux only) became socket.go on every system:
    the folder by vfs-source-disk (0700, its owner checked where it is
