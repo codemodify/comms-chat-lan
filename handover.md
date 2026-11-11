@@ -182,7 +182,7 @@ only (the beacon's); every goframework module through go.work.
    (split `Server.Run`) so a systemd `Type=notify` unit is ready only
    once clients can connect; a `system-service` install command if the
    owner wants one.
-5. Beacon: once the framework has a multicast socket (and DNS-SD), adopt
+5. Beacon (R48, 2026-11-10: now on connections.ListenMulticast; x/net and x/sys gone, so the app links no third-party package; also fixes Linux's SO_REUSEPORT, which dealt a group's datagrams out among the app's copies): once the framework has a multicast socket (and DNS-SD), adopt
    it and drop x/net and x/sys.
 6. Run the whole suite through tools/testenv.sh with the owner's leave
    (the multicast tests included), and update this file and the app's

@@ -5,16 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	// GAP: goframework has no general multicast socket (networking-rtp's
-	// Multicast is an RTP session's option, networking-dns's sockets are
-	// its own for 5353), so the beacon joins and sends through x/net.
-	"golang.org/x/net/ipv4"
+	connections "goframework.io/networking-connections"
 
 	"github.com/codemodify/comms-chat-lan/chat"
 )
@@ -141,48 +139,43 @@ func (b *Beacon) expiry() time.Duration {
 // servers that go quiet, until ctx is cancelled. It sends a goodbye on the
 // way out.
 func (b *Beacon) Run(ctx context.Context, ev DiscoveryEvents) error {
-	addr := &net.UDPAddr{IP: net.ParseIP(b.group()).To4(), Port: b.port()}
-	if addr.IP == nil {
+	group, err := netip.ParseAddr(b.group())
+	if err != nil || !group.Is4() {
 		return fmt.Errorf("chat: %q is not an IPv4 multicast address", b.group())
 	}
+	addr := netip.AddrPortFrom(group, uint16(b.port()))
 
-	// SO_REUSEADDR and SO_REUSEPORT: several copies of the app on one
-	// machine must all be able to bind the group port. Without them the
-	// second instance fails to start, which is the first thing anyone
-	// trying this app out will do.
-	lc := net.ListenConfig{Control: reusePort}
-	pc, err := lc.ListenPacket(ctx, "udp4", ":"+strconv.Itoa(b.port()))
+	// One socket on the group's port, shared with other processes
+	// (SharePort: SO_REUSEADDR, and SO_REUSEPORT on the BSDs and macOS;
+	// never on Linux, where it would deal each announcement out to one of
+	// the copies sharing the port): several copies of the app on one
+	// machine must all be able to bind it, and each hear every server,
+	// as trying the app out means running two side by side. TTL 1: one
+	// hop, this is a LAN app by construction. Joined on nothing yet, so
+	// that each interface's join is noted on its own below.
+	conn, err := connections.ListenMulticast(ctx, addr, connections.SharePort(), connections.TTL(1),
+		connections.Loopback(b.Loopback), connections.Interfaces())
 	if err != nil {
 		return fmt.Errorf("chat: beacon listen: %w", err)
 	}
-	defer func() { _ = pc.Close() }()
+	defer func() { _ = conn.Close() }()
 
-	// GAP: one socket on the group's port, shared with other processes,
-	// joined on every multicast interface, loopback as asked, TTL 1, and
-	// announcements sent out of each interface in turn: what a general
-	// multicast socket in the framework would give (see handover.md).
-	p := ipv4.NewPacketConn(pc)
 	ifaces := b.multicastInterfaces(ev)
 	joined := 0
 	for i := range ifaces {
-		if err := p.JoinGroup(&ifaces[i], addr); err != nil {
-			ev.note(fmt.Sprintf("beacon: %s: join %s: %v", ifaces[i].Name, addr.IP, err))
+		if err := conn.Join(&ifaces[i]); err != nil {
+			ev.note(fmt.Sprintf("beacon: %s: join %s: %v", ifaces[i].Name, group, err))
 			continue
 		}
 		joined++
 	}
 	if joined == 0 {
 		// Still useful: on a single-instance machine with no multicast
-		// route, the loopback join below keeps a local pair talking.
-		if err := p.JoinGroup(nil, addr); err != nil {
-			ev.note(fmt.Sprintf("beacon: no interface joined %s: %v", addr.IP, err))
-		} else {
-			joined = 1
+		// route, the system's own choice keeps a local pair talking.
+		if err := conn.Join(nil); err != nil {
+			ev.note(fmt.Sprintf("beacon: no interface joined %s: %v", group, err))
 		}
 	}
-	_ = p.SetMulticastLoopback(b.Loopback)
-	_ = p.SetMulticastTTL(1) // one hop: this is a LAN app, by construction
-	_ = p.SetControlMessage(ipv4.FlagInterface, true)
 
 	var wg sync.WaitGroup
 	heard := make(chan Announcement, 64)
@@ -196,11 +189,11 @@ func (b *Beacon) Run(ctx context.Context, ev DiscoveryEvents) error {
 		buf := make([]byte, beaconMaxPacket+64)
 		self := b.current().ID
 		for {
-			n, _, src, err := p.ReadFrom(buf)
+			n, src, _, err := conn.ReadFrom(buf)
 			if err != nil {
 				return
 			}
-			a, ok := parseBeacon(buf[:n], src)
+			a, ok := parseBeacon(buf[:n], net.UDPAddrFromAddrPort(src))
 			if !ok || a.ID == "" {
 				continue
 			}
@@ -217,7 +210,7 @@ func (b *Beacon) Run(ctx context.Context, ev DiscoveryEvents) error {
 		}
 	}()
 
-	b.announce(p, addr, ifaces, false)
+	b.announce(conn, addr, ifaces, false)
 	tick := time.NewTicker(b.interval())
 	defer tick.Stop()
 	sweep := time.NewTicker(b.expiry() / 4)
@@ -227,8 +220,8 @@ func (b *Beacon) Run(ctx context.Context, ev DiscoveryEvents) error {
 	for {
 		select {
 		case <-ctx.Done():
-			b.announce(p, addr, ifaces, true) // goodbye, best effort
-			_ = pc.Close()
+			b.announce(conn, addr, ifaces, true) // goodbye, best effort
+			_ = conn.Close()
 			wg.Wait()
 			return nil
 
@@ -247,7 +240,7 @@ func (b *Beacon) Run(ctx context.Context, ev DiscoveryEvents) error {
 			ev.appeared(a)
 
 		case <-tick.C:
-			b.announce(p, addr, ifaces, false)
+			b.announce(conn, addr, ifaces, false)
 
 		case now := <-sweep.C:
 			for id, t := range last {
@@ -264,7 +257,7 @@ func (b *Beacon) Run(ctx context.Context, ev DiscoveryEvents) error {
 // multi-homed machine (a laptop on wifi with a docker bridge up) otherwise
 // announces on whichever interface the routing table prefers, which is
 // rarely the one the other people are on.
-func (b *Beacon) announce(p *ipv4.PacketConn, addr *net.UDPAddr, ifaces []net.Interface, bye bool) {
+func (b *Beacon) announce(conn *connections.MulticastConn, addr netip.AddrPort, ifaces []net.Interface, bye bool) {
 	a := b.current()
 	if a.ID == "" {
 		return
@@ -276,14 +269,11 @@ func (b *Beacon) announce(p *ipv4.PacketConn, addr *net.UDPAddr, ifaces []net.In
 		return
 	}
 	if len(ifaces) == 0 {
-		_, _ = p.WriteTo(pkt, nil, addr)
+		_, _ = conn.WriteTo(pkt, addr, 0) // the system's choice
 		return
 	}
 	for i := range ifaces {
-		if err := p.SetMulticastInterface(&ifaces[i]); err != nil {
-			continue
-		}
-		_, _ = p.WriteTo(pkt, nil, addr)
+		_, _ = conn.WriteTo(pkt, addr, ifaces[i].Index)
 	}
 }
 
