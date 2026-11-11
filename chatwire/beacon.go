@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	connections "goframework.io/networking-connections"
+	"goframework.io/networking-connections/multicast"
 
 	"github.com/codemodify/comms-chat-lan/chat"
 )
@@ -153,8 +153,8 @@ func (b *Beacon) Run(ctx context.Context, ev DiscoveryEvents) error {
 	// as trying the app out means running two side by side. TTL 1: one
 	// hop, this is a LAN app by construction. Joined on nothing yet, so
 	// that each interface's join is noted on its own below.
-	conn, err := connections.ListenMulticast(ctx, addr, connections.SharePort(), connections.TTL(1),
-		connections.Loopback(b.Loopback), connections.Interfaces())
+	conn, err := multicast.Listen(ctx, addr, multicast.SharePort(), multicast.TTL(1),
+		multicast.Loopback(b.Loopback), multicast.Interfaces())
 	if err != nil {
 		return fmt.Errorf("chat: beacon listen: %w", err)
 	}
@@ -257,7 +257,7 @@ func (b *Beacon) Run(ctx context.Context, ev DiscoveryEvents) error {
 // multi-homed machine (a laptop on wifi with a docker bridge up) otherwise
 // announces on whichever interface the routing table prefers, which is
 // rarely the one the other people are on.
-func (b *Beacon) announce(conn *connections.MulticastConn, addr netip.AddrPort, ifaces []net.Interface, bye bool) {
+func (b *Beacon) announce(conn *multicast.Conn, addr netip.AddrPort, ifaces []net.Interface, bye bool) {
 	a := b.current()
 	if a.ID == "" {
 		return
