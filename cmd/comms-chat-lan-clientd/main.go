@@ -35,6 +35,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/codemodify/comms-chat-lan/chat"
@@ -60,6 +61,7 @@ type Flags struct {
 	Verbose     bool   `flagName:"verbose" flagShortName:"v" flagDescription:"Log the link, enrolment and queue activity"`
 	Web         string `flagName:"web" flagDescription:"The WebSocket comms-chat-lan-client-wui reaches (default: ws://127.0.0.1:47774/clients; off: none); it wants the token in comms-chat-lan-clientd.token beside the socket"`
 	WUI         string `flagName:"wui" flagDescription:"Where comms-chat-lan-client-wui serves its page (default: 127.0.0.1:47775), whose pages alone may open the WebSocket"`
+	WUIHosts    string `flagName:"wui-hosts" flagDescription:"More names comms-chat-lan-client-wui is reached by, comma-separated, as its --hosts"`
 }
 
 func main() {
@@ -141,7 +143,7 @@ func serve(invocation *cliflags.Invocation) error {
 			if wui == "" {
 				wui = chatapi.DefaultWUI
 			}
-			origins, err := originsOf(wui)
+			origins, err := originsOf(wui, flags.WUIHosts)
 			if err != nil {
 				return err
 			}
@@ -167,14 +169,21 @@ func serve(invocation *cliflags.Invocation) error {
 }
 
 // originsOf are the origins of the web UI's pages, given where it is
-// reached: an error for an address that is not a Host value (host:port).
-func originsOf(wui string) (list []string, err error) {
+// reached (its address, and more names comma-separated): an error for a
+// name that is not a Host value (host[:port]).
+func originsOf(wui, hosts string) (list []string, err error) {
+	var names []string
+	for _, host := range strings.Split(hosts, ",") {
+		if host = strings.TrimSpace(host); host != "" {
+			names = append(names, host)
+		}
+	}
 	defer func() { // OriginsOf panics on such a name
 		if problem := recover(); problem != nil {
-			list, err = nil, fmt.Errorf("the web UI's address %q: %v", wui, problem)
+			list, err = nil, fmt.Errorf("the web UI's names (%q, hosts %q): %v", wui, hosts, problem)
 		}
 	}()
-	return httpserver.OriginsOf(wui), nil
+	return httpserver.OriginsOf(wui, names...), nil
 }
 
 func serverName(addr string) string {

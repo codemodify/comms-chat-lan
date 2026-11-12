@@ -1,0 +1,1198 @@
+// comms-chat-lan's web UI: the chat comms-chat-lan-clientd owns, in a
+// browser, the same one the desktop and terminal UIs show. The page
+// connects to clientd through the server that serves it (/clients, which
+// presents clientd's token: the page holds none), reads what it shows with
+// clientd's calls, follows clientd's events, and passes on what is done.
+// Nothing is kept here beyond what is on screen.
+
+import { connect, NotConnectedError, RefusedError, RemoteError, type Connection, type Status } from "app-client-typescript";
+import { chatEvents, newChat } from "./chatapi.ts";
+import type { Chat, Conversation, DaemonStatus, Event, Identity, Message, NotifyPrefs, Peer, Transfer } from "./chatapi.ts";
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+// --- the model on screen -------------------------------------------------------
+
+let chat: Chat | undefined;
+let self: Identity | undefined;
+let status: DaemonStatus | undefined;
+let peers: Peer[] = [];
+let convs: Conversation[] = [];
+let current = ""; // the conversation shown
+let messages: Message[] = [];
+const transfers = new Map<string, Transfer>();
+const typing = new Map<string, Set<string>>(); // conversation → peers typing
+let prefs: NotifyPrefs = { enabled: true, desktop: true, mentions: true };
+let note = ""; // clientd's last status line
+// how the connection stands: "" once connected, and whether that is a
+// problem (the words chatclient's Go front ends use)
+let link = { text: "connecting…", problem: false };
+let up = false;
+
+// The avatar colours: chat.AvatarColors, named as the GUI names them.
+const colours: [string, string][] = [
+	["#2f6fd0", "Blue"], ["#0f8f6f", "Green"], ["#b5651d", "Amber"], ["#8b4fbf", "Violet"], ["#c0392b", "Red"],
+	["#1f8fa8", "Teal"], ["#7a8b1f", "Olive"], ["#d0507f", "Pink"], ["#4f5f8f", "Slate"], ["#a07000", "Bronze"],
+];
+
+// --- calls ---------------------------------------------------------------------
+
+// words is an error as a person reads it: clientd's own words, without the
+// API's name the protocol puts before them.
+function words(error: unknown): string {
+	if (error instanceof NotConnectedError) return "not connected to comms-chat-lan-clientd";
+	if (error instanceof RemoteError) {
+		const prefix = error.function ? error.function + ": " : "";
+		return error.message.startsWith(prefix) ? error.message.slice(prefix.length) : error.message;
+	}
+	return error instanceof Error ? error.message : String(error);
+}
+
+// run makes one call, telling the person what went wrong in what.
+async function run<T>(what: string, work: (c: Chat) => Promise<T>): Promise<T | undefined> {
+	if (!chat) {
+		toast(`${what}: not connected to comms-chat-lan-clientd`);
+		return undefined;
+	}
+	try {
+		return await work(chat);
+	} catch (error) {
+		toast(`${what}: ${words(error)}`);
+		return undefined;
+	}
+}
+
+// --- names and helpers -----------------------------------------------------------
+
+const isRoom = (conv: string) => conv.startsWith("room:");
+const roomOf = (conv: string) => conv.slice("room:".length);
+const peerOfConv = (conv: string) => (conv.startsWith("peer:") ? conv.slice("peer:".length) : "");
+const shortID = (id: string) => (id.length > 8 ? id.slice(0, 8) : id);
+
+function peer(id: string): Peer | undefined {
+	return peers.find((p) => p.id === id);
+}
+
+function displayName(p: Peer | undefined, id = ""): string {
+	if (!p) return shortID(id);
+	return p.nick?.trim() || shortID(p.id);
+}
+
+function peerName(id: string): string {
+	if (self && id === self.id) return self.nick;
+	return displayName(peer(id), id);
+}
+
+// colourFor is chat.ColorForID: the colour of a peer that chose none, the
+// same on every machine.
+function colourFor(id: string): string {
+	let sum = 0;
+	for (const byte of new TextEncoder().encode(id)) sum = (Math.imul(sum, 31) + byte) >>> 0;
+	return colours[sum % colours.length][0];
+}
+
+function peerColour(id: string): string {
+	const chosen = self && id === self.id ? self.color : peer(id)?.color;
+	return chosen && /^#[0-9a-fA-F]{6}$/.test(chosen) ? chosen : colourFor(id);
+}
+
+function initials(name: string): string {
+	const fields = name.trim().split(/\s+/).filter(Boolean);
+	if (fields.length === 0) return "?";
+	let out = [...fields[0]][0].toUpperCase();
+	if (fields.length > 1) out += [...fields[1]][0].toUpperCase();
+	return out;
+}
+
+function avatar(element: HTMLElement, name: string, colour: string): void {
+	element.textContent = initials(name);
+	element.style.background = colour;
+}
+
+function humanSize(n: number): string {
+	if (n >= 2 ** 30) return (n / 2 ** 30).toFixed(1) + " GiB";
+	if (n >= 2 ** 20) return (n / 2 ** 20).toFixed(1) + " MiB";
+	if (n >= 2 ** 10) return (n / 2 ** 10).toFixed(1) + " KiB";
+	return n + " B";
+}
+
+function presenceWord(p: string | undefined): string {
+	switch (p) {
+		case "online": return "online";
+		case "away": return "away";
+		case "busy": return "busy";
+		default: return "offline";
+	}
+}
+
+// presenceMark is the GUI's: a mark, never a colour alone.
+function presenceMark(p: string | undefined): string {
+	switch (p) {
+		case "online": return "•";
+		case "away": return "◦";
+		case "busy": return "⊘";
+		default: return "";
+	}
+}
+
+function time(at: string): string {
+	const date = new Date(at);
+	return isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+// whereTo is chat.WhereTo: where this daemon's messages go, in the words
+// every front end uses.
+function whereTo(): string {
+	if (!up) return "clientd is not answering";
+	if (status?.connected && status.server) return "on " + status.server;
+	if (status?.connected) return "connected";
+	if (status?.server && status.server !== "not found yet") return "offline — cached";
+	return "looking for a server…";
+}
+
+function deliveryNote(m: Message): string {
+	if (!m.mine) return "";
+	switch (m.state) {
+		case "queued": return "waiting for them";
+		case "sending": return "sending";
+		case "delivered": return "delivered";
+		case "failed": return "not delivered";
+	}
+	return "";
+}
+
+// fileLine is the GUI's displayBody for a message announcing a file.
+function fileLine(m: Message): string {
+	if (!m.transfer) return m.body;
+	const line = `${m.transfer.name}  (${humanSize(m.transfer.size)})`;
+	const t = transfers.get(m.transfer.id);
+	if (!t) return line;
+	switch (t.state) {
+		case "incoming": return line + "  — offered, waiting for you";
+		case "offered": return line + "  — offered, waiting for them";
+		case "running": return `${line}  — ${t.size > 0 ? Math.floor((t.done * 100) / t.size) : 0}%`;
+		case "done": return t.incoming && t.path ? line + "  — saved to " + t.path : line + "  — sent";
+		case "declined": return line + "  — declined";
+		case "cancelled": return line + "  — cancelled";
+		case "failed": return line + "  — failed: " + (t.error ?? "");
+	}
+	return line;
+}
+
+// --- loading -----------------------------------------------------------------------
+
+async function reloadAll(): Promise<void> {
+	if (!chat) return;
+	const c = chat;
+	try {
+		[self, status, peers, prefs] = await Promise.all([c.Identity(), c.Status(), c.Peers().then((p) => p ?? []), c.NotifyPrefs()]);
+		transfers.clear();
+		for (const t of (await c.Transfers()) ?? []) transfers.set(t.id, t);
+	} catch (error) {
+		toast(words(error));
+	}
+	await reloadConvs();
+	await reloadMessages();
+	drawMe();
+	drawStatus();
+	drawHeader();
+}
+
+async function reloadPeers(): Promise<void> {
+	if (!chat) return;
+	try {
+		peers = (await chat.Peers()) ?? [];
+		status = await chat.Status();
+		self = await chat.Identity();
+	} catch {
+		/* the next event reads them again */
+	}
+}
+
+async function reloadConvs(): Promise<void> {
+	if (!chat) return;
+	try {
+		convs = (await chat.Conversations()) ?? [];
+	} catch {
+		return;
+	}
+	drawConvs();
+	drawTitle();
+}
+
+async function reloadMessages(): Promise<void> {
+	const conv = current;
+	if (!chat || !conv) {
+		messages = [];
+		drawMessages(true);
+		drawOffer();
+		return;
+	}
+	try {
+		const got = (await chat.Messages({ conv, limit: 500 })) ?? [];
+		if (conv !== current) return; // another was chosen meanwhile
+		const switched = messages.length === 0 || messages[0]?.conv !== conv;
+		messages = got;
+		drawMessages(switched);
+	} catch {
+		/* kept as shown */
+	}
+	drawOffer();
+}
+
+async function reloadTransfers(): Promise<void> {
+	if (!chat) return;
+	try {
+		transfers.clear();
+		for (const t of (await chat.Transfers()) ?? []) transfers.set(t.id, t);
+	} catch {
+		return;
+	}
+	drawOffer();
+	drawMessages(false);
+}
+
+// --- drawing -----------------------------------------------------------------------
+
+function drawMe(): void {
+	const nick = self?.nick || "comms-chat-lan";
+	$("my-nick").textContent = nick;
+	avatar($("my-avatar"), nick, self ? peerColour(self.id) : "#5e5e66");
+	const where = $("my-where");
+	where.textContent = link.text || whereTo();
+	where.classList.toggle("problem", link.problem || !up);
+	$<HTMLSelectElement>("presence").value = presenceWord(self?.presence) === "offline" ? "online" : presenceWord(self?.presence);
+	drawTitle();
+}
+
+// drawTitle names the tab after whose window it is, and the unread count:
+// two of these side by side, or a tab in the background, say which.
+function drawTitle(): void {
+	const unread = convs.reduce((sum, c) => sum + (c.unread || 0), 0);
+	const name = self?.nick ? `${self.nick} — comms-chat-lan` : "comms-chat-lan";
+	document.title = unread > 0 ? `(${unread}) ${name}` : name;
+}
+
+function convTitle(c: Conversation): string {
+	if (c.room) return "# " + c.room;
+	const mark = presenceMark(c.presence);
+	return mark ? `${mark} ${c.title}` : c.title;
+}
+
+function convSubtitle(c: Conversation): string {
+	if (c.room) return c.members ? `${c.members} here${c.last ? " · " + c.last : ""}` : c.last ?? "";
+	const parts = [presenceWord(c.presence)];
+	if (c.last) parts.push(c.last);
+	return parts.join(" · ");
+}
+
+function drawConvs(): void {
+	const list = $("convs");
+	const focused = list.contains(document.activeElement);
+	list.replaceChildren(
+		...convs.map((c) => {
+			const item = document.createElement("li");
+			item.role = "option";
+			item.id = "conv-" + cssID(c.id);
+			item.dataset.conv = c.id;
+			item.setAttribute("aria-selected", String(c.id === current));
+			const title = document.createElement("span");
+			title.className = "title";
+			title.textContent = convTitle(c);
+			item.append(title);
+			if (c.unread > 0) {
+				const badge = document.createElement("span");
+				badge.className = "unread";
+				badge.textContent = String(c.unread);
+				badge.setAttribute("aria-label", `${c.unread} unread`);
+				item.append(badge);
+			} else {
+				item.append(document.createElement("span"));
+			}
+			const sub = document.createElement("span");
+			sub.className = "sub";
+			sub.textContent = convSubtitle(c);
+			item.append(sub);
+			item.addEventListener("click", () => select(c.id));
+			return item;
+		}),
+	);
+	$("convs-empty").hidden = convs.length > 0;
+	const selected = current ? list.querySelector<HTMLElement>(`[data-conv="${CSS.escape(current)}"]`) : null;
+	if (selected) list.setAttribute("aria-activedescendant", selected.id);
+	else list.removeAttribute("aria-activedescendant");
+	if (focused) list.focus();
+}
+
+function cssID(id: string): string {
+	return id.replace(/[^A-Za-z0-9_-]/g, "_");
+}
+
+function drawHeader(): void {
+	const read = $("act-read"), block = $("act-block"), leave = $("act-leave");
+	if (!current) {
+		$("title").textContent = "comms-chat-lan";
+		$("subtitle").textContent = convs.length
+			? "Pick somebody on the left, or press Alt+N to join a room."
+			: "Nobody is here yet: press Alt+N to join a room, or wait for people on this network.";
+		read.hidden = block.hidden = leave.hidden = true;
+		return;
+	}
+	const c = convs.find((each) => each.id === current);
+	$("title").textContent = c ? (c.room ? "#" + c.room : c.title) : current;
+	read.hidden = false;
+	leave.hidden = !isRoom(current);
+	const p = peerOfConv(current);
+	block.hidden = !p;
+	const blocked = !!peer(p)?.blocked;
+	block.textContent = blocked ? "Unblock" : "Block";
+	block.title = blocked ? "Unblock this peer: their messages and files reach you again (Alt+B)" : "Block this peer: nothing of theirs reaches you (Alt+B)";
+	block.setAttribute("aria-pressed", String(blocked));
+	void drawSubtitle();
+}
+
+async function drawSubtitle(): Promise<void> {
+	const conv = current;
+	if (!chat || !conv) return;
+	let parts: string[] = [];
+	try {
+		const view = await chat.Conversation(conv);
+		if (conv !== current) return;
+		const shown = view.peers ?? [];
+		if (isRoom(conv)) {
+			parts.push(`${view.conv.members ?? shown.length} here`);
+			const names = shown.map((p) => displayName(p, p.id)).sort();
+			if (names.length) parts.push(names.join(", "));
+		} else if (shown.length === 1) {
+			const p = shown[0];
+			parts.push(presenceWord(p.presence));
+			if (p.addr) parts.push(p.addr);
+			if (p.blocked) parts.push("blocked");
+		}
+	} catch {
+		parts = [];
+	}
+	const who = [...(typing.get(conv) ?? [])].map(peerName).sort();
+	if (who.length) parts.push(`${who.join(", ")} ${who.length > 1 ? "are" : "is"} typing…`);
+	$("subtitle").textContent = parts.join("  ·  ");
+}
+
+function drawMessages(toEnd: boolean): void {
+	const list = $("messages");
+	const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+	if (!current) {
+		list.replaceChildren();
+		return;
+	}
+	if (messages.length === 0) {
+		const empty = document.createElement("li");
+		empty.className = "system";
+		empty.textContent = "No messages yet.";
+		list.replaceChildren(empty);
+		return;
+	}
+	if (toEnd) {
+		list.replaceChildren(...messages.map(messageItem));
+	} else {
+		// in place: a screen reader reads out the messages added (the log's
+		// additions), not the whole conversation again at each change
+		const wanted = new Set(messages.map((m) => m.id));
+		const shown = new Map<string, HTMLLIElement>();
+		for (const item of [...list.children] as HTMLLIElement[]) {
+			if (item.dataset.id && wanted.has(item.dataset.id)) shown.set(item.dataset.id, item);
+			else item.remove();
+		}
+		let next = list.firstElementChild;
+		for (const m of messages) {
+			const item = shown.get(m.id);
+			if (item) {
+				updateItem(item, m);
+				if (item !== next) list.insertBefore(item, next);
+				next = item.nextElementSibling;
+			} else {
+				list.insertBefore(messageItem(m), next);
+			}
+		}
+	}
+	if (toEnd || atEnd) list.scrollTop = list.scrollHeight;
+}
+
+// updateItem brings a message shown up to date: its delivery, a file's
+// progress, the answer an offer waits for.
+function updateItem(item: HTMLLIElement, m: Message): void {
+	if (m.system) {
+		item.textContent = fileLine(m);
+		return;
+	}
+	const meta = item.querySelector<HTMLElement>(".meta");
+	if (meta) {
+		const text = [time(m.sent), deliveryNote(m)].filter(Boolean).join("  ·  ");
+		if (meta.textContent !== text) meta.textContent = text;
+		meta.classList.toggle("failed", !!m.mine && m.state === "failed");
+	}
+	const body = item.querySelector<HTMLElement>(".body");
+	if (body && body.textContent !== fileLine(m)) body.textContent = fileLine(m);
+	const t = m.transfer ? transfers.get(m.transfer.id) : undefined;
+	const actions = item.querySelector(".file-actions");
+	if (t?.state === "incoming" && !actions) item.lastElementChild?.append(fileActions(t));
+	else if (t?.state !== "incoming") actions?.remove();
+}
+
+function fileActions(t: Transfer): HTMLElement {
+	const actions = document.createElement("div");
+	actions.className = "file-actions";
+	actions.append(
+		button("Accept", () => answer(t, true), true, `Accept ${t.name}`),
+		button("Decline", () => answer(t, false), false, `Decline ${t.name}`),
+	);
+	return actions;
+}
+
+function messageItem(m: Message): HTMLLIElement {
+	const item = document.createElement("li");
+	item.dataset.id = m.id;
+	if (m.system) {
+		item.className = "system";
+		item.textContent = fileLine(m);
+		return item;
+	}
+	if (m.mine) item.className = "mine";
+	const name = m.fromNick || peerName(m.from);
+	const face = document.createElement("span");
+	face.className = "avatar";
+	face.setAttribute("aria-hidden", "true");
+	avatar(face, name, peerColour(m.from));
+	const column = document.createElement("div");
+	const head = document.createElement("div");
+	head.className = "head";
+	const who = document.createElement("span");
+	who.className = "name";
+	who.textContent = name;
+	const meta = document.createElement("span");
+	meta.className = "meta";
+	const delivery = deliveryNote(m);
+	meta.textContent = [time(m.sent), delivery].filter(Boolean).join("  ·  ");
+	if (m.mine && m.state === "failed") meta.classList.add("failed");
+	head.append(who, meta);
+	const body = document.createElement("div");
+	body.className = m.transfer ? "body file" : "body";
+	body.textContent = fileLine(m);
+	column.append(head, body);
+	const t = m.transfer ? transfers.get(m.transfer.id) : undefined;
+	if (t?.state === "incoming") column.append(fileActions(t));
+	item.append(face, column);
+	return item;
+}
+
+function button(text: string, onClick: () => void, primary = false, label = ""): HTMLButtonElement {
+	const b = document.createElement("button");
+	b.type = "button";
+	b.textContent = text;
+	if (primary) b.className = "primary";
+	if (label) b.setAttribute("aria-label", label);
+	b.addEventListener("click", onClick);
+	return b;
+}
+
+// pendingOffer is the oldest file offered to us in the conversation
+// shown: the strip above the composer answers it.
+function pendingOffer(): Transfer | undefined {
+	let best: Transfer | undefined;
+	for (const t of transfers.values()) {
+		if (t.state !== "incoming" || (current && t.conv !== current)) continue;
+		if (!best || t.at < best.at) best = t;
+	}
+	return best;
+}
+
+function drawOffer(): void {
+	const t = current ? pendingOffer() : undefined;
+	$("offer").hidden = !t;
+	if (t) $("offer-text").textContent = `${peerName(t.peer)} offers ${t.name} (${humanSize(t.size)})`;
+}
+
+function drawStatus(): void {
+	const who = $("st-who"), people = $("st-people"), third = $("st-note");
+	if (!up) {
+		who.textContent = link.text || "comms-chat-lan-clientd is not answering — reconnecting…";
+		who.className = "problem";
+		people.textContent = "";
+		third.textContent = "";
+		return;
+	}
+	who.className = "";
+	who.textContent = self ? `${self.nick} — ${presenceWord(self.presence)}` : "";
+	const online = peers.filter((p) => presenceWord(p.presence) !== "offline").length;
+	people.textContent = peers.length ? `${online} here of ${peers.length} known` : "nobody else here yet";
+	third.textContent = note || "not encrypted — LAN only";
+	drawMe();
+}
+
+let toastTimer = 0;
+function toast(text: string): void {
+	const element = $("toast");
+	element.textContent = text;
+	element.classList.add("shown");
+	clearTimeout(toastTimer);
+	toastTimer = window.setTimeout(() => element.classList.remove("shown"), 4000);
+}
+
+// --- actions -----------------------------------------------------------------------
+
+function select(conv: string): void {
+	if (conv === current) {
+		$("composer").focus();
+		return;
+	}
+	current = conv;
+	messages = [];
+	drawConvs();
+	drawHeader();
+	void reloadMessages();
+	void markRead(conv);
+}
+
+function move(delta: number): void {
+	if (convs.length === 0) return;
+	let index = convs.findIndex((c) => c.id === current);
+	index = index < 0 ? 0 : (index + delta + convs.length) % convs.length;
+	select(convs[index].id);
+	$("convs").querySelector<HTMLElement>(`[data-conv="${CSS.escape(convs[index].id)}"]`)?.scrollIntoView({ block: "nearest" });
+}
+
+async function markRead(conv: string): Promise<void> {
+	if (!chat || !conv || document.hidden) return;
+	try {
+		if ((await chat.MarkRead(conv)) > 0) await reloadConvs();
+	} catch {
+		/* the badge stays */
+	}
+}
+
+async function send(): Promise<void> {
+	const box = $<HTMLTextAreaElement>("composer");
+	const text = box.value.trim();
+	if (!text) return;
+	if (!current) {
+		toast("Nowhere to send it: pick a conversation on the left, or press Alt+N to join a room.");
+		return;
+	}
+	const conv = current;
+	box.value = "";
+	grow();
+	noteTyping(false);
+	const sent = await run("The message was not sent", (c) => c.Send({ conv, body: text }));
+	if (sent === undefined) {
+		box.value = text; // given back, not lost
+		grow();
+		return;
+	}
+	await reloadMessages();
+	await reloadConvs();
+}
+
+let lastTyping = 0;
+let typingOn = false;
+function noteTyping(on: boolean): void {
+	if (!chat || !current) return;
+	const now = Date.now();
+	if (on && typingOn && now - lastTyping < 500) return;
+	if (!on && !typingOn) return;
+	lastTyping = now;
+	typingOn = on;
+	const conv = current;
+	chat.SetTyping({ conv, typing: on }).catch(() => {});
+}
+
+function grow(): void {
+	const box = $<HTMLTextAreaElement>("composer");
+	box.style.height = "auto";
+	box.style.height = Math.min(box.scrollHeight + 2, 160) + "px";
+}
+
+async function answer(t: Transfer, accept: boolean): Promise<void> {
+	if (accept) await run("The file was not accepted", (c) => c.AcceptFile(t.id));
+	else await run("The file was not declined", (c) => c.DeclineFile({ transfer: t.id, reason: "declined" }));
+	await reloadTransfers();
+}
+
+async function setBlocked(id: string, blocked: boolean): Promise<void> {
+	await run(blocked ? "The peer was not blocked" : "The peer was not unblocked", (c) => c.Block({ id, blocked }));
+	await reloadPeers();
+	await reloadConvs();
+	drawHeader();
+	drawStatus();
+	if (($("dlg-who") as HTMLDialogElement).open) await fillWho();
+}
+
+async function setPresence(presence: string): Promise<void> {
+	const out = await run("Presence was not changed", (c) => c.SetPresence(presence));
+	if (out) self = out;
+	drawStatus();
+}
+
+// --- dialogs -----------------------------------------------------------------------
+
+function open(id: string, focus?: string): HTMLDialogElement {
+	for (const shown of document.querySelectorAll<HTMLDialogElement>("dialog[open]")) shown.close();
+	const dialog = $<HTMLDialogElement>(id);
+	dialog.showModal();
+	if (focus) $(focus).focus();
+	return dialog;
+}
+
+for (const closer of document.querySelectorAll<HTMLElement>("dialog [data-close]")) {
+	closer.addEventListener("click", () => closer.closest("dialog")?.close());
+}
+// a dialog closed gives the keyboard back to the composer, where it lives
+for (const dialog of document.querySelectorAll<HTMLDialogElement>("dialog")) {
+	dialog.addEventListener("close", () => {
+		if (!document.querySelector("dialog[open]")) $("composer").focus();
+	});
+}
+
+function showPreferences(): void {
+	$<HTMLInputElement>("pf-nick").value = self?.nick ?? "";
+	const colour = $<HTMLSelectElement>("pf-color");
+	colour.replaceChildren(
+		...colours.map(([hex, name]) => {
+			const option = document.createElement("option");
+			option.value = hex;
+			option.textContent = name;
+			return option;
+		}),
+	);
+	colour.value = colours.some(([hex]) => hex === self?.color) ? self!.color : colours[0][0];
+	$<HTMLSelectElement>("pf-presence").value = presenceWord(self?.presence) === "offline" ? "online" : presenceWord(self?.presence);
+	$<HTMLInputElement>("pf-auto").value = String(Math.floor((self?.autoAcceptFiles ?? 0) / 1024));
+	$<HTMLInputElement>("pf-enabled").checked = prefs.enabled;
+	$<HTMLInputElement>("pf-desktop").checked = !!prefs.desktop;
+	$<HTMLInputElement>("pf-direct").checked = !!prefs.directOnly;
+	$<HTMLInputElement>("pf-mentions").checked = !!prefs.mentions;
+	drawBrowserNotifications();
+	open("dlg-prefs", "pf-nick");
+}
+
+function drawBrowserNotifications(): void {
+	const note = $("pf-browser-note"), ask = $("pf-browser");
+	if (!("Notification" in window)) {
+		note.textContent = "This browser shows no notifications: new messages ring in the tab's title instead.";
+		ask.hidden = true;
+		return;
+	}
+	const permission = Notification.permission;
+	note.textContent =
+		permission === "granted" ? "This browser shows them while the page is in the background." :
+		permission === "denied" ? "This browser was told not to show them: the tab's title counts new messages instead." :
+		"This browser asks before it shows them.";
+	ask.hidden = permission !== "default";
+}
+
+$("pf-browser").addEventListener("click", async () => {
+	try {
+		await Notification.requestPermission();
+	} catch {
+		/* an old browser's callback form: the note says how it stands */
+	}
+	drawBrowserNotifications();
+});
+
+$("prefs-form").addEventListener("submit", async (event) => {
+	const submitter = (event as SubmitEvent).submitter as HTMLButtonElement | null;
+	if (submitter?.value !== "save" || !self) return;
+	const next: Identity = { ...self, nick: $<HTMLInputElement>("pf-nick").value.trim(), color: $<HTMLSelectElement>("pf-color").value };
+	next.presence = $<HTMLSelectElement>("pf-presence").value;
+	const kib = Number.parseInt($<HTMLInputElement>("pf-auto").value, 10);
+	if (Number.isFinite(kib) && kib >= 0) next.autoAcceptFiles = kib * 1024;
+	const nextPrefs: NotifyPrefs = {
+		enabled: $<HTMLInputElement>("pf-enabled").checked, desktop: $<HTMLInputElement>("pf-desktop").checked,
+		directOnly: $<HTMLInputElement>("pf-direct").checked, mentions: $<HTMLInputElement>("pf-mentions").checked,
+	};
+	const saved = await run("Preferences were not saved", async (c) => {
+		prefs = await c.SetNotifyPrefs(nextPrefs);
+		return c.SetIdentity(next);
+	});
+	if (saved) self = saved;
+	drawStatus();
+	drawMessages(false);
+});
+
+function showJoin(): void {
+	$<HTMLInputElement>("join-name").value = "";
+	open("dlg-join", "join-name");
+}
+
+$("join-form").addEventListener("submit", async (event) => {
+	const submitter = (event as SubmitEvent).submitter as HTMLButtonElement | null;
+	if (submitter && !submitter.classList.contains("primary")) return;
+	const name = $<HTMLInputElement>("join-name").value.trim();
+	if (!name) return;
+	const room = await run("The room was not joined", (c) => c.JoinRoom(name));
+	if (!room) return;
+	await reloadConvs();
+	select("room:" + room.room);
+});
+
+function showOffer(): void {
+	if (!current || isRoom(current)) {
+		showText("Files go to one person",
+			"A file is offered to a single peer, who accepts or declines it. Pick a peer on the left rather than a room.");
+		return;
+	}
+	$("file-lead").textContent =
+		`The file is offered to ${peerName(peerOfConv(current))}, who accepts or declines it. ` +
+		"comms-chat-lan-clientd reads it on this machine, as you: give its full path (a browser does not tell a page where a file is).";
+	$<HTMLInputElement>("file-path").value = "";
+	open("dlg-file", "file-path");
+}
+
+$("file-form").addEventListener("submit", async (event) => {
+	const submitter = (event as SubmitEvent).submitter as HTMLButtonElement | null;
+	if (submitter && !submitter.classList.contains("primary")) return;
+	const path = $<HTMLInputElement>("file-path").value.trim();
+	const conv = current;
+	if (!path || !conv) return;
+	toast("Offering " + path + "…");
+	const offered = await run("The file was not offered", (c) => c.OfferFile({ conv, path }));
+	if (offered) toast(`${offered.name} offered: waiting for them`);
+	await reloadTransfers();
+	await reloadMessages();
+});
+
+async function fillWho(): Promise<void> {
+	await reloadPeers();
+	const table = $("who-table");
+	const lead = $("who-lead");
+	if (peers.length === 0) {
+		lead.textContent = "Nobody else is here yet. Everyone enrolled with the same server appears a few seconds after they start. " +
+			"If nobody ever appears, this machine may not have found the server: start comms-chat-lan-clientd with --server <host>.";
+		table.replaceChildren();
+		return;
+	}
+	lead.textContent = "Blocking a peer keeps their messages and files from reaching you; they are not told.";
+	const head = document.createElement("tr");
+	for (const title of ["Name", "Presence", "Where", "Rooms", ""]) {
+		const th = document.createElement("th");
+		th.scope = "col";
+		th.textContent = title;
+		head.append(th);
+	}
+	const rows = [...peers].sort((a, b) => displayName(a).localeCompare(displayName(b))).map((p) => {
+		const row = document.createElement("tr");
+		const cells = [displayName(p) + (p.blocked ? " (blocked)" : ""), presenceWord(p.presence), p.addr ?? "", (p.rooms ?? []).map((r) => "#" + r).join(" ")];
+		for (const text of cells) {
+			const td = document.createElement("td");
+			td.textContent = text;
+			row.append(td);
+		}
+		const actions = document.createElement("td");
+		actions.append(
+			button("Message", () => { $<HTMLDialogElement>("dlg-who").close(); select("peer:" + p.id); }, false, `Message ${displayName(p)}`),
+			document.createTextNode(" "),
+			button(p.blocked ? "Unblock" : "Block", () => void setBlocked(p.id, !p.blocked), false, `${p.blocked ? "Unblock" : "Block"} ${displayName(p)}`),
+		);
+		row.append(actions);
+		return row;
+	});
+	table.replaceChildren(head, ...rows);
+}
+
+async function showWho(): Promise<void> {
+	open("dlg-who");
+	await fillWho();
+	$("who-table").querySelector<HTMLElement>("button")?.focus();
+}
+
+async function fillFiles(): Promise<void> {
+	await reloadTransfers();
+	const table = $("files-table");
+	const list = [...transfers.values()].sort((a, b) => (a.at < b.at ? 1 : -1));
+	$("files-lead").textContent = list.length
+		? "A file nobody agreed to is never written to disk. Accepted files go to your Downloads folder."
+		: "No file offered or received yet. Send one with Ctrl+O in a conversation with one peer.";
+	if (!list.length) {
+		table.replaceChildren();
+		return;
+	}
+	const head = document.createElement("tr");
+	for (const title of ["File", "With", "State", ""]) {
+		const th = document.createElement("th");
+		th.scope = "col";
+		th.textContent = title;
+		head.append(th);
+	}
+	const rows = list.map((t) => {
+		const row = document.createElement("tr");
+		const state = t.state === "running" ? `${t.size > 0 ? Math.floor((t.done * 100) / t.size) : 0}%` :
+			t.state === "done" && t.incoming && t.path ? "saved to " + t.path : t.state === "failed" ? "failed: " + (t.error ?? "") : t.state;
+		for (const text of [`${t.name} (${humanSize(t.size)})`, (t.incoming ? "from " : "to ") + peerName(t.peer), state]) {
+			const td = document.createElement("td");
+			td.textContent = text;
+			row.append(td);
+		}
+		const actions = document.createElement("td");
+		if (t.state === "incoming") {
+			actions.append(
+				button("Accept", async () => { await answer(t, true); await fillFiles(); }, true, `Accept ${t.name}`),
+				document.createTextNode(" "),
+				button("Decline", async () => { await answer(t, false); await fillFiles(); }, false, `Decline ${t.name}`),
+			);
+		} else if (t.state === "offered" || t.state === "running") {
+			actions.append(button("Cancel", async () => {
+				await run("The transfer was not cancelled", (c) => c.DeclineFile({ transfer: t.id, reason: "cancelled" }));
+				await fillFiles();
+			}, false, `Cancel ${t.name}`));
+		}
+		row.append(actions);
+		return row;
+	});
+	table.replaceChildren(head, ...rows);
+}
+
+async function showFiles(): Promise<void> {
+	open("dlg-files");
+	await fillFiles();
+}
+
+function showText(title: string, body: string): void {
+	$("text-title").textContent = title;
+	$("text-body").textContent = body;
+	open("dlg-text", "text-body");
+}
+
+const keysText = `Enter         send (Shift+Enter: a new line)
+Alt+N         join a room (Ctrl+N is the browser's own)
+Ctrl+O        send a file to the peer in this conversation
+Ctrl+R        mark this conversation read
+Ctrl+P        preferences
+Alt+Up/Down   previous / next conversation
+Alt+W         who is here: message, block or unblock a peer
+Alt+B         block or unblock the peer in this conversation
+Alt+T         files offered and received
+Alt+L         leave this room
+Page Up/Down  scroll the conversation
+Escape        put the cursor back in the message box
+F1 or ?       this list (? outside the message box)
+Tab           move between the buttons, the conversations and the messages;
+              in the conversations, Up/Down/Home/End choose one
+
+Every one of these is a button as well: nothing on this page can only be
+reached with the mouse, and nothing only with a key.`;
+
+const securityText = `This is a LAN application, and it is honest about what that means.
+
+What it does NOT do:
+
+  • It does not encrypt anything. Messages and files cross the network in
+    plain sight. Anyone who can watch this network can read every word.
+
+  • It does not authenticate anybody. Enrolment with the server is open:
+    whoever can reach it is in, and a name and a colour are whatever the
+    client claiming them says they are.
+
+What it does do:
+
+  • Nothing leaves this machine until you send it, and then it goes to
+    one server on your own network. There is no account and no cloud.
+
+  • Nothing is written to disk from a file offer until you accept it.
+
+  • This page is yours alone: it opened from a link good once, for ten
+    minutes, which this browser exchanged for a session of its own; no
+    other site's page can reach it, and Sign out ends the session.
+
+  • comms-chat-lan-clientd's socket is yours alone, and its web socket
+    wants a token only you may read: this page's server presents it, the
+    page never holds it.
+
+Treat it the way you would treat talking out loud in the same room.`;
+
+async function showAbout(): Promise<void> {
+	let body = "comms-chat-lan\n\nLAN chat with one server and no accounts.\nThe web UI, built on goframework.io — https://goframework.io\n";
+	try {
+		if (chat) {
+			const st = await chat.Status();
+			body += `\ndaemon      ${st.version}\nserver      ${st.server} (${st.connected ? "connected" : "not connected — showing what this machine already has"})\n` +
+				`discovery   ${st.discovery}\nstorage     ${st.dataDir || "memory (nothing is written to disk)"}\nyour id     ${st.self.id}\nUIs open    ${st.clients}\n`;
+		}
+	} catch {
+		/* said without the daemon's part */
+	}
+	showText("About", body);
+}
+
+// --- events --------------------------------------------------------------------------
+
+function onEvent(ev: Event): void {
+	switch (ev.kind) {
+		case "chat.message":
+		case "chat.state":
+			void (async () => {
+				await reloadConvs();
+				if (ev.conv === current) {
+					await reloadMessages();
+					void markRead(current);
+				}
+			})();
+			break;
+		case "chat.peers":
+			void (async () => {
+				await reloadPeers();
+				await reloadConvs();
+				drawHeader();
+				drawStatus();
+			})();
+			break;
+		case "chat.typing": {
+			if (!ev.conv || !ev.peer) break;
+			const who = typing.get(ev.conv) ?? new Set<string>();
+			if (ev.typing) who.add(ev.peer);
+			else who.delete(ev.peer);
+			typing.set(ev.conv, who);
+			if (ev.conv === current) void drawSubtitle();
+			break;
+		}
+		case "chat.transfer":
+			if (ev.transfer) transfers.set(ev.transfer.id, ev.transfer);
+			drawOffer();
+			drawMessages(false);
+			if (($("dlg-files") as HTMLDialogElement).open) void fillFiles();
+			break;
+		case "chat.notify":
+			notify(ev.title ?? "comms-chat-lan", ev.body ?? "", ev.conv ?? "");
+			break;
+		case "chat.status":
+			note = ev.text ?? "";
+			drawStatus();
+			break;
+	}
+}
+
+// notify is clientd's word that a message deserves the person's attention
+// (its preferences already applied): a notification from the browser
+// while the page is in the background and the person asked for them, else
+// a line on the page.
+function notify(title: string, body: string, conv: string): void {
+	if (document.hidden && prefs.desktop && "Notification" in window && Notification.permission === "granted") {
+		const shown = new Notification(title, { body, tag: conv || undefined });
+		shown.addEventListener("click", () => {
+			window.focus();
+			if (conv) select(conv);
+			shown.close();
+		});
+		return;
+	}
+	if (conv !== current || document.hidden) toast(`${title}: ${body}`);
+}
+
+document.addEventListener("visibilitychange", () => {
+	if (!document.hidden && current) void markRead(current);
+});
+
+// --- the keyboard ----------------------------------------------------------------------
+
+// altLetter runs Alt+<letter>, read by the key's place (event.code), so
+// that it works where Alt makes a letter of its own (macOS's Option).
+function altLetter(code: string): boolean {
+	switch (code) {
+		case "KeyN": showJoin(); return true;
+		case "KeyW": void showWho(); return true;
+		case "KeyT": void showFiles(); return true;
+		case "KeyB": {
+			const p = peerOfConv(current);
+			if (p) void setBlocked(p, !peer(p)?.blocked);
+			else toast("Blocking applies to one peer: pick somebody on the left first.");
+			return true;
+		}
+		case "KeyL": leaveRoom(); return true;
+	}
+	return false;
+}
+
+function inText(target: EventTarget | null): boolean {
+	return target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement ||
+		(target instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit"].includes(target.type));
+}
+
+document.addEventListener("keydown", (event) => {
+	if (document.querySelector("dialog[open]")) return; // a dialog keeps its keys (Escape closes it)
+	const key = event.key;
+	const ctrl = event.ctrlKey || event.metaKey;
+	let handled = true;
+	if (event.altKey && !ctrl && !event.shiftKey) {
+		switch (key) {
+			case "ArrowUp": move(-1); break;
+			case "ArrowDown": move(1); break;
+			default: handled = altLetter(event.code); break;
+		}
+	} else if (ctrl && !event.altKey && !event.shiftKey) {
+		switch (key) {
+			case "o": case "O": showOffer(); break;
+			case "r": case "R": void markRead(current).then(() => reloadConvs()); break;
+			case "p": case "P": showPreferences(); break;
+			default: handled = false;
+		}
+	} else if (!ctrl && !event.altKey) {
+		switch (key) {
+			case "Escape": $("composer").focus(); break;
+			case "PageUp": $("messages").scrollBy({ top: -$("messages").clientHeight * 0.8 }); break;
+			case "PageDown": $("messages").scrollBy({ top: $("messages").clientHeight * 0.8 }); break;
+			case "F1": showText("Keyboard", keysText); break;
+			case "?":
+				if (inText(event.target)) handled = false;
+				else showText("Keyboard", keysText);
+				break;
+			default: handled = false;
+		}
+	} else {
+		handled = false;
+	}
+	if (handled) event.preventDefault();
+});
+
+// the conversations: one tab stop, Up/Down/Home/End choose
+$("convs").addEventListener("keydown", (event) => {
+	if (event.altKey || event.ctrlKey || event.metaKey) return;
+	const index = convs.findIndex((c) => c.id === current);
+	let next = -1;
+	if (event.key === "ArrowDown") next = Math.min(index + 1, convs.length - 1);
+	else if (event.key === "ArrowUp") next = Math.max(index - 1, 0);
+	else if (event.key === "Home") next = 0;
+	else if (event.key === "End") next = convs.length - 1;
+	else if (event.key === "Enter" && current) {
+		event.preventDefault();
+		$("composer").focus();
+		return;
+	}
+	if (next < 0 || !convs[next]) return;
+	event.preventDefault();
+	select(convs[next].id);
+	$("convs").focus();
+	$("convs").querySelector<HTMLElement>(`[data-conv="${CSS.escape(convs[next].id)}"]`)?.scrollIntoView({ block: "nearest" });
+});
+
+const composer = $<HTMLTextAreaElement>("composer");
+composer.addEventListener("keydown", (event) => {
+	if (event.key === "Enter" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && !event.isComposing) {
+		event.preventDefault();
+		void send();
+	}
+});
+composer.addEventListener("input", () => {
+	grow();
+	noteTyping(composer.value.trim() !== "");
+});
+$("composer-form").addEventListener("submit", (event) => {
+	event.preventDefault();
+	void send();
+});
+
+function leaveRoom(): void {
+	if (!isRoom(current)) {
+		toast("Leaving applies to a room: pick one on the left first.");
+		return;
+	}
+	const room = roomOf(current);
+	$("text-title").textContent = `Leave #${room}?`;
+	$("text-body").textContent = "You will stop receiving messages sent to this room. What has already been said stays in your history.";
+	const buttons = $("text-buttons");
+	const leave = button("Leave", async () => {
+		$<HTMLDialogElement>("dlg-text").close();
+		await run("The room was not left", (c) => c.LeaveRoom(room));
+		current = "";
+		await reloadConvs();
+		await reloadMessages();
+		drawHeader();
+	}, true);
+	const cancel = button("Cancel", () => $<HTMLDialogElement>("dlg-text").close());
+	buttons.replaceChildren(cancel, leave);
+	const dialog = open("dlg-text");
+	cancel.focus();
+	dialog.addEventListener("close", () => {
+		const close = button("Close", () => $<HTMLDialogElement>("dlg-text").close());
+		buttons.replaceChildren(close);
+	}, { once: true });
+}
+
+$("act-join").addEventListener("click", showJoin);
+$("act-file").addEventListener("click", showOffer);
+$("attach").addEventListener("click", showOffer);
+$("act-who").addEventListener("click", () => void showWho());
+$("act-files").addEventListener("click", () => void showFiles());
+$("act-prefs").addEventListener("click", showPreferences);
+$("act-help").addEventListener("click", () => open("dlg-help", "help-keys"));
+$("help-keys").addEventListener("click", () => showText("Keyboard", keysText));
+$("help-security").addEventListener("click", () => showText("Security and privacy", securityText));
+$("help-about").addEventListener("click", () => void showAbout());
+$("act-read").addEventListener("click", () => void markRead(current).then(() => reloadConvs()));
+$("act-leave").addEventListener("click", leaveRoom);
+$("act-block").addEventListener("click", () => {
+	const p = peerOfConv(current);
+	if (p) void setBlocked(p, !peer(p)?.blocked);
+});
+$("offer-accept").addEventListener("click", () => { const t = pendingOffer(); if (t) void answer(t, true); });
+$("offer-decline").addEventListener("click", () => { const t = pendingOffer(); if (t) void answer(t, false); });
+$<HTMLSelectElement>("presence").addEventListener("change", (event) => void setPresence((event.target as HTMLSelectElement).value));
+
+// --- the connection ----------------------------------------------------------------------
+
+function statusText(s: Status): { text: string; problem: boolean } {
+	switch (s.phase) {
+		case "connecting":
+			return s.attempt > 1 ? { text: "can't reach comms-chat-lan-clientd, retrying…", problem: true } : { text: "connecting…", problem: false };
+		case "waiting": {
+			const retry = `retrying in ${Math.ceil((s.retryIn ?? 0) / 1000)}s`;
+			return s.attempt === 0 ? { text: "lost comms-chat-lan-clientd, " + retry, problem: true } : { text: "can't reach comms-chat-lan-clientd, " + retry, problem: true };
+		}
+		case "closed":
+			return { text: "not connected to comms-chat-lan-clientd", problem: true };
+	}
+	return { text: "", problem: false };
+}
+
+function start(): void {
+	drawStatus();
+	drawHeader();
+	const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/clients`;
+	connect({
+		url,
+		name: "web",
+		reconnect: true,
+		onConnected: (connection: Connection) => {
+			chat ??= newChat(connection);
+		},
+		onStatus: (s) => {
+			const was = up;
+			link = statusText(s);
+			up = s.phase === "connected";
+			if (was !== up) $("announce").textContent = up ? "Connected to comms-chat-lan-clientd." : link.text;
+			drawStatus();
+		},
+		// clientd keeps no events for a client away: at each connection the
+		// page reads everything again
+		onReload: (connection: Connection) => {
+			chat ??= newChat(connection);
+			return reloadAll();
+		},
+		events: chatEvents({
+			"chat.message": onEvent,
+			"chat.state": onEvent,
+			"chat.peers": onEvent,
+			"chat.typing": onEvent,
+			"chat.transfer": onEvent,
+			"chat.notify": onEvent,
+			"chat.status": onEvent,
+		}),
+	}).catch((error) => {
+		link = {
+			text: error instanceof RefusedError
+				? "comms-chat-lan-clientd refused this page: is its token the one this server presents?"
+				: words(error),
+			problem: true,
+		};
+		drawStatus();
+	});
+	$("composer").focus();
+}
+
+start();

@@ -15,7 +15,7 @@
 // (Events), so two of them open at once agree.
 //
 // The stubs are generated, the Go one beside this file and the web UI's
-// TypeScript one into cmd/comms-chat-lan-client-wui/web/src:
+// TypeScript one into chatwui/web/src:
 //
 //	go generate ./chatapi
 package chatapi
@@ -28,7 +28,7 @@ import (
 )
 
 //go:generate go run goframework.io/app-plugin/stub Chat
-//go:generate go run goframework.io/app-plugin/stub -typescript ../cmd/comms-chat-lan-client-wui/web/src/chatapi.ts -client app-client-typescript -events Chat=ChatEvents Chat
+//go:generate go run goframework.io/app-plugin/stub -typescript ../chatwui/web/src/chatapi.ts -client app-client-typescript -events Chat=ChatEvents Chat
 
 // Version is the API's version.
 const Version = "1.0.0"

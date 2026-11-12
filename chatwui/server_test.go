@@ -1,0 +1,345 @@
+package chatwui
+
+import (
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/fstest"
+
+	"github.com/codemodify/comms-chat-lan/chat"
+	"github.com/codemodify/comms-chat-lan/chatapi"
+	"github.com/codemodify/comms-chat-lan/chatclientd"
+	"github.com/codemodify/comms-chat-lan/chatwire"
+	"github.com/codemodify/comms-chat-lan/chatwui/frontend"
+	"goframework.io/app-spec/protocol/transport"
+	plugin "goframework.io/app-spec/protocol/transport/websocket"
+	httpserver "goframework.io/networking-http-server"
+)
+
+var page = fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}, "app.js": {Data: []byte("export {}")}}
+
+// signInTo follows a new launch link of web, reached at address, through
+// its handler, and returns the session cookie.
+func signInTo(t *testing.T, web *Server, address string) *http.Cookie {
+	t.Helper()
+	link, err := web.Link("http://" + address + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	web.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, link, nil))
+	for _, cookie := range recorder.Result().Cookies() {
+		if strings.HasPrefix(cookie.Name, CookiePrefix) {
+			return cookie
+		}
+	}
+	t.Fatalf("signing in: %d, no session cookie", recorder.Code)
+	return nil
+}
+
+// upgrade asks the server at address for its WebSocket at /clients as a
+// browser would, with origin and the session cookie (nil none), a token
+// subprotocol and an Authorization of its own guessing, and returns the
+// status: 101 when it reached clientd and clientd took it.
+func upgrade(t *testing.T, address, origin string, session *http.Cookie) int {
+	t.Helper()
+	request, err := http.NewRequest(http.MethodGet, "http://"+address+"/clients", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Connection", "Upgrade")
+	request.Header.Set("Upgrade", "websocket")
+	request.Header.Set("Sec-WebSocket-Version", "13")
+	request.Header.Set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+	request.Header.Set("Sec-WebSocket-Protocol", plugin.Subprotocol+", "+plugin.TokenSubprotocol("the-pages-guess"))
+	request.Header.Set("Origin", origin)
+	request.Header.Set("Authorization", "Bearer the-browsers-guess")
+	if session != nil {
+		request.AddCookie(session)
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	return response.StatusCode
+}
+
+// Every path needs a session: without one, 401, and clientd hears
+// nothing. A launch link is good once, for a cookie named after the port,
+// HttpOnly and SameSite=Strict. The page's WebSocket goes on to clientd
+// with clientd's token (Config.Token) in place of any the browser sent,
+// without the session cookie or a token subprotocol; clientd here admits
+// that token alone. POST /logout ends the session, and another site's page
+// cannot.
+func TestTheSession(t *testing.T) {
+	server := httptest.NewUnstartedServer(nil)
+	address := server.Listener.Addr().String()
+	_, port, _ := net.SplitHostPort(address)
+	var reached atomic.Int32
+	seen := make(chan http.Header, 4)
+	accept := plugin.Handler([]string{"http://" + address},
+		func(_ *http.Request, token, _ string) bool { return token == "the-daemons-token" },
+		func(connection net.Conn, _ *http.Request) { connection.Close() })
+	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached.Add(1)
+		seen <- r.Header.Clone()
+		accept.ServeHTTP(w, r)
+	}))
+	defer daemon.Close()
+	web, err := New(Config{
+		Daemon: "ws://" + daemon.Listener.Addr().String() + "/clients",
+		Page:   page,
+		Listen: address,
+		Key:    []byte("0123456789abcdef0123456789abcdef"),
+		Token:  func() (string, error) { return "the-daemons-token", nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.Config.Handler = web
+	server.Start()
+	defer server.Close()
+
+	for _, path := range []string{"/", "/app.js", "/favicon.ico", "/nothing"} {
+		response, err := http.Get("http://" + address + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(response.Body)
+		response.Body.Close()
+		if response.StatusCode != http.StatusUnauthorized || strings.Contains(string(body), "doctype") || strings.Contains(string(body), "export") {
+			t.Errorf("%s without a session: %d", path, response.StatusCode)
+		}
+	}
+	if got := upgrade(t, address, "http://"+address, nil); got != http.StatusUnauthorized || reached.Load() != 0 {
+		t.Errorf("the WebSocket without a session: %d, clientd reached %d times", got, reached.Load())
+	}
+
+	link, err := web.Link("http://" + address + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.Get(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	var session *http.Cookie
+	for _, cookie := range response.Cookies() {
+		session = cookie
+	}
+	if response.StatusCode != http.StatusOK || session == nil || session.Name != CookiePrefix+port || !session.HttpOnly || session.SameSite != http.SameSiteStrictMode {
+		t.Fatalf("the link: %d %+v", response.StatusCode, session)
+	}
+	if again, err := http.Get(link); err != nil || again.StatusCode != http.StatusUnauthorized {
+		t.Errorf("the link again: %v %v", again.StatusCode, err)
+	}
+	other, _ := New(Config{Daemon: "ws://127.0.0.1:1/clients", Page: page, Listen: address})
+	if foreign, _ := other.Link("http://" + address + "/"); foreign != "" {
+		if response, err := http.Get(foreign); err != nil || response.StatusCode != http.StatusUnauthorized {
+			t.Errorf("a link signed with another key: %v %v", response.StatusCode, err)
+		}
+	}
+	request, _ := http.NewRequest(http.MethodGet, "http://"+address+"/", nil)
+	request.AddCookie(session)
+	if response, err := http.DefaultClient.Do(request); err != nil || response.StatusCode != http.StatusOK ||
+		!strings.Contains(response.Header.Get("Content-Security-Policy"), "script-src") && !strings.Contains(response.Header.Get("Content-Security-Policy"), "default-src 'self'") ||
+		response.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("the page with the session: %v %v %v", response.StatusCode, response.Header, err)
+	}
+	request, _ = http.NewRequest(http.MethodGet, "http://"+address+"/", nil)
+	request.Host = "evil.example:" + port
+	request.AddCookie(session)
+	if response, err := http.DefaultClient.Do(request); err != nil || response.StatusCode != http.StatusMisdirectedRequest {
+		t.Errorf("another name (DNS rebinding): %v %v", response.StatusCode, err)
+	}
+
+	if got := upgrade(t, address, "http://evil.example", session); got != http.StatusForbidden || reached.Load() != 0 {
+		t.Errorf("another site's page with the session: %d, clientd reached %d times", got, reached.Load())
+	}
+	if got := upgrade(t, address, "http://"+address, session); got != http.StatusSwitchingProtocols {
+		t.Fatalf("the WebSocket with the session: %d", got)
+	}
+	header := <-seen
+	if header.Get("Authorization") != "Bearer the-daemons-token" || header.Get("Cookie") != "" || strings.Contains(header.Get("Sec-WebSocket-Protocol"), "bearer.") {
+		t.Errorf("clientd saw Authorization %q, Cookie %q, Sec-WebSocket-Protocol %q", header.Get("Authorization"), header.Get("Cookie"), header.Get("Sec-WebSocket-Protocol"))
+	}
+
+	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	logout := func(origin string) int {
+		request, _ := http.NewRequest(http.MethodPost, "http://"+address+"/logout", nil)
+		request.Header.Set("Origin", origin)
+		request.AddCookie(session)
+		response, err := noFollow.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		return response.StatusCode
+	}
+	if got := logout("http://evil.example"); got != http.StatusForbidden {
+		t.Errorf("another site's logout: %d", got)
+	}
+	if got := upgrade(t, address, "http://"+address, session); got != http.StatusSwitchingProtocols {
+		t.Errorf("the WebSocket after another site's logout: %d", got)
+	}
+	if got := logout("http://" + address); got != http.StatusSeeOther {
+		t.Errorf("logout: %d", got)
+	}
+	if got := upgrade(t, address, "http://"+address, session); got != http.StatusUnauthorized {
+		t.Errorf("the WebSocket after logout: %d", got)
+	}
+}
+
+// The real thing behind it: comms-chat-lan-clientd's own listener, its
+// token in the token file beside its socket and the page's origin its
+// only one. With the file's token the page's WebSocket goes through; with
+// none or a wrong one, clientd refuses it, whatever the browser presented.
+func TestClientdWantsItsToken(t *testing.T) {
+	server := httptest.NewUnstartedServer(nil)
+	address := server.Listener.Addr().String()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	store, err := chat.NewStore("")
+	if err != nil && store == nil {
+		t.Fatal(err)
+	}
+	socket := filepath.Join(t.TempDir(), "clientd.sock")
+	listener, err := chatclientd.Listen(ctx, socket, chatclientd.New(store, chatwire.NoDiscovery()), chatclientd.ListenOptions{
+		WebSocket: "ws://127.0.0.1:0/clients", Origins: httpserver.OriginsOf(address),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	daemon := "ws://" + listener.Addresses()[1] + "/clients"
+	file := chat.RuntimeFile(socket, chatapi.TokenName)
+	for name, c := range map[string]struct {
+		token func() (string, error)
+		want  int
+	}{
+		"the file's token": {func() (string, error) { return transport.TokenFile(file) }, http.StatusSwitchingProtocols},
+		"no token":         {nil, http.StatusUnauthorized},
+		"a wrong token":    {func() (string, error) { return "guessed-guessed-guessed-guessed-guessed", nil }, http.StatusUnauthorized},
+	} {
+		web, err := New(Config{Daemon: daemon, Page: frontend.Files, Listen: address, Token: c.token})
+		if err != nil {
+			t.Fatal(err)
+		}
+		server.Config.Handler = web
+		if server.URL == "" {
+			server.Start()
+			defer server.Close()
+		}
+		if got := upgrade(t, address, "http://"+address, signInTo(t, web, address)); got != c.want {
+			t.Errorf("%s: %d, want %d", name, got, c.want)
+		}
+	}
+}
+
+// The page embedded is the one built from web/: its script is its own
+// file, never inline, which the page's policy would refuse.
+func TestThePageIsBuilt(t *testing.T) {
+	index, err := frontend.Files.ReadFile("index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script, err := frontend.Files.ReadFile("app.js")
+	if err != nil || len(script) < 1000 {
+		t.Fatalf("app.js: %d bytes, %v", len(script), err)
+	}
+	text := string(index)
+	if !strings.Contains(text, `<script type="module" src="app.js"></script>`) || strings.Count(text, "<script") != 1 {
+		t.Error("index.html does not load app.js alone")
+	}
+	for _, needed := range []string{`role="listbox"`, `role="log"`, `aria-live`, `<dialog`, `lang="en"`} {
+		if !strings.Contains(text, needed) {
+			t.Errorf("index.html lacks %s", needed)
+		}
+	}
+	for _, needed := range []string{"chatapi.Chat", "/clients", "chat.message"} {
+		if !strings.Contains(string(script), needed) {
+			t.Errorf("app.js lacks %q", needed)
+		}
+	}
+}
+
+// With no token for clientd (none in Config.Token), what the browser
+// presented itself never goes on in its place: its Authorization stays
+// here.
+func TestTheBrowsersAuthorizationStaysHere(t *testing.T) {
+	server := httptest.NewUnstartedServer(nil)
+	address := server.Listener.Addr().String()
+	seen := make(chan string, 1)
+	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen <- r.Header.Get("Authorization")
+		http.Error(w, "no", http.StatusUnauthorized)
+	}))
+	defer daemon.Close()
+	web, err := New(Config{Daemon: "ws://" + daemon.Listener.Addr().String() + "/clients", Page: page, Listen: address})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.Config.Handler = web
+	server.Start()
+	defer server.Close()
+	upgrade(t, address, "http://"+address, signInTo(t, web, address))
+	if got := <-seen; got != "" {
+		t.Errorf("clientd saw Authorization %q", got)
+	}
+}
+
+// The page's generated stub, through goframework's TypeScript client, in
+// Node (testdata/stub.ts), against a real clientd's WebSocket with the
+// token file's token: every call the page makes answers. Skipped where
+// Node (22 or later: it runs TypeScript) is not installed.
+func TestThePagesStubAgainstClientd(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("no node on PATH")
+	}
+	client, err := filepath.Abs("../../../../goframework.io/app-client-typescript/src/index.ts")
+	if err == nil {
+		_, err = os.Stat(client)
+	}
+	if err != nil {
+		t.Skipf("no app-client-typescript beside the app: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	store, err := chat.NewStore("")
+	if err != nil && store == nil {
+		t.Fatal(err)
+	}
+	socket := filepath.Join(t.TempDir(), "clientd.sock")
+	listener, err := chatclientd.Listen(ctx, socket, chatclientd.New(store, chatwire.NoDiscovery()), chatclientd.ListenOptions{WebSocket: "ws://127.0.0.1:0/clients"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	served := make(chan error, 1)
+	go func() { served <- listener.Serve(ctx) }()
+	defer func() { cancel(); <-served }()
+	token, err := transport.TokenFile(chat.RuntimeFile(socket, chatapi.TokenName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := exec.CommandContext(ctx, node, "--no-warnings", "testdata/stub.ts")
+	run.Env = append(os.Environ(), "CHAT_URL=ws://"+listener.Addresses()[1]+"/clients", "CHAT_TOKEN="+token, "CHAT_CLIENT="+client)
+	out, err := run.CombinedOutput()
+	if err != nil || !strings.HasSuffix(strings.TrimSpace(string(out)), "ok") {
+		if strings.Contains(string(out), "ERR_UNKNOWN_FILE_EXTENSION") {
+			t.Skipf("this node runs no TypeScript: %s", out)
+		}
+		t.Fatalf("%v\n%s", err, out)
+	}
+}

@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="same-origin">
+  <title>comms-chat-lan</title>
+  <style>
+    /* The colours are desktop-ui's Adwaita pack's (goframework's GNOME look),
+       light and dark as the system says; the avatars keep the app's own
+       palette, the same on every machine and in every UI. */
+    :root {
+      --bg: #fafafa; --panel: #ffffff; --side: #ebebed; --line: #d9d9de;
+      --text: #1e1e21; --muted: #5e5e66; --accent: #0461be; --on-accent: #ffffff;
+      --hover: rgba(0,0,0,.05); --selected: #d4e4f7; --selected-text: #0b3a6b;
+      --warn-bg: #fdf0d5; --warn-text: #6b4a00; --danger: #b3261e; --mine: #e8f0fb;
+      --shadow: 0 2px 10px rgba(0,0,0,.18);
+      --mono: ui-monospace, "Source Code Pro", "Adwaita Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
+      color-scheme: light;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1e1e1e; --panel: #242424; --side: #2c2c2e; --line: #3a3a3d;
+        --text: #f2f2f3; --muted: #a8a8b0; --accent: #78aeed; --on-accent: #0b1a2b;
+        --hover: rgba(255,255,255,.06); --selected: #1d3a5c; --selected-text: #e3eefb;
+        --warn-bg: #3d3011; --warn-text: #f5d58a; --danger: #ff8a80; --mine: #23303f;
+        --shadow: 0 2px 12px rgba(0,0,0,.5);
+        color-scheme: dark;
+      }
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      background: var(--bg); color: var(--text);
+      font: 15px/1.45 Cantarell, system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+      display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow: hidden;
+    }
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+      padding: 5px 12px; cursor: pointer;
+    }
+    button:hover { background: var(--hover); }
+    button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+    button.quiet { border-color: transparent; background: transparent; }
+    button.quiet:hover { background: var(--hover); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .skip { position: absolute; left: -999px; top: 4px; background: var(--panel); padding: 6px 10px; z-index: 10; }
+    .skip:focus { left: 8px; }
+
+    /* the bar on top: whose window this is, then the actions */
+    header.bar {
+      display: flex; align-items: center; gap: 10px; padding: 6px 12px;
+      background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap;
+    }
+    .me { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .me .who { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
+    .me .nick { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .me .where { font-size: 12px; color: var(--muted); white-space: nowrap; }
+    .me .where.problem { color: var(--danger); }
+    .me select { padding: 2px 4px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); }
+    nav.actions { display: flex; gap: 4px; margin-left: auto; flex-wrap: wrap; }
+    form.logout { display: inline; margin: 0; }
+
+    .avatar {
+      flex: 0 0 auto; width: 30px; height: 30px; border-radius: 50%;
+      display: inline-flex; align-items: center; justify-content: center;
+      color: #fff; font-weight: 700; font-size: 12px; letter-spacing: .02em;
+    }
+
+    main { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; min-height: 0; }
+    @media (max-width: 720px) { main { grid-template-columns: 1fr; grid-template-rows: 32% 1fr; } }
+
+    /* the conversations */
+    .side { background: var(--side); border-right: 1px solid var(--line); overflow-y: auto; min-height: 0; }
+    .side h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 12px 14px 4px; }
+    #convs { list-style: none; margin: 0; padding: 4px 6px 10px; }
+    #convs li {
+      display: grid; grid-template-columns: 1fr auto; gap: 0 8px; align-items: baseline;
+      padding: 6px 10px; border-radius: 8px; cursor: pointer;
+    }
+    #convs li:hover { background: var(--hover); }
+    #convs li[aria-selected=true] { background: var(--selected); color: var(--selected-text); }
+    #convs .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #convs .sub { grid-column: 1 / -1; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #convs li[aria-selected=true] .sub { color: inherit; opacity: .85; }
+    #convs .unread { background: var(--accent); color: var(--on-accent); border-radius: 10px; padding: 0 7px; font-size: 12px; font-weight: 700; }
+    .empty { color: var(--muted); padding: 10px 16px; font-size: 14px; }
+
+    /* the conversation shown */
+    .conv { display: grid; grid-template-rows: auto 1fr auto auto; min-height: 0; background: var(--panel); }
+    .conv header { display: flex; align-items: center; gap: 10px; padding: 10px 14px 8px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+    .conv header .heading { min-width: 0; flex: 1 1 200px; }
+    .conv h1 { font-size: 18px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #subtitle { color: var(--muted); font-size: 13px; margin: 2px 0 0; min-height: 1.2em; }
+    .conv header .tools { display: flex; gap: 4px; flex-wrap: wrap; }
+
+    #messages { list-style: none; margin: 0; padding: 10px 14px; overflow-y: auto; min-height: 0; }
+    #messages li { display: grid; grid-template-columns: 30px 1fr; gap: 0 10px; padding: 5px 6px; border-radius: 8px; }
+    #messages li.mine { background: var(--mine); }
+    #messages li.system { grid-template-columns: 1fr; color: var(--muted); font-style: italic; font-size: 14px; }
+    #messages li:focus-visible { outline-offset: -2px; }
+    #messages .head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+    #messages .name { font-weight: 700; }
+    #messages .meta { color: var(--muted); font-size: 12px; }
+    #messages .meta.failed { color: var(--danger); font-weight: 600; }
+    #messages .body { white-space: pre-wrap; overflow-wrap: anywhere; }
+    #messages .file { color: var(--accent); }
+    #messages .file-actions { display: flex; gap: 6px; margin-top: 4px; }
+
+    .offer { display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: var(--warn-bg); color: var(--warn-text); flex-wrap: wrap; }
+    .offer span { flex: 1 1 200px; }
+
+    .composer { display: flex; gap: 8px; padding: 8px 14px 12px; border-top: 1px solid var(--line); align-items: flex-end; }
+    .composer textarea {
+      flex: 1; resize: none; min-height: 40px; max-height: 160px; padding: 8px 10px;
+      border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
+    }
+
+    footer.status {
+      display: flex; gap: 18px; padding: 3px 12px; font-size: 12px; color: var(--muted);
+      background: var(--side); border-top: 1px solid var(--line); flex-wrap: wrap;
+    }
+    footer.status .problem { color: var(--danger); font-weight: 600; }
+
+    dialog {
+      border: 1px solid var(--line); border-radius: 12px; padding: 0; background: var(--panel); color: var(--text);
+      box-shadow: var(--shadow); width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 40px);
+    }
+    dialog::backdrop { background: rgba(0,0,0,.35); }
+    dialog form, dialog .content { padding: 16px 18px; }
+    dialog h2 { margin: 0 0 6px; font-size: 18px; }
+    dialog p.lead { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+    dialog .row { display: grid; grid-template-columns: 180px 1fr; gap: 6px 12px; align-items: center; margin: 8px 0; }
+    @media (max-width: 520px) { dialog .row { grid-template-columns: 1fr; } }
+    dialog input[type=text], dialog input[type=number], dialog select {
+      padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); width: 100%;
+    }
+    dialog label.check { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+    dialog .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+    dialog pre { white-space: pre-wrap; font: 13px/1.5 var(--mono); max-height: 60vh; overflow: auto; margin: 0; }
+    dialog table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    dialog th, dialog td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+    dialog .scroll { max-height: 55vh; overflow: auto; }
+    hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
+
+    #toast {
+      position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); max-width: min(560px, 90vw);
+      background: var(--text); color: var(--panel); padding: 8px 14px; border-radius: 8px; box-shadow: var(--shadow);
+      opacity: 0; pointer-events: none; transition: opacity .2s;
+    }
+    #toast.shown { opacity: 1; }
+    @media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#composer">Skip to the message box</a>
+  <header class="bar">
+    <div class="me" id="me">
+      <span class="avatar" id="my-avatar" aria-hidden="true">?</span>
+      <div class="who">
+        <span class="nick" id="my-nick">comms-chat-lan</span>
+        <span class="where" id="my-where">connecting…</span>
+      </div>
+      <label class="sr" for="presence">Presence</label>
+      <select id="presence" title="Your presence (Status)">
+        <option value="online">Online</option>
+        <option value="away">Away</option>
+        <option value="busy">Busy</option>
+      </select>
+    </div>
+    <nav class="actions" aria-label="Chat">
+      <button type="button" class="quiet" id="act-join" title="Join a room (Alt+N)">Join room…</button>
+      <button type="button" class="quiet" id="act-file" title="Send a file to the peer in this conversation (Ctrl+O)">Send file…</button>
+      <button type="button" class="quiet" id="act-who" title="Who is here: block or unblock a peer (Alt+W)">Who is here</button>
+      <button type="button" class="quiet" id="act-files" title="Files offered and received (Alt+T)">Files</button>
+      <button type="button" class="quiet" id="act-prefs" title="Preferences: name, colour, notifications (Ctrl+P)">Preferences…</button>
+      <button type="button" class="quiet" id="act-help" title="Keyboard, security and about (F1 or ?)" aria-haspopup="dialog">Help</button>
+      <form class="logout" method="post" action="/logout"><button type="submit" class="quiet" title="End this browser's session">Sign out</button></form>
+    </nav>
+  </header>
+
+  <main>
+    <section class="side" aria-labelledby="convs-title">
+      <h2 id="convs-title">Conversations</h2>
+      <ul id="convs" role="listbox" aria-labelledby="convs-title" tabindex="0"></ul>
+      <p class="empty" id="convs-empty" hidden>Nobody else is here yet. Join a room (Alt+N), or wait for people on this network to appear.</p>
+    </section>
+
+    <section class="conv" aria-labelledby="title">
+      <header>
+        <div class="heading">
+          <h1 id="title">comms-chat-lan</h1>
+          <p id="subtitle" aria-live="polite">Pick somebody on the left, or press Alt+N to join a room.</p>
+        </div>
+        <div class="tools" role="toolbar" aria-label="This conversation">
+          <button type="button" id="act-read" title="Mark as read (Ctrl+R)" hidden>Mark read</button>
+          <button type="button" id="act-block" hidden>Block</button>
+          <button type="button" id="act-leave" hidden>Leave room</button>
+        </div>
+      </header>
+      <ol id="messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages" tabindex="0"></ol>
+      <div class="offer" id="offer" role="region" aria-label="A file offered to you" hidden>
+        <span id="offer-text"></span>
+        <button type="button" class="primary" id="offer-accept">Accept</button>
+        <button type="button" id="offer-decline">Decline</button>
+      </div>
+      <form class="composer" id="composer-form">
+        <label class="sr" for="composer">Message</label>
+        <textarea id="composer" rows="1" placeholder="Write a message…  (Enter sends, Shift+Enter a new line)" autocomplete="off"></textarea>
+        <button type="button" id="attach" title="Send a file (Ctrl+O)">Attach…</button>
+        <button type="submit" class="primary">Send</button>
+      </form>
+    </section>
+  </main>
+
+  <footer class="status">
+    <span id="st-who"></span>
+    <span id="st-people"></span>
+    <span id="st-note">not encrypted — LAN only</span>
+  </footer>
+
+  <dialog id="dlg-prefs" aria-labelledby="prefs-title">
+    <form method="dialog" id="prefs-form">
+      <h2 id="prefs-title">Preferences</h2>
+      <p class="lead">There is no account to sign in to. A nickname and a colour are the whole of your identity here, and anyone on the network can claim any of both.</p>
+      <div class="row"><label for="pf-nick">Nickname</label><input type="text" id="pf-nick" maxlength="64" placeholder="your name on this network"></div>
+      <div class="row"><label for="pf-color">Avatar colour</label><select id="pf-color"></select></div>
+      <div class="row"><label for="pf-presence">Presence</label>
+        <select id="pf-presence"><option value="online">Online</option><option value="away">Away</option><option value="busy">Busy</option></select></div>
+      <div class="row"><label for="pf-auto">Accept files under (KiB)</label><input type="number" id="pf-auto" min="0" step="1"></div>
+      <hr>
+      <label class="check"><input type="checkbox" id="pf-enabled"> Tell me about new messages</label>
+      <label class="check"><input type="checkbox" id="pf-desktop"> Put a notification on the desktop</label>
+      <label class="check"><input type="checkbox" id="pf-direct"> Only for one-to-one messages, not rooms</label>
+      <label class="check"><input type="checkbox" id="pf-mentions"> …but still when a room message names me</label>
+      <p class="lead" id="pf-browser-note"></p>
+      <button type="button" id="pf-browser" hidden>Let this browser show notifications</button>
+      <div class="buttons">
+        <button type="button" value="cancel" data-close>Cancel</button>
+        <button type="submit" class="primary" value="save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-join" aria-labelledby="join-title">
+    <form method="dialog" id="join-form">
+      <h2 id="join-title">Join a room</h2>
+      <p class="lead">Anyone on this network who joins a room of the same name is in it with you. There is nobody to ask: the name is the room.</p>
+      <label class="sr" for="join-name">Room name</label>
+      <input type="text" id="join-name" placeholder="general" maxlength="64">
+      <div class="buttons">
+        <button type="button" data-close>Cancel</button>
+        <button type="submit" class="primary">Join</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-file" aria-labelledby="file-title">
+    <form method="dialog" id="file-form">
+      <h2 id="file-title">Send a file</h2>
+      <p class="lead" id="file-lead"></p>
+      <label class="sr" for="file-path">The file's path</label>
+      <input type="text" id="file-path" placeholder="/home/you/Documents/notes.pdf" spellcheck="false">
+      <div class="buttons">
+        <button type="button" data-close>Cancel</button>
+        <button type="submit" class="primary">Offer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-who" aria-labelledby="who-title">
+    <div class="content">
+      <h2 id="who-title">Who is here</h2>
+      <p class="lead" id="who-lead"></p>
+      <div class="scroll"><table id="who-table" aria-labelledby="who-title"></table></div>
+      <div class="buttons"><button type="button" data-close>Close</button></div>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-files" aria-labelledby="files-title">
+    <div class="content">
+      <h2 id="files-title">Files</h2>
+      <p class="lead" id="files-lead"></p>
+      <div class="scroll"><table id="files-table" aria-labelledby="files-title"></table></div>
+      <div class="buttons"><button type="button" data-close>Close</button></div>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-text" aria-labelledby="text-title">
+    <div class="content">
+      <h2 id="text-title"></h2>
+      <pre id="text-body" tabindex="0"></pre>
+      <div class="buttons" id="text-buttons"><button type="button" data-close>Close</button></div>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-help" aria-labelledby="help-title">
+    <div class="content">
+      <h2 id="help-title">Help</h2>
+      <div class="buttons" style="justify-content:flex-start">
+        <button type="button" id="help-keys">Keyboard shortcuts</button>
+        <button type="button" id="help-security">Security and privacy</button>
+        <button type="button" id="help-about">About</button>
+      </div>
+      <div class="buttons"><button type="button" data-close>Close</button></div>
+    </div>
+  </dialog>
+
+  <div id="toast" role="alert" aria-live="assertive"></div>
+  <div id="announce" class="sr" role="status" aria-live="polite"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
