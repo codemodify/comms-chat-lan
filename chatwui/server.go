@@ -22,9 +22,13 @@
 // the token clientd admits WebSocket clients by (Config.Token), never the
 // session cookie, the browser's Authorization or a token subprotocol of its
 // own: the page holds no token.
+//
+// It starts clientd when it is not running (Config.Ensure), and GET
+// /daemon tells the page how that went (DaemonState).
 package chatwui
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"net"
@@ -59,12 +63,19 @@ type Config struct {
 	// (comms-chat-lan-clientd.token), read at each connection passed on;
 	// nil: none presented.
 	Token func() (string, error)
+	// Ensure, when given, makes sure clientd runs, starting it when it
+	// does not (chatclient.EnsureDaemon, goframework R114): when the
+	// server is made, and again when the page asks after a failure. The
+	// page asks GET /daemon whenever it cannot reach clientd, and shows
+	// why.
+	Ensure func(ctx context.Context, starting func()) error
 }
 
 // Server is the web UI's handler.
 type Server struct {
 	handler http.Handler
 	launch  *httpserver.Launch
+	daemon  *daemon
 }
 
 // ServeHTTP serves a request.
@@ -125,7 +136,12 @@ func New(config Config) (server *Server, err error) {
 	})
 	mux.Handle("GET /clients", origins(proxy(target, config.Token, config.Log)))
 	mux.Handle("POST /logout", origins(launch.Logout()))
-	return &Server{handler: mux, launch: launch}, nil
+	state := &daemon{ensure: config.Ensure}
+	mux.Handle("GET /daemon", state)
+	if config.Ensure != nil {
+		state.attempt()
+	}
+	return &Server{handler: mux, launch: launch, daemon: state}, nil
 }
 
 // proxy passes the page's WebSocket on to clientd with the page's Origin

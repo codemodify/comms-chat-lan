@@ -6,8 +6,7 @@
 // It is meant for a machine you are on over ssh, where the desktop UI is
 // not an option:
 //
-//	comms-chat-lan-clientd &
-//	comms-chat-lan-client-tui
+//	comms-chat-lan-client-tui    # starts comms-chat-lan-clientd when it is not running
 //
 //	COMMS_CHAT_LAN_SOCK=/tmp/chat.sock comms-chat-lan-client-tui
 //
@@ -16,10 +15,10 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"log"
-	"os"
 	"time"
 
 	"github.com/codemodify/comms-chat-lan/chat"
@@ -38,17 +37,22 @@ func main() {
 		return
 	}
 
-	cli, err := chatclient.DialWait(*sock, *wait)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "comms-chat-lan-client-tui: %v\nStart the daemon first:  comms-chat-lan-clientd\n", err)
-		os.Exit(1)
-	}
-	defer func() { _ = cli.Close() }()
-
 	app := ui.New(ui.Options{Mouse: ui.MouseClicks, Title: "comms-chat-lan"})
-	view := chattui.New(app, cli)
-	app.Do(view.Start)
-	if err := app.Run(view.Root()); err != nil {
+	// the screen at once: "Connecting…", or "Starting
+	// comms-chat-lan-clientd…" while it is started (goframework R114), then
+	// the chat; on failure the reason, on the screen, with Retry
+	starting := chattui.NewStarting(app, func(started func()) (*chatclient.Client, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		return chatclient.Open(ctx, chatclient.Options{Address: *sock, Name: "tui"}, *wait, started)
+	})
+	defer func() {
+		if cli := starting.Client(); cli != nil {
+			_ = cli.Close()
+		}
+	}()
+	app.Do(starting.Start)
+	if err := app.Run(starting.Root()); err != nil {
 		log.Fatalf("comms-chat-lan-client-tui: %v", err)
 	}
 }

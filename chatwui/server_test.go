@@ -2,6 +2,8 @@ package chatwui
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -13,6 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chatapi"
@@ -341,5 +344,77 @@ func TestThePagesStubAgainstClientd(t *testing.T) {
 			t.Skipf("this node runs no TypeScript: %s", out)
 		}
 		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// GET /daemon (goframework R114): how starting clientd went, the reason
+// in its own words when it could not be, a session needed; asked after a
+// failure, the server tries again (retryAfter apart); without Ensure, not
+// this server's to start. Ensure stands in for chatclient.EnsureDaemon:
+// nothing is started.
+func TestThePageHearsWhyClientdIsNotThere(t *testing.T) {
+	address := "127.0.0.1:47775"
+	var tries atomic.Int32
+	failing := errors.New("comms-chat-lan-clientd not found next to this program or on PATH")
+	web, err := New(Config{Daemon: "ws://127.0.0.1:1/clients", Page: page, Listen: address,
+		Ensure: func(_ context.Context, starting func()) error {
+			starting()
+			if tries.Add(1) == 1 {
+				return failing
+			}
+			return nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := signInTo(t, web, address)
+	ask := func(session *http.Cookie) (int, DaemonState) {
+		request := httptest.NewRequest(http.MethodGet, "http://"+address+"/daemon", nil)
+		if session != nil {
+			request.AddCookie(session)
+		}
+		recorder := httptest.NewRecorder()
+		web.ServeHTTP(recorder, request)
+		var state DaemonState
+		if recorder.Code == http.StatusOK {
+			if err := json.Unmarshal(recorder.Body.Bytes(), &state); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return recorder.Code, state
+	}
+	if code, _ := ask(nil); code != http.StatusUnauthorized {
+		t.Fatalf("without a session: %d", code)
+	}
+	var state DaemonState
+	for deadline := time.Now().Add(5 * time.Second); state.State != "failed"; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("never failed: %+v", state)
+		}
+		_, state = ask(session)
+	}
+	if state.Error != failing.Error() {
+		t.Fatalf("%+v", state)
+	}
+	web.daemon.mu.Lock()
+	web.daemon.tried = time.Now().Add(-retryAfter) // as if the page asked a while later
+	web.daemon.mu.Unlock()
+	for deadline := time.Now().Add(5 * time.Second); state.State != "running"; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("never tried again: %+v", state)
+		}
+		_, state = ask(session)
+	}
+	if tries.Load() != 2 {
+		t.Fatalf("tried %d times", tries.Load())
+	}
+
+	none, err := New(Config{Daemon: "ws://127.0.0.1:1/clients", Page: page, Listen: address})
+	if err != nil {
+		t.Fatal(err)
+	}
+	web = none
+	if _, state := ask(signInTo(t, none, address)); state.State != "" {
+		t.Fatalf("without Ensure: %+v", state)
 	}
 }

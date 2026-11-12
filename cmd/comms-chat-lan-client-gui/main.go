@@ -3,8 +3,7 @@
 // never touches the LAN itself: no multicast, no connection to the
 // server, no message store.
 //
-//	comms-chat-lan-clientd &     # the daemon owns everything
-//	comms-chat-lan-client-gui
+//	comms-chat-lan-client-gui    # starts comms-chat-lan-clientd when it is not running
 //
 //	COMMS_CHAT_LAN_SOCK=/tmp/chat.sock comms-chat-lan-client-gui
 //	GOFRAMEWORK_DESKTOP_UI_THEME=win95 comms-chat-lan-client-gui   # any desktop-ui theme pack
@@ -17,7 +16,6 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"os"
 	"time"
 
 	"github.com/codemodify/comms-chat-lan/chat"
@@ -63,13 +61,6 @@ func main() {
 		socket = s
 	}
 
-	cli, err := chatclient.DialWait(socket, *wait)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "comms-chat-lan-client-gui: %v\nStart the daemon first:  comms-chat-lan-clientd\n", err)
-		os.Exit(1)
-	}
-	defer func() { _ = cli.Close() }()
-
 	look := style.PreferredLook()
 	if *light {
 		look = style.WithTheme(look, style.ThemeLight)
@@ -84,9 +75,22 @@ func main() {
 	if err != nil {
 		log.Fatalf("comms-chat-lan-client-gui: %v", err)
 	}
-	win.SetContent(chatui.Open(a, win, cli))
+	// the window at once: "Connecting…", or "Starting
+	// comms-chat-lan-clientd…" while it is started (goframework R114), then
+	// the chat; on failure the reason, in the window, with Retry
+	starting := chatui.Start(a, win, func(started func()) (*chatclient.Client, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		return chatclient.Open(ctx, chatclient.Options{Address: socket, Name: "gui"}, *wait, started)
+	})
+	defer func() {
+		if cli := starting.Client(); cli != nil {
+			_ = cli.Close()
+		}
+	}()
 
 	if *headless {
+		starting.Wait()
 		a.PumpOnce()
 		if err := win.WritePNG(*out); err != nil {
 			log.Fatalf("comms-chat-lan-client-gui: %v", err)

@@ -80,3 +80,22 @@ func TestTheClient(t *testing.T) {
 		t.Error("dialled a socket nobody serves")
 	}
 }
+
+// clientd answering: Open connects, starting nothing and telling nothing
+// (goframework R114).
+func TestOpenUsesARunningClientd(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "clientd.sock")
+	defer serve(t, socket)()
+	told := false
+	cli, err := chatclient.Open(context.Background(), chatclient.Options{Address: socket, Name: "gui"}, 3*time.Second, func() { told = true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+	if told {
+		t.Fatal("told of a start with clientd running")
+	}
+	if _, err := cli.Identity(); err != nil {
+		t.Fatal(err)
+	}
+}

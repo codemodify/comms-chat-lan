@@ -54,17 +54,26 @@ server switched off.
 go build ./...
 
 ./comms-chat-lan-server &        # once, on a machine that stays on
-./comms-chat-lan-clientd &       # on each machine: the cache and the link
-./comms-chat-lan-client-gui      # the desktop window
+./comms-chat-lan-client-gui      # the desktop window: starts comms-chat-lan-clientd if it is not running
 ./comms-chat-lan-client-tui      # or the terminal one, over ssh
 ./comms-chat-lan-client-wui      # or the web page: prints a link to open
 ```
 
-Start the client daemon first. Without it the desktop and terminal front
-ends wait three seconds (`-wait`), then say "Start the daemon first:
-comms-chat-lan-clientd" and exit; the web page opens and says it cannot
-reach comms-chat-lan-clientd, retrying, until it can. (Starting the
-daemon for you is on the way: goframework's F1.)
+Each front end starts the client daemon (`comms-chat-lan-clientd`, the
+cache and the link, one per machine and user) when it is not running
+(goframework's app-plugin/client/ensure, R114): through the user's
+service when it is installed as one, else the `comms-chat-lan-clientd`
+next to the front end's program, else on PATH, in a session of its own so
+that it outlives the window, its output in `comms-chat-lan-clientd.log`
+in the user's log folder for comms-chat-lan (~/.local/state/comms-chat-lan/logs
+on Linux). Two front ends starting together start one. Meanwhile the
+window and the terminal say "Starting comms-chat-lan-clientd…"; when it
+cannot be started they stay open and say why ("comms-chat-lan-clientd
+not found next to this program or on PATH", or its exit status and the
+last line of its log), with Retry. The web page says the same in its
+status bar, and the web UI tries again whenever the page asks. A front
+end given another `-socket` starts clientd on that socket; the web UI
+starts only the default clientd (no `--daemon`).
 
 The web page is yours alone. `comms-chat-lan-client-wui` prints a link
 when started on a terminal, good once, for ten minutes; the browser that

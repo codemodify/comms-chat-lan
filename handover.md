@@ -280,7 +280,47 @@ fuzz seeds, chatserver, chatclientd, chatclient, chatwui, chattui, chatui,
 cmd/...); goframework's `tools/footprint.py --check` passes (no framework
 change).
 
-Next: F1 (start clientd from the UIs) when the framework has it; a
-browser run of the page (the web contract driver, or a VM with Chromium);
+Next: a browser run of the page (the web contract driver, or a VM with Chromium);
 the GUI and TUI mains onto cliflags; .desktop files; screenshots and a
 user guide; 0.0.1's go.mod and GOWORK=off at release.
+
+## F1: the front ends start clientd, 2026-11-12 (goframework R114)
+
+goframework's app-plugin/client/ensure (app-plugin 44d30b7) adopted:
+
+- `chatclient.EnsureDaemon(ctx, socket, starting)` (chatclient/ensure.go):
+  `ensure.Daemon` with Name comms-chat-lan-clientd, the socket's address,
+  `COMMS_CHAT_LAN_SOCK=<socket>` for the started clientd, Logs = vfs-source-disk's
+  `UserPlaces("comms-chat-lan").Logs`, and `userservice.Starter` only for
+  the default socket (a service listens there alone); a ws:// address is
+  not a front end's to start. `chatclient.Open` = EnsureDaemon, then
+  Connect waiting `-wait`.
+- GUI: `chatui.Start` (chatui/starting.go) shows the window at once,
+  "Connecting to comms-chat-lan-clientd…", "Starting
+  comms-chat-lan-clientd…" while it is started, then the chat; on
+  failure the reason and Retry, the window staying. The main
+  (cmd/comms-chat-lan-client-gui) no longer exits before a window.
+- TUI: `chattui.NewStarting` (chattui/starting.go), the same on the
+  terminal; Ctrl+C quits.
+- WUI: `chatwui.Config.Ensure` (chatwui/daemon.go): tried when the server
+  is made, and again when the page asks `GET /daemon` (a session needed)
+  after a failure, 5 s apart; the page (web/src/main.ts `checkDaemon`)
+  asks whenever it cannot reach clientd and shows "starting
+  comms-chat-lan-clientd…" or the reason. The main ensures only the
+  default clientd (no `--daemon`); the reason is logged too. Page rebuilt
+  with tsc and esbuild as web/build.sh does (frontend/app.js only).
+- Sizes (stripped linux/amd64): GUI 25.51 -> 25.78 MB, TUI 5.79 -> 6.37,
+  WUI 8.03 -> 8.45 (ensure, userservice's service managers, and chatclient
+  in the WUI).
+- Tests: TestEnsureDaemonAsksForTheRightDaemon (ensure.Daemon replaced),
+  TestOpenSaysWhenClientdIsNowhere (a socket not the default, an empty
+  PATH: the sentence, nothing started, no service asked),
+  TestOpenUsesARunningClientd, TestTheWindowSaysWhyClientdCannotStart
+  (offscreen: Starting, the failure, Retry to the chat),
+  TestTheTerminalSaysWhyClientdCannotStart (uitest),
+  TestThePageHearsWhyClientdIsNotThere (/daemon, the session, the retry).
+  No test starts a real clientd or reaches a service manager.
+- Checks: vet on linux, windows, darwin, freebsd; `go test -race` one
+  package at a time, every package: pass. Not run: a real first run (no
+  UI or daemon is launched on the host); a VM round of it is the next
+  check.

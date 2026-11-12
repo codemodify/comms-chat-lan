@@ -4,8 +4,7 @@
 // interface by default, and passes the page's connection on to clientd's
 // WebSocket. It never touches the LAN itself, and holds no state.
 //
-//	comms-chat-lan-clientd &          # the daemon owns everything
-//	comms-chat-lan-client-wui         # prints the page's link on a terminal
+//	comms-chat-lan-client-wui         # prints the page's link on a terminal; starts clientd when it is not running
 //	comms-chat-lan-client-wui link    # a new link, while it runs
 //	comms-chat-lan-client-wui open    # a new link, opened in the default browser
 //
@@ -31,6 +30,7 @@ import (
 
 	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chatapi"
+	"github.com/codemodify/comms-chat-lan/chatclient"
 	"github.com/codemodify/comms-chat-lan/chatwui"
 	"github.com/codemodify/comms-chat-lan/chatwui/frontend"
 	app "goframework.io/app-as-service"
@@ -140,8 +140,21 @@ func serve(invocation *cliflags.Invocation) error {
 			if given.Verbose {
 				logf = a.Log.Warningf
 			}
+			// clientd started when it is not running (goframework R114), the
+			// default one alone: another --daemon is not this program's to
+			// start; the page shows why when it could not be
+			var ensure func(ctx context.Context, starting func()) error
+			if given.Daemon == chatapi.DefaultWebSocket {
+				ensure = func(ctx context.Context, starting func()) error {
+					err := chatclient.EnsureDaemon(ctx, given.Socket, starting)
+					if err != nil {
+						a.Log.Warningf("%v", err)
+					}
+					return err
+				}
+			}
 			handler, err := chatwui.New(chatwui.Config{Daemon: given.Daemon, Page: frontend.Files, Log: logf,
-				Listen: given.Listen, Hosts: given.hosts, Key: key, Token: given.token()})
+				Listen: given.Listen, Hosts: given.hosts, Key: key, Token: given.token(), Ensure: ensure})
 			if err != nil {
 				return err
 			}

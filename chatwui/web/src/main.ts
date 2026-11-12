@@ -1150,6 +1150,26 @@ function statusText(s: Status): { text: string; problem: boolean } {
 	return { text: "", problem: false };
 }
 
+// checkDaemon asks the server whether it could start clientd (GET
+// /daemon, goframework R114) and, when it is being started or could not
+// be, says so in place of "can't reach": the reason in the daemon's own
+// words ("comms-chat-lan-clientd not found next to this program or on
+// PATH"). Asked after a failure, the server tries again.
+async function checkDaemon(): Promise<void> {
+	try {
+		const answer = await fetch("/daemon", { cache: "no-store" });
+		if (!answer.ok) return;
+		const daemon = (await answer.json()) as { state: string; error?: string };
+		if (up) return;
+		if (daemon.state === "starting") link = { text: "starting comms-chat-lan-clientd…", problem: false };
+		else if (daemon.state === "failed") link = { text: (daemon.error ?? "comms-chat-lan-clientd could not be started") + " — trying again", problem: true };
+		else return;
+		drawStatus();
+	} catch {
+		// the server itself is away: the connection's own words stay
+	}
+}
+
 function start(): void {
 	drawStatus();
 	drawHeader();
@@ -1167,6 +1187,7 @@ function start(): void {
 			up = s.phase === "connected";
 			if (was !== up) $("announce").textContent = up ? "Connected to comms-chat-lan-clientd." : link.text;
 			drawStatus();
+			if (!up && s.phase !== "connecting") void checkDaemon();
 		},
 		// clientd keeps no events for a client away: at each connection the
 		// page reads everything again
