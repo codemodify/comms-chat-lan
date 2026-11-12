@@ -29,6 +29,7 @@ import (
 	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chatapi"
 	client "goframework.io/app-plugin/client"
+	"goframework.io/app-spec/protocol"
 	"goframework.io/app-spec/protocol/transport"
 )
 
@@ -241,7 +242,26 @@ func call[T any](c *Client, timeout time.Duration, do func(ctx context.Context, 
 	}
 	ctx, cancel := c.ctx(timeout)
 	defer cancel()
-	return do(ctx, c.api)
+	out, err := do(ctx, c.api)
+	return out, plain(err)
+}
+
+// errNotConnected is a call while clientd is away.
+var errNotConnected = errors.New("chat: not connected to comms-chat-lan-clientd")
+
+// plain is an error as a person reads it: clientd's own words, without the
+// API's name the protocol puts before them; not connected, said so.
+func plain(err error) error {
+	var remote *protocol.RemoteError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &remote):
+		return errors.New(remote.Message)
+	case errors.Is(err, client.ErrNotConnected):
+		return errNotConnected
+	}
+	return err
 }
 
 // ------------------------------------------------------------- the methods

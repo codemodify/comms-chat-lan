@@ -225,9 +225,10 @@ What it does do:
     and an accepted file always lands under a fresh name inside your
     download directory.
 
-  • The daemon's socket is yours alone: it is mode 0600 and every
-    connection is checked against your own user id, so another user on
-    this machine cannot read your history or send messages as you.
+  • The daemon's socket is yours alone: it is mode 0600 in a folder only
+    you may enter, and its web socket wants a token only you may read, so
+    another user on this machine cannot read your history or send
+    messages as you.
 
   • Your history is also here, not only on the server: you can read a
     conversation with the server switched off.
