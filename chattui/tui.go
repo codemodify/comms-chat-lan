@@ -352,12 +352,119 @@ func (u *UI) submit(text string) {
 		u.answerTransfer(cmd == "/accept", arg)
 	case "/files":
 		u.showTransfers()
+	case "/block", "/unblock":
+		u.setBlocked(cmd == "/block", arg)
+	case "/notify":
+		u.setNotify(arg)
 	case "/status":
 		u.showStatus()
 	case "/quit":
 		u.app.Quit()
 	default:
 		u.warn("no such command: " + cmd + "  (/help)")
+	}
+}
+
+// setBlocked blocks or unblocks a peer, as the GUI's Block This Peer does:
+// the one named (a nickname, or the start of an id), or the peer of the
+// conversation open.
+func (u *UI) setBlocked(blocked bool, name string) {
+	verb := "block"
+	if !blocked {
+		verb = "unblock"
+	}
+	var peer chat.Peer
+	if name == "" {
+		id := chat.ConvPeer(u.currentConv())
+		if id == "" {
+			u.warn("/" + verb + " applies to one peer: open a conversation with them, or /" + verb + " <name>")
+			return
+		}
+		peer.ID = id
+	} else {
+		peers, err := u.client.Peers()
+		if err != nil {
+			u.fail(err)
+			return
+		}
+		var found []chat.Peer
+		for _, p := range peers {
+			if strings.EqualFold(p.DisplayName(), name) || strings.HasPrefix(string(p.ID), name) {
+				found = append(found, p)
+			}
+		}
+		switch len(found) {
+		case 0:
+			u.warn("nobody here is called " + name + "  (/who)")
+			return
+		case 1:
+			peer = found[0]
+		default:
+			u.warn(fmt.Sprintf("%d peers match %s: give the start of an id  (/who)", len(found), name))
+			return
+		}
+	}
+	if err := u.client.Block(peer.ID, blocked); err != nil {
+		u.fail(err)
+		return
+	}
+	who := peer.DisplayName()
+	if blocked {
+		u.note(widgets.ToneMuted, who+" is blocked here: the server still relays them, this machine drops them")
+	} else {
+		u.note(widgets.ToneMuted, who+" is unblocked")
+	}
+	u.reloadConvs()
+}
+
+// setNotify shows or changes when new messages ring, the preferences the
+// GUI's dialog shows: on or off, every message or one-to-one ones only, and
+// a room message naming you all the same.
+func (u *UI) setNotify(arg string) {
+	prefs, err := u.client.NotifyPrefs()
+	if err != nil {
+		u.fail(err)
+		return
+	}
+	switch strings.Join(strings.Fields(strings.ToLower(arg)), " ") {
+	case "":
+		u.note(widgets.ToneMuted, notifyLine(prefs))
+		return
+	case "on":
+		prefs.Enabled = true
+	case "off":
+		prefs.Enabled = false
+	case "all":
+		prefs.Enabled, prefs.DirectOnly = true, false
+	case "direct":
+		prefs.Enabled, prefs.DirectOnly = true, true
+	case "mentions on":
+		prefs.Mentions = true
+	case "mentions off":
+		prefs.Mentions = false
+	default:
+		u.warn("usage: /notify [on | off | all | direct | mentions on | mentions off]")
+		return
+	}
+	out, err := u.client.SetNotifyPrefs(prefs)
+	if err != nil {
+		u.fail(err)
+		return
+	}
+	u.note(widgets.ToneMuted, notifyLine(out))
+}
+
+// notifyLine says when new messages ring.
+func notifyLine(p chat.NotifyPrefs) string {
+	switch {
+	case !p.Enabled:
+		return "notifications: off"
+	case p.DirectOnly && p.Mentions:
+		return "notifications: one-to-one messages, and room messages that name you"
+	case p.DirectOnly:
+		return "notifications: one-to-one messages only"
+	default:
+		return "notifications: every new message"
 	}
 }
 
@@ -418,6 +525,9 @@ Commands
   /accept [name]    accept the waiting file offer
   /decline [name]   refuse it
   /files            every transfer this daemon knows about
+  /block [name]     drop a peer's messages on this machine (this conversation's peer by default)
+  /unblock [name]   take them back
+  /notify [...]     when new messages ring: on, off, all, direct, mentions on|off
   /status           what the daemon is doing
   /quit             quit
 

@@ -270,3 +270,48 @@ func TestAMessageLineShowsWhetherItGotThere(t *testing.T) {
 		t.Errorf("an incoming message claims delivery: %q", got)
 	}
 }
+
+// TestNotifyAndBlockFromTheTerminal: /notify shows and changes the same
+// preferences as the GUI's dialog, and /block and /unblock say what they
+// need when there is nobody to block (the terminal had neither: the GUI's
+// parity, release-gaps.md).
+func TestNotifyAndBlockFromTheTerminal(t *testing.T) {
+	u, cli, _ := newTestUI(t)
+
+	u.submit("/notify")
+	if got := u.transcriptText(); !strings.Contains(got, "notifications: every new message") {
+		t.Fatalf("/notify did not say how it stands:\n%s", got)
+	}
+	u.submit("/notify direct")
+	if p, err := cli.NotifyPrefs(); err != nil || !p.Enabled || !p.DirectOnly || !p.Mentions {
+		t.Fatalf("/notify direct: %+v %v", p, err)
+	}
+	if got := u.transcriptText(); !strings.Contains(got, "one-to-one messages, and room messages that name you") {
+		t.Fatalf("/notify direct said:\n%s", got)
+	}
+	u.submit("/notify mentions off")
+	if p, err := cli.NotifyPrefs(); err != nil || p.Mentions || !p.DirectOnly {
+		t.Fatalf("/notify mentions off: %+v %v", p, err)
+	}
+	u.submit("/notify off")
+	if p, err := cli.NotifyPrefs(); err != nil || p.Enabled {
+		t.Fatalf("/notify off: %+v %v", p, err)
+	}
+	u.submit("/notify all")
+	if p, err := cli.NotifyPrefs(); err != nil || !p.Enabled || p.DirectOnly {
+		t.Fatalf("/notify all: %+v %v", p, err)
+	}
+	u.submit("/notify loudly")
+	if got := u.transcriptText(); !strings.Contains(got, "usage: /notify") {
+		t.Fatalf("a wrong /notify said:\n%s", got)
+	}
+
+	u.submit("/block")
+	if got := u.transcriptText(); !strings.Contains(got, "/block applies to one peer") {
+		t.Fatalf("/block with no conversation said:\n%s", got)
+	}
+	u.submit("/unblock nobody")
+	if got := u.transcriptText(); !strings.Contains(got, "nobody here is called nobody") {
+		t.Fatalf("/unblock of a stranger said:\n%s", got)
+	}
+}
