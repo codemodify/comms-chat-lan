@@ -51,6 +51,7 @@ type Flags struct {
 	Nick        string `flagName:"nick" flagDescription:"Nickname to use, over identity.json, for this run"`
 	NoDiscovery bool   `flagName:"no-discovery" flagDescription:"Do not listen on the multicast group"`
 	Ephemeral   bool   `flagName:"ephemeral" flagDescription:"Keep everything in memory: nothing is written to disk"`
+	Version     bool   `flagName:"version" flagDescription:"Print the version and exit"`
 	Verbose     bool   `flagName:"verbose" flagShortName:"v" flagDescription:"Log the link, enrolment and queue activity"`
 }
 
@@ -77,6 +78,10 @@ func flagsOf(invocation *cliflags.Invocation) *Flags {
 
 func serve(invocation *cliflags.Invocation) error {
 	flags := flagsOf(invocation)
+	if flags.Version {
+		fmt.Println(Name, chat.Version)
+		return nil
+	}
 	socket := flags.Socket
 	if socket == "" {
 		socket = chat.DefaultSocket()

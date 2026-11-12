@@ -36,7 +36,7 @@ graphics-paint2d, or the old uitoolkit, tview, tcell).
 | Path | What |
 | --- | --- |
 | `chat/` | the shared model: types, XDG paths and the `COMMS_CHAT_LAN_*` variables, the store (roster, rooms, history; atomic writes through vfs-source-disk), transfer limits, `proto.go` (every RPC method and event), the front ends' client with reconnect, the notification seam, sample data |
-| `chatwire/` | what the daemons say to each other: the beacon (x/net, `// GAP`) and the `Discovery` interface (three methods), frames; `reuseport_unix.go` / `_other.go` (x/sys, `// GAP`) |
+| `chatwire/` | what the daemons say to each other: the beacon (on networking-connections/multicast, R48/R61) and the `Discovery` interface (three methods), frames |
 | `chatserver/` | the server: listener (`Server.Host`, 127.0.0.1 in tests) and enrolment (`server.go`), one switch over every frame (`handle.go`), file relay, start-up |
 | `chatclientd/` | the client daemon: cache and composing (`daemon.go`), the link to the server, files, cursor, the RPC socket (`rpc.go`: `Listen`, then `Serve`) and its hardening (`socket.go`, every system) |
 | `chatui/` | the desktop window on desktop-ui; `transcript.go` is desktop-ui-widgets' Transcript with the avatar painted in its gutter; `identity.go` the one widget painted by hand (graphics-paint2d); `notify.go` the notifier and tray |
@@ -144,10 +144,12 @@ The port to goframework is done, in six steps (each meant as a commit):
    file updated.
 
 go.mod before: paintengine2d, uitoolkit (v0.19.2 pseudo-version), tcell,
-tview, x/net, x/sys and eight indirect modules. After: x/net and x/sys
-only (the beacon's); every goframework module through go.work.
+tview, x/net, x/sys and eight indirect modules. After the port: x/net and
+x/sys only (the beacon's), and since R48 (6d68ee7) none: go.mod requires
+nothing; every goframework module through go.work. go.sum still lists the
+old modules until the first tidy at release.
 
-## the gaps (for app-requests.md; none filed yet)
+## the gaps (2026-11-10; since filed and closed in app-requests.md: R48/R61 multicast, R50 bell, R51 Downloads, R53 span colour; DNS-SD is the README's "second discovery", not built)
 
 - **A general multicast socket** (chatwire/beacon.go:14 and :160,
   reuseport_unix.go:11): join a group on every multicast interface (or
@@ -170,8 +172,8 @@ only (the beacon's); every goframework module through go.work.
 
 ## next steps, in order
 
-1. The coordinator files the gaps above as rows (after the boundary
-   test) and commits the six steps.
+1. ~~The coordinator files the gaps above as rows and commits the six
+   steps~~ (done: 9873511 and the rows above).
 2. The GUI and TUI mains onto cliflags too (`--socket`, `--light`,
    `--sample`, `--headless`; the GUI's `-wait` duration becomes
    `--wait-seconds`).
@@ -190,3 +192,10 @@ only (the beacon's); every goframework module through go.work.
 
 ## goframework round, 2026-11-11 (R65, R66, R68)
 - fe62bd5: the transcript's new names (transcript.New, Entry, Span, Line, Text; R65). JetBrains Mono comes with desktop-ui-widgets/markdown, which the transcript imports (R66). Tones and muted text read at 4.5:1 on a selected entry and the field; the terminal UI keeps an author's colour on a selected entry (R68).
+
+## the cheap sweep, 2026-11-12 (release-gaps.md)
+- History durability: `Store.appendLog` goes through vfs-source-disk's `AppendFile` (synced on close) under one mutex, so the server's ack (handle.go, after `Store.Append`) follows a synced line. A file whose end is part of a line (found on load, or after a failed append) gets its next line on a line of its own; before, that message was glued to the torn part and lost at the next load. Test: chat's TestATornHistoryLineCostsOnlyItself (fails without the fix).
+- Version 0.0.1: one `chat.Version` var (ldflags-ready: `-X github.com/codemodify/comms-chat-lan/chat.Version=...`); chatserver.Version and chatclientd.Version take it (status.get, the GUI's status dialog and the TUI show it); `--version` on the daemons (cliflags), `-version` on the GUI and TUI (still the flag package). go.mod untouched (`go 1.22.2`, go.sum's old lines: release time).
+- README's "Built on" no longer says the beacon is on x/net; this file's gaps and go.mod lines brought up to date (R48/R61, R50, R51, R53 closed).
+- Checked: vet on linux, windows, darwin, freebsd; `go test -race` of chat, chatserver, chatclientd, cmd/... one at a time.
+- Left: TUI parity (block/unblock, notification preferences) and Ctrl+P's one meaning (the owner's: preferences as in the GUI, or presence as in the TUI); the RPC onto app-spec and the WUI.

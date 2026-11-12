@@ -30,7 +30,12 @@ import (
 func main() {
 	sock := flag.String("socket", chat.DefaultSocket(), "comms-chat-lan-clientd Unix socket")
 	wait := flag.Duration("wait", 3*time.Second, "how long to wait for the daemon at startup")
+	version := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
+	if *version {
+		fmt.Println("comms-chat-lan-client-tui", chat.Version)
+		return
+	}
 
 	cli, err := chat.DialWait(*sock, *wait)
 	if err != nil {

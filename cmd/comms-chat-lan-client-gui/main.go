@@ -39,8 +39,13 @@ func main() {
 		headless = flag.Bool("headless", false, "paint one frame offscreen, write chat.png and exit")
 		sample   = flag.Bool("sample", false, "run against a private daemon seeded with sample data and no server")
 		out      = flag.String("png", "chat.png", "where -headless writes its frame")
+		version  = flag.Bool("version", false, "print the version and exit")
 	)
 	flag.Parse()
+	if *version {
+		fmt.Println("comms-chat-lan-client-gui", chat.Version)
+		return
+	}
 
 	socket := *sock
 	if *sample {

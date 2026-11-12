@@ -195,9 +195,8 @@ written by `goframework.io/tools/app-workspace.py`):
   other end), vfs-source-disk (the socket's lock, atomic writes, the
   user's folders), xtend-user.
 
-The beacon still uses `golang.org/x/net/ipv4` and `golang.org/x/sys/unix`
-for its multicast socket: goframework has no general multicast socket yet
-(handover.md says what is missing).
+The beacon is on networking-connections' multicast socket: the app links
+no third-party package.
 
 ## Testing
 

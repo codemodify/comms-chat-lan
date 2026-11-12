@@ -28,9 +28,9 @@ import (
 	"github.com/codemodify/comms-chat-lan/chatwire"
 )
 
-// Version is what the server prints and what it tells clients. It is
-// bumped by hand at a release.
-const Version = "0.2.0"
+// Version is what the server prints and what it tells clients: the app's
+// (chat.Version).
+var Version = chat.Version
 
 // Backlog limits. A resume sends what the client missed; these are what
 // happens when "what it missed" is unreasonable.

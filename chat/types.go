@@ -14,6 +14,12 @@ import (
 	"time"
 )
 
+// Version is comms-chat-lan's, the same for its four programs: what the
+// daemons print and report (status.get), and what the front ends' -version
+// prints. A release may set it with
+// -ldflags "-X github.com/codemodify/comms-chat-lan/chat.Version=...".
+var Version = "0.0.1"
+
 // PeerID identifies one person's comms-chat-lan client. It is 16 random
 // bytes, hex-encoded, generated on first run and kept in identity.json.
 // The client keeps it; enrolling with a server does not change it.

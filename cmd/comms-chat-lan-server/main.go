@@ -45,6 +45,7 @@ type Flags struct {
 	Port        int    `flagName:"port" flagDescription:"TCP port clients connect to (0: the default, 47772)"`
 	NoDiscovery bool   `flagName:"no-discovery" flagDescription:"Do not announce on the multicast group"`
 	Ephemeral   bool   `flagName:"ephemeral" flagDescription:"Keep everything in memory: nothing is written to disk"`
+	Version     bool   `flagName:"version" flagDescription:"Print the version and exit"`
 	Verbose     bool   `flagName:"verbose" flagShortName:"v" flagDescription:"Log enrolments, connections and relays"`
 }
 
@@ -71,6 +72,10 @@ func flagsOf(invocation *cliflags.Invocation) *Flags {
 
 func serve(invocation *cliflags.Invocation) error {
 	flags := flagsOf(invocation)
+	if flags.Version {
+		fmt.Println(Name, chat.Version)
+		return nil
+	}
 	if flags.NoDiscovery {
 		_ = os.Setenv(chat.EnvNoDiscovery, "1")
 	}

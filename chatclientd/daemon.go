@@ -28,8 +28,8 @@ import (
 	"github.com/codemodify/comms-chat-lan/chatwire"
 )
 
-// Version is what status.get reports. It is bumped by hand at a release.
-const Version = "0.2.0"
+// Version is what status.get reports: the app's (chat.Version).
+var Version = chat.Version
 
 // Daemon is the client daemon: a cache, a link to the server and the set
 // of front ends looking at it.
