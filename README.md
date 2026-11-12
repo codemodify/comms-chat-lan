@@ -61,7 +61,7 @@ go build ./...
 
 Each front end starts the client daemon (`comms-chat-lan-clientd`, the
 cache and the link, one per machine and user) when it is not running
-(goframework's app-plugin/client/ensure, R114): through the user's
+(goframework's app-plugin/client/ensure, R115): through the user's
 service when it is installed as one, else the `comms-chat-lan-clientd`
 next to the front end's program, else on PATH, in a session of its own so
 that it outlives the window, its output in `comms-chat-lan-clientd.log`

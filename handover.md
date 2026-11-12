@@ -284,7 +284,7 @@ Next: a browser run of the page (the web contract driver, or a VM with Chromium)
 the GUI and TUI mains onto cliflags; .desktop files; screenshots and a
 user guide; 0.0.1's go.mod and GOWORK=off at release.
 
-## F1: the front ends start clientd, 2026-11-12 (goframework R114)
+## F1: the front ends start clientd, 2026-11-12 (goframework R115)
 
 goframework's app-plugin/client/ensure (app-plugin 44d30b7) adopted:
 

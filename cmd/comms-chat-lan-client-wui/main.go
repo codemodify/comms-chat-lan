@@ -140,7 +140,7 @@ func serve(invocation *cliflags.Invocation) error {
 			if given.Verbose {
 				logf = a.Log.Warningf
 			}
-			// clientd started when it is not running (goframework R114), the
+			// clientd started when it is not running (goframework R115), the
 			// default one alone: another --daemon is not this program's to
 			// start; the page shows why when it could not be
 			var ensure func(ctx context.Context, starting func()) error

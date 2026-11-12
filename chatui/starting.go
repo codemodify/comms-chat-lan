@@ -10,7 +10,7 @@ import (
 )
 
 // Starting is the window's first state, while clientd is started when it
-// is not running and the first connection is made (goframework R114): it
+// is not running and the first connection is made (goframework R115): it
 // says "Connecting…", or "Starting comms-chat-lan-clientd…" when it starts
 // it, then gives the window to the chat (Open). When that fails the window
 // stays, saying why in the daemon's own words ("comms-chat-lan-clientd not

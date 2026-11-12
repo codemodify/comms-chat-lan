@@ -82,7 +82,7 @@ func TestTheClient(t *testing.T) {
 }
 
 // clientd answering: Open connects, starting nothing and telling nothing
-// (goframework R114).
+// (goframework R115).
 func TestOpenUsesARunningClientd(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "clientd.sock")
 	defer serve(t, socket)()

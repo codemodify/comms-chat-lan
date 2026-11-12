@@ -347,7 +347,7 @@ func TestThePagesStubAgainstClientd(t *testing.T) {
 	}
 }
 
-// GET /daemon (goframework R114): how starting clientd went, the reason
+// GET /daemon (goframework R115): how starting clientd went, the reason
 // in its own words when it could not be, a session needed; asked after a
 // failure, the server tries again (retryAfter apart); without Ensure, not
 // this server's to start. Ensure stands in for chatclient.EnsureDaemon:

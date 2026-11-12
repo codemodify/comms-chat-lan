@@ -76,7 +76,7 @@ func main() {
 		log.Fatalf("comms-chat-lan-client-gui: %v", err)
 	}
 	// the window at once: "Connecting…", or "Starting
-	// comms-chat-lan-clientd…" while it is started (goframework R114), then
+	// comms-chat-lan-clientd…" while it is started (goframework R115), then
 	// the chat; on failure the reason, in the window, with Retry
 	starting := chatui.Start(a, win, func(started func()) (*chatclient.Client, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

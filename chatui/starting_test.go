@@ -14,7 +14,7 @@ import (
 	"goframework.io/desktop-ui/platform"
 )
 
-// The window's first state (goframework R114): "Starting …" while clientd
+// The window's first state (goframework R115): "Starting …" while clientd
 // is started, the reason and Retry when that fails, the chat once Retry
 // connects. Offscreen; connect stands in for chatclient.Open, so nothing
 // is started.

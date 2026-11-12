@@ -9,7 +9,7 @@ import (
 )
 
 // DaemonState is what GET /daemon answers: whether the server made sure
-// clientd runs (goframework R114, chatclient.EnsureDaemon), and why not.
+// clientd runs (goframework R115, chatclient.EnsureDaemon), and why not.
 type DaemonState struct {
 	// State is "running", "starting" (being started), "failed" (Error
 	// says why, in the daemon's own words) or "" (not this server's to

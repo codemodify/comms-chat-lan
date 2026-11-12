@@ -14,7 +14,7 @@ import (
 	"goframework.io/terminal-ui/uitest"
 )
 
-// The terminal's first state (goframework R114): the reason on the screen
+// The terminal's first state (goframework R115): the reason on the screen
 // and Retry when clientd cannot be started, the chat once Retry connects.
 // On uitest's terminal in memory; connect stands in for chatclient.Open,
 // so nothing is started.

@@ -20,7 +20,7 @@ const DaemonName = "comms-chat-lan-clientd"
 var ensureDaemon = ensure.Daemon
 
 // EnsureDaemon makes sure clientd answers on socket (DefaultSocket's when
-// ""), starting it when it does not (goframework R114,
+// ""), starting it when it does not (goframework R115,
 // app-plugin/client/ensure): through the user's service when it is
 // installed as one and socket is the default, else comms-chat-lan-clientd
 // next to this program or on PATH, detached, listening on socket

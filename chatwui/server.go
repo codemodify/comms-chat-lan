@@ -64,7 +64,7 @@ type Config struct {
 	// nil: none presented.
 	Token func() (string, error)
 	// Ensure, when given, makes sure clientd runs, starting it when it
-	// does not (chatclient.EnsureDaemon, goframework R114): when the
+	// does not (chatclient.EnsureDaemon, goframework R115): when the
 	// server is made, and again when the page asks after a failure. The
 	// page asks GET /daemon whenever it cannot reach clientd, and shows
 	// why.

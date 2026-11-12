@@ -1151,7 +1151,7 @@ function statusText(s: Status): { text: string; problem: boolean } {
 }
 
 // checkDaemon asks the server whether it could start clientd (GET
-// /daemon, goframework R114) and, when it is being started or could not
+// /daemon, goframework R115) and, when it is being started or could not
 // be, says so in place of "can't reach": the reason in the daemon's own
 // words ("comms-chat-lan-clientd not found next to this program or on
 // PATH"). Asked after a failure, the server tries again.

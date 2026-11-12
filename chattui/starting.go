@@ -9,7 +9,7 @@ import (
 )
 
 // Starting is the terminal's first state, while clientd is started when it
-// is not running and the first connection is made (goframework R114): it
+// is not running and the first connection is made (goframework R115): it
 // says "Connecting…", or "Starting comms-chat-lan-clientd…" when it starts
 // it, then gives the screen to the chat (New). When that fails the screen
 // stays, saying why in the daemon's own words, with Retry (Ctrl+C quits).
