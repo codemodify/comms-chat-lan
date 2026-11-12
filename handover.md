@@ -324,3 +324,11 @@ goframework's app-plugin/client/ensure (app-plugin 44d30b7) adopted:
   package at a time, every package: pass. Not run: a real first run (no
   UI or daemon is launched on the host); a VM round of it is the next
   check.
+
+## the first browser round, 2026-11-12 (desk VM)
+- Headless Chromium 156 in the desk VM (Debian 13), driven over the DevTools protocol from Node 24 (the round's scripts: the coordinating session's scratchpad, wuib/); the programs built for linux/amd64 into that scratchpad, never into bin/; run as an unprivileged user with its own HOME and XDG_RUNTIME_DIR. Collected: console errors, exceptions, failed loads and CSP violations (a securitypolicyviolation listener and Chromium's own log entries).
+- Before goframework app-spec 5ed414d no web UI connected: the page's WebSocket opened (the proxy presents the daemon's token at the handshake) and its plugin.connect, which carries none, was refused "no token or certificate"; clienthost now admits it by the handshake's token (R132). Rebuild the daemon against the workspace.
+- comms-chat-lan-client-wui passes, two people (ana and bob, each clientd and a
+  web UI, one server with --no-discovery): launch link and session, Alt+N #general
+  on both, bob's message reaches ana's page and hers his, a direct message, Who is
+  here, Sign out then the page refused; no console error, no CSP violation.
