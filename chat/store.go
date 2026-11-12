@@ -2,8 +2,11 @@ package chat
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -79,16 +82,34 @@ func NewStore(dir string) (*Store, error) {
 	}
 	id, idErr := LoadIdentityFrom(dir)
 	s.self = id
+	// Each part loads whatever the others' state: a roster or preferences
+	// file that does not read must not hide the history (before, the first
+	// such error stopped the loading, and the daemon served without it).
+	var problems []error
+	// One that does not read is moved aside (".damaged"), not overwritten
+	// at the next save: the person's blocks and preferences may be
+	// recovered from it.
 	if err := s.loadRoster(); err != nil && !os.IsNotExist(err) {
-		return s, err
+		problems = append(problems, fmt.Errorf("chat: roster.json: %w (kept as %s)", err, setAside(s.rosterPath())))
 	}
 	if err := s.loadPrefs(); err != nil && !os.IsNotExist(err) {
-		return s, err
+		s.notify = DefaultNotifyPrefs()
+		problems = append(problems, fmt.Errorf("chat: prefs.json: %w (kept as %s)", err, setAside(s.prefsPath())))
 	}
 	if err := s.loadHistory(); err != nil {
-		return s, err
+		problems = append(problems, err)
 	}
-	return s, idErr
+	return s, errors.Join(append(problems, idErr)...)
+}
+
+// setAside moves a file that does not read out of the way, beside it with
+// ".damaged" added, and says where it went.
+func setAside(path string) string {
+	aside := path + ".damaged"
+	if err := os.Rename(path, aside); err != nil {
+		return path
+	}
+	return filepath.Base(aside)
 }
 
 // NewMemoryStore is a Store that writes nothing. Tests and the headless GUI
@@ -817,15 +838,17 @@ func (s *Store) loadHistory() error {
 		}
 		return err
 	}
+	var problems []error
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".ndjson") {
 			continue
 		}
+		// one file that cannot be read costs only itself
 		if err := s.loadLog(filepath.Join(dir, e.Name())); err != nil {
-			return fmt.Errorf("chat: %s: %w", e.Name(), err)
+			problems = append(problems, fmt.Errorf("chat: %s: %w", e.Name(), err))
 		}
 	}
-	return nil
+	return errors.Join(problems...)
 }
 
 func (s *Store) loadLog(path string) error {
@@ -835,14 +858,16 @@ func (s *Store) loadLog(path string) error {
 	}
 	defer func() { _ = f.Close() }()
 
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	lines := newLineReader(f, maxLogLine)
 	var conv ConversationID
 	states := map[MessageID]MessageState{}
 	seqs := map[MessageID]uint64{}
 	read := false
-	for sc.Scan() {
-		line := sc.Bytes()
+	for {
+		line, ok := lines.next()
+		if !ok {
+			break
+		}
 		if len(line) == 0 {
 			continue
 		}
@@ -878,7 +903,7 @@ func (s *Store) loadLog(path string) error {
 			read = true
 		}
 	}
-	if err := sc.Err(); err != nil {
+	if err := lines.err; err != nil {
 		return err
 	}
 	// a file that does not end with a newline was cut mid-line: the next
@@ -924,6 +949,62 @@ func (s *Store) loadLog(path string) error {
 		s.unread[conv] = n
 	}
 	return nil
+}
+
+// maxLogLine bounds one line of a history file: a message is at most
+// MaxBodyRunes, so a line longer than this is damage (zeros left by a
+// crash, another program's bytes), skipped like any line that does not
+// read.
+const maxLogLine = 4 << 20
+
+// lineReader gives a file's lines one at a time, each without its newline;
+// a line longer than its limit is skipped whole, never held, and never
+// stops the lines after it.
+type lineReader struct {
+	r     *bufio.Reader
+	limit int
+	line  []byte
+	err   error
+}
+
+func newLineReader(r io.Reader, limit int) *lineReader {
+	return &lineReader{r: bufio.NewReaderSize(r, 64*1024), limit: limit}
+}
+
+// next is the next line; false at the end of the file or on an error
+// reading it (err).
+func (l *lineReader) next() ([]byte, bool) {
+	l.line = l.line[:0]
+	skipping := false
+	for {
+		piece, err := l.r.ReadSlice('\n')
+		if !skipping {
+			if len(l.line)+len(piece) > l.limit+1 {
+				skipping, l.line = true, l.line[:0]
+			} else {
+				l.line = append(l.line, piece...)
+			}
+		}
+		switch {
+		case err == bufio.ErrBufferFull:
+			continue
+		case err == io.EOF:
+			if len(l.line) == 0 && !skipping {
+				return nil, false
+			}
+			if skipping {
+				return []byte{}, true
+			}
+			return l.line, true
+		case err != nil:
+			l.err = err
+			return nil, false
+		}
+		if skipping {
+			return []byte{}, true
+		}
+		return bytes.TrimSuffix(l.line, []byte{'\n'}), true
+	}
 }
 
 func (s *Store) saveRoster() error {
