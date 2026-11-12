@@ -148,6 +148,21 @@ as in the suite's other daemons.
 Another user on the same machine cannot read your history or send
 messages as you.
 
+### The web page is yours alone too
+
+`comms-chat-lan-client-wui` serves the page on the loopback interface and
+treats every request as a stranger's until it shows a session
+(goframework.io/networking-http-server's Launch): the person opens a link
+the program printed on their terminal (or opened through a 0600 page
+beside the socket), good once, for ten minutes, signed with a key only
+they may read; the browser exchanges it for a cookie (HttpOnly,
+SameSite=Strict) good for 12 hours idle and 7 days at most. **Sign out**
+ends it, and the page's connection with it. The server answers only to its
+own names (a site whose name was pointed at this machine is refused), only
+its own page may open the WebSocket, and the page's policy loads nothing
+from elsewhere. The page never holds the client daemon's token: the
+server presents it, and drops whatever the browser sent in its place.
+
 ### File integrity, and what that is not
 
 Every transfer carries a SHA-256, recomputed on arrival, and a file that

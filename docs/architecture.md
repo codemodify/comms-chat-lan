@@ -1,6 +1,6 @@
 # Architecture
 
-comms-chat-lan is four binaries around four packages. It is the reference
+comms-chat-lan is five binaries around a handful of packages. It is the reference
 application for a family that all have this shape, so the shape matters as
 much as the features.
 
@@ -53,12 +53,12 @@ Concretely:
   `TestNeitherDaemonLinksAUserInterface` fails the build if either stops
   being. Neither daemon links a toolkit, can open a window, or needs a
   display or a session bus.
-* Neither front end opens a network socket. Neither parses a beacon,
-  frames a message or touches the history files. If a front end can do
-  something, there is a method for it in `chat/proto.go`.
-* Both front ends can be open at the same time and agree with each other,
-  because both are looking at the same client daemon and both hear the
-  same events. Change your nickname in the terminal and the window's
+* No front end opens a socket to the LAN. None parses a beacon, frames a
+  message or touches the history files. If a front end can do something,
+  there is a method for it in `chatapi.Chat`.
+* All three front ends can be open at the same time and agree with each
+  other, because all are looking at the same client daemon and all hear
+  the same events. Change your nickname in the terminal and the window's
   status bar changes.
 
 The one place a desktop is reachable from `chat` at all is
@@ -142,8 +142,8 @@ types. Specified in [protocol.md](protocol.md).
 | `link.go` | finding the server, enrolling, resuming, staying connected |
 | `files.go` | the client's half of file transfer |
 | `cursor.go` | how far through the server's sequence this machine has got |
-| `rpc.go` | the socket server (`Listen`, then `Serve`) and its one dispatch switch |
-| `socket.go` | the socket's hardening, on every system: the folder ours and 0700, a lock (vfs-source-disk), mode 0600 (networking-connections), each connection's user checked (networking-connections/peer) |
+| `rpc.go` | the front ends' door (`Listen`, then `Serve`): `chatapi.Chat` over app-spec's kit/clienthost, on the socket (LocalSockets) and the web UI's WebSocket (the token file's token, the web UI's origins) |
+| `socket.go` | the socket's folder ours and 0700, and the lock (vfs-source-disk), on every system |
 | `start.go` | opening a daemon from the environment; the in-process one |
 
 ### `chatui` and `chattui`
@@ -156,7 +156,17 @@ avatar in its gutter); `identity.go`, the strip saying whose window it
 is, is the one widget painted by hand, on graphics-paint2d. `chattui` is
 one `UI` struct over the same client on terminal-ui, its message pane
 terminal-ui-widgets' Transcript and its composer terminal-ui-text's
-TextArea, with `App.Do` where the GUI uses `Application.Post`.
+TextArea, with `App.Do` where the GUI uses `Application.Post`. Both reach
+clientd through `chatclient.Client`.
+
+### `chatwui` — the web UI
+
+`comms-chat-lan-client-wui`'s server (`server.go`): the page and the
+WebSocket passed on to clientd's, behind Hosts, SecurityHeaders, Origins
+and a launch session (networking-http-server's Launch), presenting
+clientd's token. The page is `web/` (TypeScript on app-client-typescript,
+`web/build.sh` bundles it with tsc and esbuild into `frontend/`, which is
+embedded); `web/src/chatapi.ts` is generated with the Go stub.
 
 ## Extending it
 
@@ -167,23 +177,26 @@ TextArea, with `App.Do` where the GUI uses `Application.Post`.
 `chatclientd.New`, and nothing else moves. An mDNS/DNS-SD implementation
 would go here, as would "read the server's address from a file".
 
-### A new RPC method
+### A new method
 
-1. A constant and a line of documentation in `chat/proto.go`.
-2. A case in the switch in `chatclientd/rpc.go`.
-3. A method on `chat.Client`.
-4. Both front ends, or neither.
+1. A method on `chatapi.Chat`, then `go generate ./chatapi` (the Go stub,
+   its method table and the page's TypeScript stub).
+2. The method on `service` in `chatclientd/rpc.go`.
+3. A method on `chatclient.Client`.
+4. Every front end, or none: the GUI, the TUI and the page
+   (`chatwui/web/build.sh` after).
 
 If it also needs the server, it needs a frame in `chatwire/wire.go`, a
 case in `chatserver/handle.go` and a line in
 [protocol.md](protocol.md) — and if it does not fit that shape, it is
 probably business logic trying to move into a front end.
 
-### The fifth front end
+### Another front end
 
-Nothing in `chatclientd` knows how many front ends there are. A web
-bridge, a command-line one-shot (`chat-send "room" "text"`), a bot — all
-of them are `chat.Dial(socket)` and method calls.
+Nothing in `chatclientd` knows how many front ends there are. A
+command-line one-shot (`chat-send "room" "text"`), a bot — all of them are
+`chatclient.Dial(socket)` (or app-spec's client and the generated stub,
+in any language app-spec has a client for) and method calls.
 
 ## Environment
 
@@ -221,6 +234,24 @@ GOPROXY=off tools/testenv.sh go test -race ./...
 
 `TestAClientFindsAServerOverMulticast` joins a real multicast group: run
 the chatwire tests only where that is welcome.
+
+The parsers of what comes from outside are fuzzed (`-parallel=2`, under
+goframework's tools/capped.sh): `FuzzReadFrame` and `FuzzParseBeacon`
+(chatwire), `FuzzServerSession` (chatserver: any bytes after a hello, the
+server still enrols the next client), `FuzzHistoryLoader` and
+`FuzzRosterAndPrefs` (chat: any file, and a message appended after it is
+there once on the next start; a broken roster never hides the history),
+`FuzzChatAPI` (chatclientd: any input to any method, the connection goes
+on).
+
+```sh
+go test -run '^$' -fuzz '^FuzzReadFrame$' -fuzztime=60s -parallel=2 ./chatwire
+```
+
+`FuzzServerSession` makes a connection and an enrolment per input (about
+70 a second): give it `-fuzzminimizetime=3s`, or minimising an input
+takes the whole run. The store's targets write and sync files: a TMPDIR on
+tmpfs makes them about 500 times faster.
 
 The tests that matter most are the ones that hold the design in place
 rather than the ones that cover a line:

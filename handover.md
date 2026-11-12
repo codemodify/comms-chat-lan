@@ -16,18 +16,21 @@ To resume, open `~/go/src/github.com/codemodify/comms-chat-lan` and say:
 
 A LAN chat in Go: one-to-one and rooms, presence and typing, messages
 that wait for someone who is away, room history for late joiners, file
-offers, notifications and a tray icon. Four binaries.
+offers, notifications and a tray icon. Five binaries.
 `comms-chat-lan-server` holds the conversation: it enrols whoever asks
 (open, unauthenticated, unencrypted), orders every message with a
 sequence number, stores it and relays it, and announces itself with a
 UDP multicast beacon of its own (not mDNS). `comms-chat-lan-clientd`
 runs on each machine: it finds the server, enrols, resumes from its
 cursor, keeps a local cache (append-only NDJSON under
-~/.local/share/comms-chat-lan/), and serves JSON-RPC 2.0 over a Unix
-socket (mode 0600, the peer's user checked on every system). The two
-front ends, `comms-chat-lan-client-gui` (desktop-ui) and
-`comms-chat-lan-client-tui` (terminal-ui), are clients of that socket
-only: no network, no state. A test (`TestNeitherDaemonLinksAUserInterface`)
+~/.local/share/comms-chat-lan/), and offers `chatapi.Chat` over
+goframework's application protocol (app-spec, kit/clienthost): on a Unix
+socket (0600, LocalSockets) and on ws://127.0.0.1:47774/clients wanting
+the token in comms-chat-lan-clientd.token beside the socket (R112). The
+three front ends, `comms-chat-lan-client-gui` (desktop-ui),
+`comms-chat-lan-client-tui` (terminal-ui) and `comms-chat-lan-client-wui`
+(a Go server and a TypeScript page, behind a launch link and session),
+hold no state and never touch the LAN. A test (`TestNeitherDaemonLinksAUserInterface`)
 fails if either daemon links a UI package (desktop-ui, terminal-ui,
 graphics-paint2d, or the old uitoolkit, tview, tcell).
 
@@ -35,13 +38,16 @@ graphics-paint2d, or the old uitoolkit, tview, tcell).
 
 | Path | What |
 | --- | --- |
-| `chat/` | the shared model: types, XDG paths and the `COMMS_CHAT_LAN_*` variables, the store (roster, rooms, history; atomic writes through vfs-source-disk), transfer limits, `proto.go` (every RPC method and event), the front ends' client with reconnect, the notification seam, sample data |
+| `chat/` | the shared model: types, XDG paths and the `COMMS_CHAT_LAN_*` variables, `RuntimeFile` (files beside the socket), the store (roster, rooms, history; atomic and synced writes through vfs-source-disk; damaged files set aside), transfer limits, `proto.go` (the events), `where.go` (WhereTo), the notification seam, sample data |
+| `chatapi/` | `Chat`, clientd's API, its inputs and events; `chat_stub.go` (+ its method table, R93) and `chatwui/web/src/chatapi.ts` generated: `go generate ./chatapi` |
+| `chatclient/` | the GUI's and TUI's connection (app-plugin/client + the stub), events, reconnect; Unix sockets only (no websocket transport linked) |
+| `chatwui/` | the web UI's server (`server.go`), the page's sources (`web/`, built by `web/build.sh` with tsc and esbuild into `frontend/`, embedded), `testdata/stub.ts` (the TS stub against a real clientd, in Node) |
 | `chatwire/` | what the daemons say to each other: the beacon (on networking-connections/multicast, R48/R61) and the `Discovery` interface (three methods), frames |
 | `chatserver/` | the server: listener (`Server.Host`, 127.0.0.1 in tests) and enrolment (`server.go`), one switch over every frame (`handle.go`), file relay, start-up |
-| `chatclientd/` | the client daemon: cache and composing (`daemon.go`), the link to the server, files, cursor, the RPC socket (`rpc.go`: `Listen`, then `Serve`) and its hardening (`socket.go`, every system) |
+| `chatclientd/` | the client daemon: cache and composing (`daemon.go`), the link to the server, files, cursor, the front ends' door (`rpc.go`: `Listen(ctx, socket, daemon, ListenOptions)`, then `Serve`; `service` implements chatapi.Chat) and the socket's folder and lock (`socket.go`) |
 | `chatui/` | the desktop window on desktop-ui; `transcript.go` is desktop-ui-widgets' Transcript with the avatar painted in its gutter; `identity.go` the one widget painted by hand (graphics-paint2d); `notify.go` the notifier and tray |
 | `chattui/` | the terminal UI on terminal-ui: one `UI` struct, terminal-ui-widgets' Transcript as the pane, terminal-ui-text's TextArea as the composer |
-| `cmd/` | the four mains: the two daemons on cliflags and app-as-service; the GUI and TUI still on the standard `flag` package |
+| `cmd/` | the five mains: the two daemons and the WUI on cliflags and app-as-service; the GUI and TUI still on the standard `flag` package |
 | `tools/testenv.sh` | runs a command with no display, a private D-Bus bus and temporary XDG folders |
 | `docs/` | architecture, protocol, security |
 
@@ -200,3 +206,81 @@ old modules until the first tidy at release.
 - Checked: vet on linux, windows, darwin, freebsd; `go test -race` of chat, chatserver, chatclientd, cmd/... one at a time.
 - TUI parity: `/block [name]` and `/unblock [name]` (the open conversation's peer, or a nickname or the start of an id, as the GUI's Block This Peer), `/notify [on | off | all | direct | mentions on | mentions off]` (the GUI's notification preferences; bare, it says how they stand); in the help. Test: chattui's TestNotifyAndBlockFromTheTerminal.
 - Left: Ctrl+P's one meaning (the owner's: preferences as in the GUI, or presence as in the TUI); the RPC onto app-spec and the WUI.
+
+## the release round, 2026-11-12 (release-gaps.md's "must" items)
+
+Commits on dev (local, not pushed): 5f68377, 7f68543, b57a67d, 67bc669 and
+this file's (docs).
+
+1. **clientd on app-spec** (5f68377, 7f68543): `chatapi.Chat` (21 methods,
+   `ChatEvents`), the Go stub with its method table (R93), clientd on
+   kit/clienthost (LocalSockets on the socket; `--web`
+   ws://127.0.0.1:47774/clients with the token file's token, `--wui` and
+   `--wui-hosts` for the page's origins; R112's pattern as
+   office-calculator f60d5fa and comms-chat-team 7e31584). Its own
+   JSON-RPC, NDJSON framing and per-connection SO_PEERCRED check are gone
+   (the socket's 0600 mode and 0700 folder remain). `chatclient.Client`
+   keeps chat.Client's methods for the GUI and TUI (refusals in clientd's
+   own words). Tests: TestOnlyTheUserComesIn (2 mutations caught),
+   TestTheClient.
+2. **comms-chat-lan-client-wui** (b57a67d): see README "Build and run" and
+   docs/security.md. Hosts, SecurityHeaders, Origins, Launch (cookie
+   comms-chat-lan-client-wui-<port>, link/open, key
+   comms-chat-lan-client-wui.key beside the socket), the proxy presenting
+   clientd's token and dropping Cookie, Authorization and token
+   subprotocols. The page: conversations (listbox), messages (a log
+   updated in place), files (offer by path, accept/decline/cancel, the
+   files list), who is here (message, block, unblock), block/unblock and
+   leave in the conversation's toolbar, presence, all preferences and the
+   browser's notification permission, help; keys as the GUI's where a
+   browser allows (Ctrl+O, Ctrl+R, Ctrl+P, Alt+Up/Down, Page Up/Down,
+   Escape), Alt+N (Ctrl+N is the browser's), Alt+W, Alt+B, Alt+T, Alt+L,
+   F1; Adwaita's colours, light and dark. Rebuild the page with
+   `chatwui/web/build.sh` (writes chatwui/frontend only) after changing
+   web/ or the API. Tests: TestTheSession, TestClientdWantsItsToken,
+   TestTheBrowsersAuthorizationStaysHere, TestThePageIsBuilt,
+   TestThePagesStubAgainstClientd (Node), main's tests; 3 mutations
+   caught. **Not run: a browser** (none on the host): the page's DOM code
+   is type-checked (tsc strict) and its stub tested in Node, not clicked.
+3. TUI parity: done before (dc15c76); Ctrl+P's one meaning is the owner's
+   (the WUI follows the GUI: preferences).
+4. **Fuzz** (67bc669): FuzzReadFrame, FuzzParseBeacon, FuzzServerSession
+   (+ TestRubbishAfterTheHello), FuzzHistoryLoader, FuzzRosterAndPrefs,
+   FuzzChatAPI; counts in the commit. Found and fixed: a history line over
+   4 MiB stopped all history loading; a damaged roster.json or prefs.json
+   stopped the history loading (and the roster was overwritten): now
+   loaded part by part, damaged files set aside as `.damaged`.
+5. README, docs and this file; sizes in README (stripped linux/amd64:
+   server 4.46 MB, clientd 8.99, GUI 25.51, TUI 5.78, WUI 8.03; before
+   this round clientd was 6.94 and the GUI 22.98: the WebSocket server,
+   which the GUI links through clientd for `--sample`; the TUI 5.24).
+6. **VMs** (deb: Debian 13, fbsd: FreeBSD 15; under their locks, stopped
+   after): every package's tests (cross-compiled test binaries, no -race)
+   pass in both, **the three multicast tests included**
+   (TestAClientFindsAServerOverMulticast,
+   TestAServerIgnoresItsOwnAnnouncements, TestAClientAnnouncesNothing);
+   the real server and clientd in one VM found each other over the beacon,
+   a room message was delivered (seq 1), and the WUI answered 401 without
+   a session, 200 for its link and the page with the session (Debian;
+   FreeBSD has no curl). **Multicast between two VMs is not possible with
+   tools/vm.py**: each VM has QEMU user-mode networking only (no shared
+   segment, no socket/mcast netdev); that needs a framework tooling change
+   (not made here). Seen in passing: clientd's Status says discovery
+   "beacon (looking for a server)" while connected through it (cosmetic).
+
+How the UIs behave today without clientd (F1 not built): the GUI and the
+TUI wait `-wait` (3 s), print "… (is comms-chat-lan-clientd running?)
+Start the daemon first: comms-chat-lan-clientd" and exit with no window;
+the WUI serves its page, which says "can't reach comms-chat-lan-clientd,
+retrying in Ns" and connects when clientd appears.
+
+Checks for this round: vet on linux, windows, darwin, freebsd, openbsd,
+netbsd; `go test -race` one package at a time (chat, chatwire's pure and
+fuzz seeds, chatserver, chatclientd, chatclient, chatwui, chattui, chatui,
+cmd/...); goframework's `tools/footprint.py --check` passes (no framework
+change).
+
+Next: F1 (start clientd from the UIs) when the framework has it; a
+browser run of the page (the web contract driver, or a VM with Chromium);
+the GUI and TUI mains onto cliflags; .desktop files; screenshots and a
+user guide; 0.0.1's go.mod and GOWORK=off at release.

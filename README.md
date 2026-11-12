@@ -4,11 +4,12 @@ Chat with the people on your network. No accounts, no sign-up, no cloud —
 run one server somewhere on the LAN and everyone else just starts the
 client.
 
-It is four programs: a server that holds the conversation, a client daemon
-on each machine that talks to it and keeps a local copy, a desktop window,
-and a terminal front end for the machines you only reach over ssh. Both
-front ends talk to the same client daemon, so you can have both open at
-once and they agree with each other.
+It is five programs: a server that holds the conversation, a client
+daemon on each machine that talks to it and keeps a local copy, and three
+front ends: a desktop window, a terminal one for the machines you only
+reach over ssh, and a web page in your browser. All three talk to the same
+client daemon, so you can have them open at once and they agree with each
+other.
 
 ```
 ┌─ Conversations ──┬─────────────────────────────────────────────────┐
@@ -56,7 +57,23 @@ go build ./...
 ./comms-chat-lan-clientd &       # on each machine: the cache and the link
 ./comms-chat-lan-client-gui      # the desktop window
 ./comms-chat-lan-client-tui      # or the terminal one, over ssh
+./comms-chat-lan-client-wui      # or the web page: prints a link to open
 ```
+
+Start the client daemon first. Without it the desktop and terminal front
+ends wait three seconds (`-wait`), then say "Start the daemon first:
+comms-chat-lan-clientd" and exit; the web page opens and says it cannot
+reach comms-chat-lan-clientd, retrying, until it can. (Starting the
+daemon for you is on the way: goframework's F1.)
+
+The web page is yours alone. `comms-chat-lan-client-wui` prints a link
+when started on a terminal, good once, for ten minutes; the browser that
+opens it gets a session of its own (12 hours idle, 7 days at most), and
+**Sign out** ends it. While it runs, `comms-chat-lan-client-wui link`
+prints another, `comms-chat-lan-client-wui open` opens one in your
+browser. It serves 127.0.0.1:47775 and reaches the client daemon's
+WebSocket at 127.0.0.1:47774 (`--listen`, `--daemon`; give the daemon
+the same address with `--wui`).
 
 Nothing to configure. The server announces itself and the clients find it
 within a few seconds. On first run a client mints an identity — 16 random
@@ -70,14 +87,16 @@ comms-chat-lan-server --port 47772             # the default
 comms-chat-lan-clientd --server kestrel        # where multicast does not reach
 comms-chat-lan-clientd --nick sam              # a different name for this run
 comms-chat-lan-clientd --no-discovery          # listen for nothing
+comms-chat-lan-clientd --web off               # no WebSocket: no web page
 comms-chat-lan-clientd help                    # every flag
+comms-chat-lan-client-wui --listen 127.0.0.1:8080   # with clientd --wui 127.0.0.1:8080
 comms-chat-lan-client-gui --light              # the light appearance
 GOFRAMEWORK_DESKTOP_UI_THEME=win95 comms-chat-lan-client-gui   # any desktop-ui theme pack
 comms-chat-lan-client-gui --sample             # a window with sample data, no server at all
 ```
 
-The daemons' flags are long, with two dashes (goframework.io's
-cliflags); `help` lists them. Both daemons run by hand or as a service
+The daemons' and the web UI's flags are long, with two dashes
+(goframework.io's cliflags); `help` lists them. Both daemons run by hand or as a service
 (systemd, the Windows service manager: goframework.io's app-as-service),
 and stop on Ctrl+C or SIGTERM.
 
@@ -103,6 +122,10 @@ Full list: [docs/architecture.md](docs/architecture.md).
   the server. Nothing is written to your disk until you say yes.
 * **Notifications**, a tray icon, and a window that is keyboard-reachable
   throughout and correct in every desktop-ui theme pack.
+* **The same in a browser**: rooms and people, messages, files, block and
+  unblock, presence, notification preferences; the keyboard throughout
+  (F1 lists the keys), a screen reader told what arrives, light and dark
+  as your system says.
 
 ## Architecture, in a paragraph
 
@@ -113,10 +136,13 @@ everywhere, stores it, and relays it to everyone entitled to see it.
 server, enrols, says what it last saw and is told what it missed, and
 keeps a local copy so the front ends stay responsive and can read history
 while the server is unreachable. It offers that copy over goframework's
-application protocol (`chatapi.Chat`, on a Unix socket only you reach). `comms-chat-lan-client-gui`
-(desktop-ui) and `comms-chat-lan-client-tui` (terminal-ui) are clients of
-that socket and nothing more — they open no network socket, parse no
-protocol and hold no state beyond what they are showing. Neither daemon
+application protocol (`chatapi.Chat`): on a Unix socket only you reach,
+and on a WebSocket on the loopback interface that wants a token only you
+may read. `comms-chat-lan-client-gui` (desktop-ui) and
+`comms-chat-lan-client-tui` (terminal-ui) are clients of that socket and
+nothing more; `comms-chat-lan-client-wui` serves the page and passes the
+page's connection on to the WebSocket. None of them opens a socket to the
+LAN, parses its protocol or holds state beyond what it is showing. Neither daemon
 links a user interface at all: `go list -deps` on either names no
 desktop-ui, terminal-ui or graphics-paint2d package, and a test fails the
 build if that stops being true. See [docs/architecture.md](docs/architecture.md).
@@ -162,9 +188,11 @@ actually trust.
 What it *does* do: nothing leaves your machine until you send it; nothing
 is written to your disk from a file offer until you accept it, and then
 only under a fresh name inside your download directory; the client
-daemon's socket is mode 0600 and checks every connection against your own
-user, as the system records it (on Linux, the BSDs, macOS and Windows), so another user on the machine cannot read your history or send
-as you.
+daemon's socket is mode 0600 in a folder only you may enter, and its
+WebSocket wants the token in a file only you may read, so another user on
+the machine cannot read your history or send as you; the web page is
+behind a link good once and a session of the browser that opened it, and
+no other site's page can reach it.
 
 The full position, including what the SHA-256 on a file transfer is and
 what it is not, is in [docs/security.md](docs/security.md). It is short
@@ -190,10 +218,16 @@ written by `goframework.io/tools/app-workspace.py`):
   graphics-paint2d;
 * the terminal front end: terminal-ui, terminal-ui-widgets (its
   transcript package), terminal-ui-text (the composer);
-* the daemons: cliflags, app-as-service, logging-config,
-  networking-connections (the socket) and its peer package (who is on the
-  other end), vfs-source-disk (the socket's lock, atomic writes, the
-  user's folders), xtend-user.
+* the daemons: cliflags, app-as-service, logging-config, app-spec (the
+  front ends' API: its protocol, kit/clienthost, the token file),
+  networking-connections (the beacon's multicast socket), vfs-source-disk
+  (the socket's lock, atomic and synced writes, the user's folders),
+  xtend-user;
+* the front ends' connection: app-plugin's client and stub generator;
+* the web UI: networking-http-server (the page, Hosts, Origins, security
+  headers, the launch link and session, the proxy's Forwarded header),
+  system-open, and, in the page, app-client-typescript (bundled with tsc
+  and esbuild by `chatwui/web/build.sh`).
 
 The beacon is on networking-connections' multicast socket: the app links
 no third-party package.
@@ -211,6 +245,25 @@ multicast group, so run it only where that is welcome.
 ```sh
 GOPROXY=off tools/testenv.sh go test ./...
 ```
+
+What comes from outside is fuzzed: the session's frames and the server
+behind them, the beacon, the history files, the roster and preferences,
+and every input of the daemon's API (docs/architecture.md, "Testing").
+
+## Sizes
+
+Stripped (`-trimpath -ldflags="-s -w"`, `CGO_ENABLED=0`), linux/amd64,
+2026-11-12:
+
+| program | size |
+|---|---|
+| comms-chat-lan-server | 4.46 MB |
+| comms-chat-lan-clientd | 8.99 MB |
+| comms-chat-lan-client-gui | 25.51 MB |
+| comms-chat-lan-client-tui | 5.78 MB |
+| comms-chat-lan-client-wui | 8.03 MB (the page: 61 kB of script) |
+
+Start time and memory: in progress (goframework's F6 measures them).
 
 ## Licence
 
