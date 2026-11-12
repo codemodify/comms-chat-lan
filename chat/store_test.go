@@ -188,6 +188,64 @@ func TestStoreSurvivesARestart(t *testing.T) {
 	}
 }
 
+// A crash mid-append leaves part of a line at the end of a history file.
+// That one message is lost, the ones before it are read back, and the
+// next message appended there is read back too: it starts on a line of its
+// own instead of being glued to the torn part (which made it unreadable).
+func TestATornHistoryLineCostsOnlyItself(t *testing.T) {
+	home := tempHome(t)
+	dir := filepath.Join(home, "data")
+	conv := DirectConv("beef")
+	s, err := NewStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for seq, id := range []MessageID{"one", "two"} {
+		if _, err := s.Append(Message{ID: id, Conv: conv, Body: string(id), Sent: time.Now(), Seq: uint64(seq + 1)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := s.historyPath(conv)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the crash: "two"'s line cut in the middle
+	if err := os.WriteFile(path, data[:len(data)-12], 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	again, err := NewStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msgs := again.Messages(conv, 0); len(msgs) != 1 || msgs[0].ID != "one" {
+		t.Fatalf("after the crash: %#v, want one alone", msgs)
+	}
+	if _, err := again.Append(Message{ID: "three", Conv: conv, Body: "three", Sent: time.Now(), Seq: 3}); err != nil {
+		t.Fatal(err)
+	}
+	third, err := NewStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgs := third.Messages(conv, 0)
+	if len(msgs) != 2 || msgs[0].ID != "one" || msgs[1].ID != "three" {
+		t.Fatalf("after the next append: %#v, want one and three", msgs)
+	}
+	// and a whole file stays as it is: no blank line before the next
+	if _, err := third.Append(Message{ID: "four", Conv: conv, Body: "four", Sent: time.Now(), Seq: 4}); err != nil {
+		t.Fatal(err)
+	}
+	data, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "\n\n") || !strings.HasSuffix(string(data), "\n") {
+		t.Fatalf("history file:\n%s", data)
+	}
+}
+
 func TestHistoryFileNameCannotEscapeTheHistoryDirectory(t *testing.T) {
 	home := tempHome(t)
 	dir := filepath.Join(home, "data")

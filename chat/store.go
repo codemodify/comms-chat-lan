@@ -10,6 +10,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"goframework.io/vfs"
+	disk "goframework.io/vfs-source-disk"
 )
 
 // Store is identity, roster and history on disk. Both daemons keep one and
@@ -47,6 +50,12 @@ type Store struct {
 	// It only ever increases, including across restarts, where it is
 	// restored from the highest sequence in the history.
 	nextSeq uint64
+
+	// appending serialises the history appends; torn are the history
+	// files whose end may be part of a line (a crash or a failed write cut
+	// it): the next line there starts on a line of its own.
+	appending sync.Mutex
+	torn      map[string]bool
 }
 
 // NewStore opens the store in dir, creating it if need be. An empty dir
@@ -59,6 +68,7 @@ func NewStore(dir string) (*Store, error) {
 		seen:   map[MessageID]bool{},
 		unread: map[ConversationID]int{},
 		notify: DefaultNotifyPrefs(),
+		torn:   map[string]bool{},
 	}
 	if dir == "" {
 		s.self = normalizeIdentity(Identity{})
@@ -772,18 +782,30 @@ func (s *Store) appendRead(conv ConversationID) error {
 	return s.appendLog(conv, logLine{Kind: "r"})
 }
 
+// appendLog adds one line to a conversation's history and returns once it
+// is on the disk (synced): the server acknowledges a message only after
+// this, so an acknowledged message survives a crash or a power cut. A
+// line after a torn end starts with a newline of its own, so the torn
+// part stays one bad line (skipped on load) and never takes this one
+// with it.
 func (s *Store) appendLog(conv ConversationID, l logLine) error {
 	b, err := json.Marshal(l)
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(s.historyPath(conv), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
+	path := s.historyPath(conv)
+	s.appending.Lock()
+	defer s.appending.Unlock()
+	line := append(b, '\n')
+	if s.torn[path] {
+		line = append([]byte{'\n'}, line...)
+	}
+	if err := disk.AppendFile(path, line, vfs.Mode(0o600)); err != nil {
+		s.torn[path] = true // some of it may be there
 		return err
 	}
-	defer func() { _ = f.Close() }()
-	_, err = f.Write(append(b, '\n'))
-	return err
+	delete(s.torn, path)
+	return nil
 }
 
 func (s *Store) loadHistory() error {
@@ -858,6 +880,14 @@ func (s *Store) loadLog(path string) error {
 	}
 	if err := sc.Err(); err != nil {
 		return err
+	}
+	// a file that does not end with a newline was cut mid-line: the next
+	// line appended there starts on a line of its own (appendLog)
+	if info, err := f.Stat(); err == nil && info.Size() > 0 {
+		last := make([]byte, 1)
+		if _, err := f.ReadAt(last, info.Size()-1); err != nil || last[0] != '\n' {
+			s.torn[path] = true
+		}
 	}
 	if conv == "" {
 		return nil
