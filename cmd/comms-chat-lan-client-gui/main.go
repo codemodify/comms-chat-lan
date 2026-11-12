@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/codemodify/comms-chat-lan/chat"
+	"github.com/codemodify/comms-chat-lan/chatclient"
 	"github.com/codemodify/comms-chat-lan/chatclientd"
 	"github.com/codemodify/comms-chat-lan/chatui"
 	ui "goframework.io/desktop-ui"
@@ -62,7 +63,7 @@ func main() {
 		socket = s
 	}
 
-	cli, err := chat.DialWait(socket, *wait)
+	cli, err := chatclient.DialWait(socket, *wait)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "comms-chat-lan-client-gui: %v\nStart the daemon first:  comms-chat-lan-clientd\n", err)
 		os.Exit(1)

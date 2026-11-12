@@ -1,6 +1,6 @@
 // Command comms-chat-lan-client-tui is comms-chat-lan's terminal front
 // end. It talks to comms-chat-lan-clientd over the same Unix socket and
-// the same JSON-RPC as the desktop UI, so the two can be open at once and
+// the same API (chatapi.Chat) as the desktop UI, so the two can be open at once and
 // agree with each other.
 //
 // It is meant for a machine you are on over ssh, where the desktop UI is
@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/codemodify/comms-chat-lan/chat"
+	"github.com/codemodify/comms-chat-lan/chatclient"
 	"github.com/codemodify/comms-chat-lan/chattui"
 	ui "goframework.io/terminal-ui"
 )
@@ -37,7 +38,7 @@ func main() {
 		return
 	}
 
-	cli, err := chat.DialWait(*sock, *wait)
+	cli, err := chatclient.DialWait(*sock, *wait)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "comms-chat-lan-client-tui: %v\nStart the daemon first:  comms-chat-lan-clientd\n", err)
 		os.Exit(1)

@@ -1,6 +1,6 @@
 // Package chattui is comms-chat-lan's terminal front end, on
 // goframework.io's terminal-ui. It is a client of comms-chat-lan-clientd
-// over the same Unix socket and the same JSON-RPC as the desktop UI, and
+// over the same socket and the same API (chatapi.Chat) as the desktop UI, and
 // it holds no business logic: everything it shows came from a method
 // call, and everything it changes is a method call.
 //
@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/codemodify/comms-chat-lan/chat"
+	"github.com/codemodify/comms-chat-lan/chatclient"
 	colors "goframework.io/terminal-colors"
 	ui "goframework.io/terminal-ui"
 	text "goframework.io/terminal-ui-text"
@@ -29,7 +30,7 @@ import (
 // goroutine: what arrives from the daemon is handed to it with App.Do.
 type UI struct {
 	app    *ui.App
-	client *chat.Client
+	client *chatclient.Client
 
 	root     ui.Widget
 	list     *widgets.List
@@ -65,7 +66,7 @@ const (
 )
 
 // New builds the terminal UI over a connected client, in app.
-func New(app *ui.App, cli *chat.Client) *UI {
+func New(app *ui.App, cli *chatclient.Client) *UI {
 	u := &UI{
 		app:      app,
 		client:   cli,

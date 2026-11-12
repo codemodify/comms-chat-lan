@@ -5,8 +5,8 @@
 // It does two jobs that pull in opposite directions and are kept apart
 // here on purpose. Facing the server it is a client: it finds one, enrols
 // with it, says what it last saw and is told what it missed. Facing the
-// front ends it is a server: the same Unix-socket JSON-RPC as before,
-// answered entirely from a local cache, so that a window opens instantly,
+// front ends it is a server: chatapi.Chat over goframework's application
+// protocol (rpc.go), answered entirely from a local cache, so that a window opens instantly,
 // a conversation scrolls while the network is down, and a message typed
 // into a disconnected client is kept and sent when the server comes back.
 //
@@ -28,7 +28,7 @@ import (
 	"github.com/codemodify/comms-chat-lan/chatwire"
 )
 
-// Version is what status.get reports: the app's (chat.Version).
+// Version is what Status reports: the app's (chat.Version).
 var Version = chat.Version
 
 // Daemon is the client daemon: a cache, a link to the server and the set
@@ -152,7 +152,7 @@ func (d *Daemon) Cursor() uint64 {
 	return d.cursor
 }
 
-// Discovery is how the server was found, for status.get.
+// Discovery is how the server was found, for Status.
 func (d *Daemon) Discovery() string {
 	d.mu.Lock()
 	defer d.mu.Unlock()

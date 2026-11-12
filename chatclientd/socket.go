@@ -4,12 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 
-	connections "goframework.io/networking-connections"
-	"goframework.io/networking-connections/peer"
 	"goframework.io/vfs"
 	disk "goframework.io/vfs-source-disk"
 	userx "goframework.io/xtend-user"
@@ -27,10 +24,10 @@ import (
 //     one, instead of the older habit of removing the socket and hoping
 //     (vfs-source-disk's Lock: flock, LockFileEx)
 //   - the socket is made mode 0600, a socket left by a daemon that is gone
-//     removed (networking-connections' Listen)
-//   - every accepted connection must come from our own user, as the
-//     system records it (networking-connections/peer's Of: SO_PEERCRED,
-//     LOCAL_PEERCRED, LOCAL_PEEREID, the peer process's token on Windows)
+//     removed (app-spec's unix transport, under clienthost's LocalSockets:
+//     whoever reaches the socket is the user)
+//   - the WebSocket, which every user of the machine reaches, wants the
+//     token only the user may read (rpc.go)
 //
 // None of it protects against anything on the network; see docs/security.md.
 
@@ -113,53 +110,4 @@ func isPrivateSocketDir(dir string) bool {
 		return false
 	}
 	return true
-}
-
-func listenSocket(ctx context.Context, socket string) (net.Listener, *socketLock, error) {
-	folder, err := prepareSocketDir(ctx, socket)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer folder.Close() // the lock outlives it: it holds its own file
-	lock, err := lockSocket(ctx, folder, socket)
-	if err != nil {
-		return nil, nil, err
-	}
-	address, err := connections.Parse("unix://" + filepath.ToSlash(socket))
-	if err != nil {
-		lock.release()
-		return nil, nil, err
-	}
-	// The lock is ours, so any socket file left behind is stale, and
-	// Listen removes it; the socket is this user's alone (0600).
-	ln, err := connections.Listen(ctx, address, connections.SocketMode(0o600))
-	if err != nil {
-		lock.release()
-		return nil, nil, err
-	}
-	return ln, lock, nil
-}
-
-// me is this process's user, in the form peer.Of gives the other side's.
-var me = func() string {
-	current, err := userx.Current()
-	if err != nil {
-		return ""
-	}
-	return current.EffectiveID
-}()
-
-// peerAllowed reports whether conn's peer is our own user. Root is
-// allowed too: it can read the history files directly anyway. A
-// connection that is not a Unix socket (a test may use a pipe) has nobody
-// to check; a Unix socket whose peer the system does not name is refused.
-func peerAllowed(conn net.Conn) (bool, error) {
-	if _, ok := conn.(*net.UnixConn); !ok {
-		return true, nil
-	}
-	who, err := peer.Of(conn)
-	if err != nil {
-		return false, err
-	}
-	return who.UID != "" && (who.UID == me || who.UID == "0"), nil
 }

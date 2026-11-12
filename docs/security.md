@@ -126,18 +126,24 @@ over its Unix socket with no authentication of its own, so the socket
 * the directory holding it is created 0700 and, where it is this
   application's own (not /tmp or `$XDG_RUNTIME_DIR` itself), its owner
   checked;
-* the socket is made mode 0600 (goframework.io's networking-connections);
-  for the instant between binding it and setting the mode it has the
-  umask's mode, and a connection made then is still checked as below;
+* the socket is made mode 0600 (goframework.io/app-spec's transport, for
+  clienthost's `LocalSockets`: whoever reaches the socket is you; on
+  Windows the access list it takes from its folder decides);
 * a lock file (flock, LockFileEx) stops a second daemon stealing the path
   from a running one, rather than the older habit of removing the socket
   and hoping;
-* every accepted connection is checked against the system's record of who
-  made it (networking-connections/peer: `SO_PEERCRED` on Linux and
-  OpenBSD, `LOCAL_PEERCRED` on FreeBSD and macOS, `LOCAL_PEEREID` on
-  NetBSD, the peer process's token on Windows) and dropped unless it
-  comes from your own user (or root, which can read the files anyway). A
-  system that keeps no such record lets nobody in.
+* the WebSocket for the web UI (`ws://127.0.0.1:47774/clients`, on the
+  loopback interface, `--web off` for none) is reached by every user of
+  the machine, so it wants a token: the one in
+  `comms-chat-lan-clientd.token` beside the socket (0600, made when
+  missing: app-spec's `transport.TokenFile`), which
+  `comms-chat-lan-client-wui` presents; a browser's page comes in only
+  from the web UI's origin (`--wui`, 127.0.0.1:47775 by default).
+
+Up to 0.0.1's first cut, each connection to the socket was also checked
+against the system's record of who made it (`SO_PEERCRED` and its
+kin); the socket's mode and its folder's are what keep others out now,
+as in the suite's other daemons.
 
 Another user on the same machine cannot read your history or send
 messages as you.

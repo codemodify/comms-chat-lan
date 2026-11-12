@@ -20,15 +20,15 @@ much as the features.
               │                       │    └──────────────────────┘
               │  chatclientd.Daemon   │
               │    link ─► chat.Store │  the cache
-              │  chatclientd.RPC ── JSON-RPC 2.0 (NDJSON)
+              │  chatapi.Chat over app-spec (clienthost)
               └───────────┬───────────┘
-                          │  Unix socket, mode 0600
-          ┌───────────────┴───────────────┐
-          ▼                               ▼
- ┌──────────────────────────┐  ┌──────────────────────────┐
- │ comms-chat-lan-client-gui│  │ comms-chat-lan-client-tui│
- │ desktop-ui               │  │ terminal-ui              │
- └──────────────────────────┘  └──────────────────────────┘
+            Unix socket, mode 0600 │ ws://127.0.0.1:47774 + token
+          ┌──────────────┬─────────┴──────────────┐
+          ▼              ▼                        ▼
+ ┌────────────────┐ ┌────────────────┐ ┌─────────────────────────┐
+ │ …-client-gui   │ │ …-client-tui   │ │ …-client-wui ◄─ browser │
+ │ desktop-ui     │ │ terminal-ui    │ │ page + launch session   │
+ └────────────────┘ └────────────────┘ └─────────────────────────┘
 ```
 
 ## The rules
@@ -90,10 +90,20 @@ reachable over ssh through the terminal front end.
 
 ## The packages
 
+### `chatapi` and `chatclient` — clientd's API and its Go client
+
+`chatapi.Chat` is everything a front end may ask clientd, with its input
+types and the events (`ChatEvents`); the Go stub and the web page's
+TypeScript one are generated from it (`go generate ./chatapi`), the
+method table with them (protocol.RegisterMethods, checked by
+`chat_stub_test.go`). `chatclient.Client` is the GUI's and the TUI's
+connection: the stub over goframework.io/app-plugin/client, the events,
+and a connection made again whenever clientd comes back.
+
 ### `chat` — what everything agrees on
 
-The model, the store, and the local JSON-RPC. It imports neither daemon,
-and both daemons and both front ends import it.
+The model, the store, and the events clientd tells its front ends. It
+imports neither daemon, and both daemons and every front end import it.
 
 | file | what it holds |
 |---|---|
@@ -101,8 +111,8 @@ and both daemons and both front ends import it.
 | `paths.go` | XDG paths, the environment variables, identity.json, the avatar palette |
 | `store.go` | the roster, the rooms and the append-only history |
 | `transfer.go` | transfer ids and limits, download paths, name sanitising |
-| `proto.go` | the JSON-RPC method and event names, the parameter types, the event struct |
-| `client.go` | the front ends' client, with reconnect |
+| `proto.go` | the event names, the event struct, a conversation's view |
+| `where.go` | `WhereTo`, the one line every front end shows for the server |
 | `notify.go` | the desktop-notification seam |
 | `sample.go` | sample data, for the screenshot and the headless tests |
 

@@ -44,7 +44,7 @@ type Discovery interface {
 	Run(ctx context.Context, ev DiscoveryEvents) error
 	// Update changes what we announce. A client never calls it.
 	Update(a Announcement)
-	// Name is what status.get reports ("beacon", "off").
+	// Name is what Status reports ("beacon", "off").
 	Name() string
 }
 
@@ -57,7 +57,7 @@ type DiscoveryEvents struct {
 	// Left is called once when a server goes quiet or says goodbye.
 	Left func(ServerID)
 	// Note is called with a human-readable transport problem, for
-	// status.get and the logs. It is not fatal.
+	// Status and the logs. It is not fatal.
 	Note func(string)
 }
 

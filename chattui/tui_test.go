@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/codemodify/comms-chat-lan/chat"
+	"github.com/codemodify/comms-chat-lan/chatclient"
 	"github.com/codemodify/comms-chat-lan/chatclientd"
 	"github.com/codemodify/comms-chat-lan/chatwire"
 	colors "goframework.io/terminal-colors"
@@ -80,7 +81,7 @@ func TestAnAuthorIsDrawnInTheirColour(t *testing.T) {
 // the test never touches the real network, and points a terminal UI at it,
 // in an app on a terminal in memory (uitest) that the test starts when it
 // wants the loop.
-func newTestUI(t *testing.T) (*UI, *chat.Client, *uitest.Driver) {
+func newTestUI(t *testing.T) (*UI, *chatclient.Client, *uitest.Driver) {
 	t.Helper()
 	t.Setenv(chat.EnvHome, t.TempDir())
 
@@ -90,7 +91,7 @@ func newTestUI(t *testing.T) (*UI, *chat.Client, *uitest.Driver) {
 		cancel()
 		t.Fatal(err)
 	}
-	cli, err := chat.DialWait(socket, 3*time.Second)
+	cli, err := chatclient.DialWait(socket, 3*time.Second)
 	if err != nil {
 		stop()
 		cancel()

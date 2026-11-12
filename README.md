@@ -112,8 +112,8 @@ everywhere, stores it, and relays it to everyone entitled to see it.
 `comms-chat-lan-clientd` is the only thing that talks to it: it finds the
 server, enrols, says what it last saw and is told what it missed, and
 keeps a local copy so the front ends stay responsive and can read history
-while the server is unreachable. It exposes that copy over a Unix socket
-as JSON-RPC 2.0, one object per line. `comms-chat-lan-client-gui`
+while the server is unreachable. It offers that copy over goframework's
+application protocol (`chatapi.Chat`, on a Unix socket only you reach). `comms-chat-lan-client-gui`
 (desktop-ui) and `comms-chat-lan-client-tui` (terminal-ui) are clients of
 that socket and nothing more — they open no network socket, parse no
 protocol and hold no state beyond what they are showing. Neither daemon

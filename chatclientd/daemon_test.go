@@ -3,7 +3,6 @@ package chatclientd
 import (
 	"context"
 	"encoding/json"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,8 +12,12 @@ import (
 	"time"
 
 	"github.com/codemodify/comms-chat-lan/chat"
+	"github.com/codemodify/comms-chat-lan/chatapi"
+	"github.com/codemodify/comms-chat-lan/chatclient"
 	"github.com/codemodify/comms-chat-lan/chatserver"
 	"github.com/codemodify/comms-chat-lan/chatwire"
+	appclient "goframework.io/app-plugin/client"
+	"goframework.io/app-spec/protocol"
 )
 
 func tempHome(t *testing.T) string {
@@ -46,7 +49,7 @@ func startServer(t *testing.T) (addr string, stop func()) {
 // link, and everything the test asks it is asked over the socket.
 type client struct {
 	*Daemon
-	cli    *chat.Client
+	cli    *chatclient.Client
 	dir    string
 	socket string
 	stop   func()
@@ -73,7 +76,7 @@ func startClient(t *testing.T, addr, dir, nick string) *client {
 	done := make(chan error, 1)
 	go func() { done <- ListenAndServe(ctx, socket, d) }()
 
-	cli, err := chat.DialWait(socket, 5*time.Second)
+	cli, err := chatclient.DialWait(socket, 5*time.Second)
 	if err != nil {
 		cancel()
 		t.Fatal(err)
@@ -238,7 +241,7 @@ func TestTheCacheIsReadableWhileTheServerIsUnreachable(t *testing.T) {
 	}
 	// And it says so, rather than letting the window imply otherwise.
 	if st.Connected {
-		t.Fatal("status.get still claims the server is there")
+		t.Fatal("Status still claims the server is there")
 	}
 }
 
@@ -332,14 +335,11 @@ func TestAFrontEndCanDoEverythingOverTheSocket(t *testing.T) {
 	c := startClient(t, "", filepath.Join(home, "alice"), "")
 	cli := c.cli
 
-	if v, err := cli.Ping(); err != nil || v == "" {
-		t.Fatalf("ping %q: %v", v, err)
-	}
 	st, err := cli.Status()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Self.ID == "" || st.Connected {
+	if st.Self.ID == "" || st.Connected || st.Version == "" || st.Clients != 1 {
 		t.Fatalf("status is wrong for a daemon with no server: %#v", st)
 	}
 
@@ -409,38 +409,29 @@ func TestAFrontEndCanDoEverythingOverTheSocket(t *testing.T) {
 func TestAnUnknownMethodIsAnErrorAndNotAHangUp(t *testing.T) {
 	home := tempHome(t)
 	c := startClient(t, "", filepath.Join(home, "alice"), "")
-	socket := c.socket
 
 	// The typed client has no way to call a method that does not exist,
-	// which is the point of it, so this goes over the socket by hand.
-	conn, err := net.DialTimeout("unix", socket, 3*time.Second)
+	// which is the point of it, so this calls by name.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	connection, err := appclient.Connect(ctx, appclient.Options{Address: chatclient.Address(c.socket), Name: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = conn.Close() }()
-	enc := json.NewEncoder(conn)
-	dec := json.NewDecoder(conn)
-	if err := enc.Encode(chat.Request{JSONRPC: chat.RPCVersion, ID: 1, Method: "nonsense.method"}); err != nil {
-		t.Fatal(err)
+	defer connection.Close()
+	var out json.RawMessage
+	if err := connection.Invoke(ctx, protocol.APIName[chatapi.Chat]()+".Nonsense", nil, &out); err == nil {
+		t.Fatal("a method that does not exist answered")
 	}
-	var resp chat.Response
-	if err := dec.Decode(&resp); err != nil {
-		t.Fatal(err)
+	// Nor does a call whose input is not the method's.
+	if err := connection.Invoke(ctx, protocol.APIName[chatapi.Chat]()+".Send", "not an object", &out); err == nil {
+		t.Fatal("Send took a string")
 	}
-	if resp.Error == nil || resp.Error.Code != chat.ErrNoMethod {
-		t.Fatalf("response %#v, want code %d", resp, chat.ErrNoMethod)
-	}
-	// The connection survives it: one bad call from one front end must
+	// The connection survives them: one bad call from one front end must
 	// not take the socket down.
-	if err := enc.Encode(chat.Request{JSONRPC: chat.RPCVersion, ID: 2, Method: chat.MethodPing}); err != nil {
-		t.Fatal(err)
-	}
-	resp = chat.Response{}
-	if err := dec.Decode(&resp); err != nil {
-		t.Fatalf("the connection did not survive: %v", err)
-	}
-	if resp.Error != nil {
-		t.Fatalf("ping after a bad method: %v", resp.Error)
+	var status chat.DaemonStatus
+	if err := connection.Invoke(ctx, protocol.APIName[chatapi.Chat]()+".Status", nil, &status); err != nil || status.Self.ID == "" {
+		t.Fatalf("the connection did not survive: %v %+v", err, status)
 	}
 }
 
@@ -449,12 +440,12 @@ func TestEveryFrontEndHearsAboutEveryChange(t *testing.T) {
 	c := startClient(t, "", filepath.Join(home, "alice"), "")
 
 	// Two front ends at once, as when the GUI and the TUI are both open.
-	a, err := chat.DialWait(c.socket, 3*time.Second)
+	a, err := chatclient.DialWait(c.socket, 3*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = a.Close() }()
-	b, err := chat.DialWait(c.socket, 3*time.Second)
+	b, err := chatclient.DialWait(c.socket, 3*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

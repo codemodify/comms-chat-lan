@@ -3,9 +3,10 @@
 comms-chat-lan speaks three protocols. Two of them are between machines
 and are specified here: the **beacon**, a UDP multicast announcement by
 which a client finds the server, and the **session**, a TCP stream of JSON
-frames carrying everything else. The third, the JSON-RPC between
-`comms-chat-lan-clientd` and its front ends, is local to one machine and
-is described in [architecture.md](architecture.md).
+frames carrying everything else. The third, between
+`comms-chat-lan-clientd` and its front ends, is goframework's application
+protocol (goframework.io/app-spec) carrying `chatapi.Chat`, local to one
+machine, and is described in [architecture.md](architecture.md).
 
 Everything here is version **2** (`chatwire.ProtocolVersion`). Version 1
 was the peer-to-peer protocol this replaced; it is gone rather than

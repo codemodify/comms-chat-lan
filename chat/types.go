@@ -1,7 +1,7 @@
 // Package chat is what every part of comms-chat-lan agrees on: the model
 // (peers, messages, conversations, transfers, identity), the store that
-// holds a conversation on disk, and the local JSON-RPC a front end speaks
-// to comms-chat-lan-clientd.
+// holds a conversation on disk, and the events comms-chat-lan-clientd tells
+// its front ends (its API is chatapi's).
 //
 // Both daemons and both front ends import it, and it imports neither of
 // them. It has no dependency on a UI toolkit, on a display or on a session
@@ -15,7 +15,7 @@ import (
 )
 
 // Version is comms-chat-lan's, the same for its four programs: what the
-// daemons print and report (status.get), and what the front ends' -version
+// daemons print and report (Status), and what the front ends' -version
 // prints. A release may set it with
 // -ldflags "-X github.com/codemodify/comms-chat-lan/chat.Version=...".
 var Version = "0.0.1"
@@ -307,7 +307,7 @@ func DefaultNotifyPrefs() NotifyPrefs {
 	return NotifyPrefs{Enabled: true, Desktop: true, Mentions: true}
 }
 
-// DaemonStatus is status.get: enough for a front end to say what is going
+// DaemonStatus is Status: enough for a front end to say what is going
 // on without a second round trip.
 type DaemonStatus struct {
 	Version string `json:"version"`

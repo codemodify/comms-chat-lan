@@ -1,14 +1,18 @@
 // Command comms-chat-lan-clientd is the daemon on your own machine. It
 // finds the comms-chat-lan-server on your network, enrols with it, keeps
-// a local copy of everything it is told, and exposes that copy to the
-// front ends over a Unix socket as JSON-RPC 2.0 (NDJSON).
+// a local copy of everything it is told, and offers that copy to the
+// front ends over goframework's application protocol (chatapi.Chat): on a
+// Unix socket only the user reaches, and on a WebSocket on the loopback
+// interface for comms-chat-lan-client-wui, which wants the token in
+// comms-chat-lan-clientd.token beside the socket.
 //
 // It is the only thing in this application that talks to the server, and
 // it has no user interface and no dependency on one — `go list -deps
 // ./cmd/comms-chat-lan-clientd` names no desktop-ui or terminal-ui
 // package, and there is a test that says so. Start it, then start
 // comms-chat-lan-client-gui (the desktop window) or
-// comms-chat-lan-client-tui (the terminal one), or both at once.
+// comms-chat-lan-client-tui (the terminal one) or comms-chat-lan-client-wui
+// (the browser one), or all of them at once.
 //
 //	comms-chat-lan-clientd
 //	comms-chat-lan-clientd --nick sam
@@ -34,10 +38,12 @@ import (
 	"time"
 
 	"github.com/codemodify/comms-chat-lan/chat"
+	"github.com/codemodify/comms-chat-lan/chatapi"
 	"github.com/codemodify/comms-chat-lan/chatclientd"
 	app "goframework.io/app-as-service"
 	"goframework.io/cliflags"
 	logconfig "goframework.io/logging-config"
+	httpserver "goframework.io/networking-http-server"
 )
 
 // Name names the program.
@@ -52,6 +58,8 @@ type Flags struct {
 	NoDiscovery bool   `flagName:"no-discovery" flagDescription:"Do not listen on the multicast group"`
 	Ephemeral   bool   `flagName:"ephemeral" flagDescription:"Keep everything in memory: nothing is written to disk"`
 	Verbose     bool   `flagName:"verbose" flagShortName:"v" flagDescription:"Log the link, enrolment and queue activity"`
+	Web         string `flagName:"web" flagDescription:"The WebSocket comms-chat-lan-client-wui reaches (default: ws://127.0.0.1:47774/clients; off: none); it wants the token in comms-chat-lan-clientd.token beside the socket"`
+	WUI         string `flagName:"wui" flagDescription:"Where comms-chat-lan-client-wui serves its page (default: 127.0.0.1:47775), whose pages alone may open the WebSocket"`
 }
 
 func main() {
@@ -123,22 +131,50 @@ func serve(invocation *cliflags.Invocation) error {
 			d.Log = func(s string) { a.Log.Debugf("%s", s) }
 			// A lock clash means another clientd already owns the socket:
 			// saying so beats silently taking it over.
-			if listener, err = chatclientd.Listen(ctx, socket); err != nil {
+			web, wui := flags.Web, flags.WUI
+			if web == "" {
+				web = chatapi.DefaultWebSocket
+			}
+			if web == "off" {
+				web = ""
+			}
+			if wui == "" {
+				wui = chatapi.DefaultWUI
+			}
+			origins, err := originsOf(wui)
+			if err != nil {
+				return err
+			}
+			if listener, err = chatclientd.Listen(ctx, socket, d, chatclientd.ListenOptions{WebSocket: web, Origins: origins, Log: a.LogPipe()}); err != nil {
 				return err
 			}
 			self := d.Store.Self()
 			a.Log.Infof("%s  nick=%q  id=%s", chatclientd.Version, self.Nick, self.ID)
 			a.Log.Infof("socket    %s  (mode 0600, this user only)", socket)
+			if web != "" {
+				a.Log.Infof("web       %s  (the token in %s; pages of %s)", web, chat.RuntimeFile(socket, chatapi.TokenName), wui)
+			}
 			a.Log.Infof("storage   %s", storageName(d.Store.Dir()))
 			a.Log.Infof("server    %s", serverName(flags.Server))
 			a.Log.Infof("no encryption and no authentication on the LAN: see docs/security.md")
 			return nil
 		},
 		Run: func(ctx context.Context, _ *app.Context[struct{}]) error {
-			return listener.Serve(ctx, d)
+			return listener.Serve(ctx)
 		},
 	})
 	return nil
+}
+
+// originsOf are the origins of the web UI's pages, given where it is
+// reached: an error for an address that is not a Host value (host:port).
+func originsOf(wui string) (list []string, err error) {
+	defer func() { // OriginsOf panics on such a name
+		if problem := recover(); problem != nil {
+			list, err = nil, fmt.Errorf("the web UI's address %q: %v", wui, problem)
+		}
+	}()
+	return httpserver.OriginsOf(wui), nil
 }
 
 func serverName(addr string) string {

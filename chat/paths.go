@@ -75,6 +75,23 @@ func DefaultSocket() string {
 	return filepath.Join(os.TempDir(), "comms-chat-lan-clientd-"+strconv.Itoa(os.Getuid())+".sock")
 }
 
+// RuntimeFile is the file name beside socket (DefaultSocket's, when it is
+// ""): clientd's token file and the web UI's key live next to the socket
+// they go with. Beside a socket in the shared temp folder (no
+// $XDG_RUNTIME_DIR), the name carries the user's id, as the socket's does,
+// so two users' files never meet.
+func RuntimeFile(socket, name string) string {
+	if socket == "" {
+		socket = DefaultSocket()
+	}
+	dir := filepath.Dir(socket)
+	if filepath.Clean(dir) == filepath.Clean(os.TempDir()) {
+		ext := filepath.Ext(name)
+		name = strings.TrimSuffix(name, ext) + "-" + strconv.Itoa(os.Getuid()) + ext
+	}
+	return filepath.Join(dir, name)
+}
+
 var identityMu sync.Mutex
 
 // identityPath is <dir>/identity.json. It is a function of the store's

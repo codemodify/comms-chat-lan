@@ -2,14 +2,26 @@ package chatclientd
 
 import (
 	"context"
-	"net"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/codemodify/comms-chat-lan/chat"
+	"github.com/codemodify/comms-chat-lan/chatclient"
+	"github.com/codemodify/comms-chat-lan/chatwire"
 )
+
+func newDaemon(t *testing.T) *Daemon {
+	t.Helper()
+	store, err := chat.NewStore("")
+	if err != nil && store == nil {
+		t.Fatal(err)
+	}
+	return New(store, chatwire.NoDiscovery())
+}
 
 // The socket is the daemon's authorisation boundary: our own user gets
 // in, a second daemon cannot take the path over, and the file is ours
@@ -19,12 +31,11 @@ func TestTheSocketIsOursAlone(t *testing.T) {
 	defer cancel()
 	socket := filepath.Join(t.TempDir(), "private", "clientd.sock")
 
-	ln, lock, err := listenSocket(ctx, socket)
+	l, err := Listen(ctx, socket, newDaemon(t), ListenOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer lock.release()
-	defer ln.Close()
+	defer l.Close()
 
 	if runtime.GOOS != "windows" {
 		st, err := os.Stat(socket)
@@ -44,39 +55,18 @@ func TestTheSocketIsOursAlone(t *testing.T) {
 	}
 
 	// A second daemon on the same path is refused, and the first keeps it.
-	if _, _, err := listenSocket(ctx, socket); err == nil || !strings.Contains(err.Error(), "already serving") {
+	if _, err := Listen(ctx, socket, newDaemon(t), ListenOptions{}); err == nil || !strings.Contains(err.Error(), "already serving") {
 		t.Fatalf("a second listener on the same socket: %v", err)
 	}
 
-	accepted := make(chan net.Conn, 1)
-	go func() {
-		c, err := ln.Accept()
-		if err == nil {
-			accepted <- c
-		}
-	}()
-	dialled, err := net.DialTimeout("unix", socket, 3*time.Second)
+	// Our own user comes in with no token.
+	cli, err := chatclient.DialWait(socket, 3*time.Second)
 	if err != nil {
+		t.Fatalf("our own connection was refused: %v", err)
+	}
+	defer cli.Close()
+	if _, err := cli.Identity(); err != nil {
 		t.Fatal(err)
-	}
-	defer dialled.Close()
-	select {
-	case c := <-accepted:
-		defer c.Close()
-		ok, err := peerAllowed(c)
-		if err != nil || !ok {
-			t.Fatalf("our own connection was refused: %v %v", ok, err)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("the connection was never accepted")
-	}
-
-	// A pipe in memory has nobody to check, as a test's.
-	one, other := net.Pipe()
-	defer one.Close()
-	defer other.Close()
-	if ok, err := peerAllowed(one); err != nil || !ok {
-		t.Fatalf("a pipe: %v %v", ok, err)
 	}
 }
 
@@ -84,16 +74,14 @@ func TestTheSocketIsOursAlone(t *testing.T) {
 func TestTheSocketCanBeTakenAgainOnceReleased(t *testing.T) {
 	ctx := context.Background()
 	socket := filepath.Join(t.TempDir(), "clientd.sock")
-	ln, lock, err := listenSocket(ctx, socket)
+	l, err := Listen(ctx, socket, newDaemon(t), ListenOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ln.Close()
-	lock.release()
-	ln, lock, err = listenSocket(ctx, socket)
+	l.Close()
+	l, err = Listen(ctx, socket, newDaemon(t), ListenOptions{})
 	if err != nil {
 		t.Fatalf("after the first let go: %v", err)
 	}
-	ln.Close()
-	lock.release()
+	l.Close()
 }

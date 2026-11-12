@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/codemodify/comms-chat-lan/chat"
+	"github.com/codemodify/comms-chat-lan/chatclient"
 	"github.com/codemodify/comms-chat-lan/chatclientd"
 	ui "goframework.io/desktop-ui"
 	_ "goframework.io/desktop-ui-themes-adwaita" // the three looks TestTheWindowPaintsInVeryDifferentThemes paints in
@@ -29,7 +30,7 @@ import (
 
 // openWindow is a whole application: a seeded daemon, a headless window
 // and the real content.
-func openWindow(t *testing.T, look style.LookAndFeel) (*ui.Application, *ui.Window, *chat.Client) {
+func openWindow(t *testing.T, look style.LookAndFeel) (*ui.Application, *ui.Window, *chatclient.Client) {
 	t.Helper()
 	t.Setenv(chat.EnvHome, t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -45,7 +46,7 @@ func openWindow(t *testing.T, look style.LookAndFeel) (*ui.Application, *ui.Wind
 		cancel()
 		t.Fatal(err)
 	}
-	cli, err := chat.DialWait(socket, 3*time.Second)
+	cli, err := chatclient.DialWait(socket, 3*time.Second)
 	if err != nil {
 		stop()
 		cancel()

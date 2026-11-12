@@ -3,8 +3,9 @@
 //
 // It is a client of comms-chat-lan-clientd and nothing else: it opens no
 // socket of its own, speaks no protocol to the LAN, never sees the
-// server, and holds no state beyond what it is currently showing. Everything it shows came from a JSON-RPC call
-// and everything it changes is a JSON-RPC call, which is what lets the
+// server, and holds no state beyond what it is currently showing.
+// Everything it shows came from a call of clientd's API (chatapi.Chat)
+// and everything it changes is such a call, which is what lets the
 // desktop UI and the terminal UI be open at the same time and agree.
 package chatui
 
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/codemodify/comms-chat-lan/chat"
+	"github.com/codemodify/comms-chat-lan/chatclient"
 	"goframework.io/desktop-ui"
 	"goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/platform"
@@ -26,7 +28,7 @@ import (
 type session struct {
 	app *ui.Application
 	win *ui.Window
-	cli *chat.Client
+	cli *chatclient.Client
 
 	// Widgets.
 	root      widget.Component
@@ -75,7 +77,7 @@ type session struct {
 // the application's, so the window is whatever theme pack the toolkit
 // resolved (and whatever GOFRAMEWORK_DESKTOP_UI_THEME asked for): nothing here paints a
 // colour of its own except the peer avatars, which come from the palette.
-func Open(a *ui.Application, win *ui.Window, cli *chat.Client) widget.Component {
+func Open(a *ui.Application, win *ui.Window, cli *chatclient.Client) widget.Component {
 	s := &session{
 		app: a, win: win, cli: cli,
 		peers:     map[chat.PeerID]chat.Peer{},
