@@ -46,20 +46,16 @@ const (
 )
 
 // DataDir is where history, the roster and identity.json live:
-// $COMMS_CHAT_LAN_HOME, else $XDG_DATA_HOME/comms-chat-lan, else
-// ~/.local/share/comms-chat-lan.
+// $COMMS_CHAT_LAN_HOME, else the data folder of vfs-source-disk's
+// UserPlaces, ~/.data/comms-chat-lan on every system.
 func DataDir() string {
 	if p := strings.TrimSpace(os.Getenv(EnvHome)); p != "" {
 		return p
 	}
-	if d := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); d != "" {
-		return filepath.Join(d, "comms-chat-lan")
+	if places, err := disk.UserPlaces("comms-chat-lan"); err == nil {
+		return places.Data
 	}
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return filepath.Join(os.TempDir(), "comms-chat-lan-"+strconv.Itoa(os.Getuid()))
-	}
-	return filepath.Join(home, ".local", "share", "comms-chat-lan")
+	return filepath.Join(os.TempDir(), "comms-chat-lan-"+strconv.Itoa(os.Getuid()))
 }
 
 // DefaultSocket is where comms-chat-lan-clientd listens for front ends:

@@ -65,8 +65,8 @@ cache and the link, one per machine and user) when it is not running
 service when it is installed as one, else the `comms-chat-lan-clientd`
 next to the front end's program, else on PATH, in a session of its own so
 that it outlives the window, its output in `comms-chat-lan-clientd.log`
-in the user's log folder for comms-chat-lan (~/.local/state/comms-chat-lan/logs
-on Linux). Two front ends starting together start one. Meanwhile the
+in the user's folder for comms-chat-lan (~/.data/comms-chat-lan, on
+every system). Two front ends starting together start one. Meanwhile the
 window and the terminal say "Starting comms-chat-lan-clientd…"; when it
 cannot be started they stay open and say why ("comms-chat-lan-clientd
 not found next to this program or on PATH", or its exit status and the
@@ -127,7 +127,7 @@ Full list: [docs/architecture.md](docs/architecture.md).
 * **Rooms have history.** Join `#general` today and read what was said in
   it yesterday.
 * **History, locally too.** Every conversation is an append-only NDJSON
-  file under `~/.local/share/comms-chat-lan/`, on your own machine as
+  file under `~/.data/comms-chat-lan/`, on your own machine as
   well as the server's. Grep it with the tools you already have — and
   read it when the server is off.
 * **Files and images**, offered and accepted or declined, relayed through

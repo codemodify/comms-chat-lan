@@ -23,7 +23,7 @@ sequence number, stores it and relays it, and announces itself with a
 UDP multicast beacon of its own (not mDNS). `comms-chat-lan-clientd`
 runs on each machine: it finds the server, enrols, resumes from its
 cursor, keeps a local cache (append-only NDJSON under
-~/.local/share/comms-chat-lan/), and offers `chatapi.Chat` over
+~/.data/comms-chat-lan/), and offers `chatapi.Chat` over
 goframework's application protocol (app-spec, kit/clienthost): on a Unix
 socket (0600, LocalSockets) and on ws://127.0.0.1:47774/clients wanting
 the token in comms-chat-lan-clientd.token beside the socket (R112). The
@@ -86,7 +86,7 @@ $C $E go build ./...                                   # ok, also CGO_ENABLED=0
 for os in linux windows darwin freebsd openbsd netbsd; do $C $E GOOS=$os go vet ./...; done   # all ok (and arm64 on linux, darwin, windows)
 # the tests, with folders of their own and a short TMPDIR (a Unix socket's path is at most 108 bytes):
 T=/tmp/claude-1000/cclan-test
-$C $E XDG_CONFIG_HOME=$T/cfg XDG_DATA_HOME=$T/data XDG_STATE_HOME=$T/state XDG_RUNTIME_DIR=$T/run TMPDIR=/tmp/claude-1000/ct \
+$C $E HOME=$T/home GOPATH=$HOME/go GOCACHE=$HOME/.cache/go-build XDG_RUNTIME_DIR=$T/run TMPDIR=/tmp/claude-1000/ct \
    GOFRAMEWORK_DESKTOP_UI_BACKEND=offscreen go test -race -count=1 ./chat ./chatclientd ./chatserver ./chatui ./chattui ./cmd/...   # ok
 $C $E go test -race -count=1 -run '^(TestFrameRoundTrip|TestReadFrameRefuses|TestAMessageIsFiled|TestOversizeBody|TestAnIncomingFileName|TestHelloIsChecked|TestWelcomeIsChecked|TestBeaconPacketRoundTrip|TestBeaconRejectsRubbish)' ./chatwire   # ok: the pure tests
 ```
@@ -351,3 +351,15 @@ goframework's app-plugin/client/ensure (app-plugin 44d30b7) adopted:
 - Tests: chatwui TestThePageSignsOut also matches the minified handler (the logout with keepalive, `.catch`, then the end call; no `await fetch("/logout"`).
 - Browser check (desk VM, headless Chromium, office-calculator-wui built from the change): 19/19, the /logout held by the DevTools Fetch domain: the notice is up in the click's own task and while the request is unanswered; let go, the page is refused after (401); failed on the way (ConnectionRefused), the page stays ended and the server still answers 200 (the case above). keepalive with redirect "manual" works in Chromium. Script: the coordinating scratchpad's wuib/drive/signnow.mjs.
 - Checks: vet linux, windows, darwin, freebsd; go test -race on the touched package; goframework's footprint --check unchanged by this (its one regression, desktop-ui-text-complex, is the framework's own work in flight).
+
+## the folders, 2026-11-13 (suite-handover 6c, the owner's decision)
+goframework's UserPlaces (vfs-source-disk 8ca9fc0) keeps an app in
+~/.config/<app> and ~/.data/<app> on every system (Windows' and macOS's
+home folder too); the runtime folder stays /run/user/<uid>. chat.DataDir
+is now UserPlaces("comms-chat-lan").Data, ~/.data/comms-chat-lan
+($COMMS_CHAT_LAN_HOME still first; XDG_DATA_HOME no longer read), the
+server's default ~/.data/comms-chat-lan-server, clientd's log
+~/.data/comms-chat-lan/comms-chat-lan-clientd.log. No migration: a cache
+in ~/.local/share/comms-chat-lan is not read (nothing released). The
+tests isolate by HOME (tempHome), tools/testenv.sh gives the command a
+home of its own (GOPATH kept), the handover's test command sets HOME.

@@ -53,7 +53,7 @@ const Name = "comms-chat-lan-clientd"
 // Flags are the daemon's command line.
 type Flags struct {
 	Socket      string `flagName:"socket" flagDescription:"Unix socket to listen on (default: comms-chat-lan-clientd.sock in $XDG_RUNTIME_DIR)"`
-	Data        string `flagName:"data" flagDescription:"Data directory: history, roster, identity (default: comms-chat-lan in $XDG_DATA_HOME)"`
+	Data        string `flagName:"data" flagDescription:"Data directory: history, roster, identity (default: ~/.data/comms-chat-lan)"`
 	Server      string `flagName:"server" flagDescription:"The server's address (host or host:port); empty listens for its beacon"`
 	Nick        string `flagName:"nick" flagDescription:"Nickname to use, over identity.json, for this run"`
 	NoDiscovery bool   `flagName:"no-discovery" flagDescription:"Do not listen on the multicast group"`

@@ -40,7 +40,7 @@ const Name = "comms-chat-lan-server"
 
 // Flags are the server's command line.
 type Flags struct {
-	Data        string `flagName:"data" flagDescription:"Data directory: history, roster, identity (default: comms-chat-lan-server in $XDG_DATA_HOME)"`
+	Data        string `flagName:"data" flagDescription:"Data directory: history, roster, identity (default: ~/.data/comms-chat-lan-server)"`
 	Name        string `flagName:"name" flagDescription:"What this server calls itself when it announces"`
 	Port        int    `flagName:"port" flagDescription:"TCP port clients connect to (0: the default, 47772)"`
 	NoDiscovery bool   `flagName:"no-discovery" flagDescription:"Do not announce on the multicast group"`
@@ -117,7 +117,7 @@ func serve(invocation *cliflags.Invocation) error {
 }
 
 // defaultDir is $COMMS_CHAT_LAN_HOME, else comms-chat-lan-server in the user's
-// data folder ($XDG_DATA_HOME, ~/.local/share; the system's elsewhere).
+// data folder (UserPlaces' ~/.data/comms-chat-lan-server).
 func defaultDir() string {
 	if d := os.Getenv(chat.EnvHome); d != "" {
 		return d
