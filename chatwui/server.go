@@ -37,6 +37,7 @@ import (
 	"net/url"
 	"strings"
 
+	"goframework.io/graphics-fonts/webfonts"
 	httpserver "goframework.io/networking-http-server"
 )
 
@@ -130,6 +131,17 @@ func New(config Config) (server *Server, err error) {
 	origins := httpserver.Origins(httpserver.OriginsOf(config.Listen, config.Hosts...)...)
 	mux := httpserver.NewMux(httpserver.Hosts(names...), httpserver.SecurityHeaders(""), httpserver.Recover(nil), launch.Require)
 	mux.Handle("GET /", page)
+	// the page's typefaces, GoFramework UI and Code (goframework's
+	// graphics-fonts/webfonts): each face's WOFF2 under /fonts/, and
+	// /fonts/fonts.css, their @font-face rules, which the page links
+	faces := webfonts.Default()
+	mux.Handle("GET /fonts/", http.StripPrefix("/fonts/", webfonts.Handler(faces)))
+	fontsCSS := []byte(webfonts.CSS("/fonts/", faces))
+	mux.HandleFunc("GET /fonts/fonts.css", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Write(fontsCSS)
+	})
 	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
 		w.Write([]byte(favicon))
