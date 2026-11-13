@@ -340,3 +340,7 @@ goframework's app-plugin/client/ensure (app-plugin 44d30b7) adopted:
 - The browser round's script (the coordinator's wuib/drive/lan.mjs): bob's session ended from outside (`endedElsewhere`), then ana's Sign out (`signout(b, "comms-chat-lan-client-wui")`, no menuSelector); `node --check` passes. Not run in a browser here (the coordinator's desk-VM round does).
 - Checks: vet on linux, windows, darwin, freebsd; `go test -race` one package at a time: chattui, chatui, chatwui, each cmd/...: pass.
 - Next: the coordinator's browser round of Sign out and the ended notice; then the earlier list (the GUI and TUI mains onto cliflags, .desktop files, screenshots and a user guide, 0.0.1 at release).
+
+## browser round, 2026-11-13 (apps round: Sign out)
+- comms-chat-lan-client-wui, two people: bob's session ended from outside the page (11/11: the page noticed and said so), ana's by its Sign out (17/17), no console/CSP problem.
+- How: headless Chromium in the desk VM (Debian 13, Node 22.23 restored there: the VM had lost /opt/wuib-node), each app at HEAD (git archive, built on the host with GOPROXY=off); the drive scripts and shots: the coordinating session's scratchpad, wuib/drive and wuib/shots/<app>.
