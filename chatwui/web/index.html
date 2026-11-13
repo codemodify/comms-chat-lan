@@ -61,7 +61,13 @@
     .me .where.problem { color: var(--danger); }
     .me select { padding: 2px 4px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); }
     nav.actions { display: flex; gap: 4px; margin-left: auto; flex-wrap: wrap; }
-    form.logout { display: inline; margin: 0; }
+
+    /* the session over: the notice alone, in place of the chat */
+    body.ended { display: flex; align-items: center; justify-content: center; padding: 16px; }
+    #session-ended { max-width: 560px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px 24px; box-shadow: var(--shadow); }
+    #session-ended h1 { font-size: 20px; margin: 0 0 8px; }
+    #session-ended p { margin: 0; }
+    #session-ended code { font: 14px var(--mono); background: var(--side); padding: 1px 5px; border-radius: 4px; }
 
     .avatar {
       flex: 0 0 auto; width: 30px; height: 30px; border-radius: 50%;
@@ -178,7 +184,7 @@
       <button type="button" class="quiet" id="act-files" title="Files offered and received (Alt+T)">Files</button>
       <button type="button" class="quiet" id="act-prefs" title="Preferences: name, colour, notifications">Preferences…</button>
       <button type="button" class="quiet" id="act-help" title="Keyboard, security and about (F1 or ?)" aria-haspopup="dialog">Help</button>
-      <form class="logout" method="post" action="/logout"><button type="submit" class="quiet" title="End this browser's session">Sign out</button></form>
+      <button type="button" class="quiet" id="sign-out" title="End this browser's session">Sign out</button>
     </nav>
   </header>
 
@@ -308,6 +314,11 @@
       <div class="buttons"><button type="button" data-close>Close</button></div>
     </div>
   </dialog>
+
+  <section id="session-ended" role="alert" aria-labelledby="ended-title" hidden>
+    <h1 id="ended-title">Session ended</h1>
+    <p>This page's session has ended. To open a new one, run <code>comms-chat-lan-client-wui open</code> in a terminal.</p>
+  </section>
 
   <div id="toast" role="alert" aria-live="assertive"></div>
   <div id="announce" class="sr" role="status" aria-live="polite"></div>

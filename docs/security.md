@@ -157,7 +157,10 @@ the program printed on their terminal (or opened through a 0600 page
 beside the socket), good once, for ten minutes, signed with a key only
 they may read; the browser exchanges it for a cookie (HttpOnly,
 SameSite=Strict) good for 12 hours idle and 7 days at most. **Sign out**
-ends it, and the page's connection with it. The server answers only to its
+ends it, and the page's connection with it; a page whose session is over
+(by Sign out, another tab's, expiry or a restart) finds it out when its
+connection drops (GET / answers 401), stops reconnecting and says so,
+rather than retrying for ever. The server answers only to its
 own names (a site whose name was pointed at this machine is refused), only
 its own page may open the WebSocket, and the page's policy loads nothing
 from elsewhere. The page never holds the client daemon's token: the

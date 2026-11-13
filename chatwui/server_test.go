@@ -1,6 +1,7 @@
 package chatwui
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -282,6 +283,109 @@ func TestThePageIsBuilt(t *testing.T) {
 	}
 	if !strings.Contains(text, `id="act-prefs"`) {
 		t.Error("the page lost its Preferences… button")
+	}
+}
+
+// The page signs out: a Sign out button (no key of its own) that POSTs
+// /logout, and the notice it shows once its session is over, by Sign out
+// or otherwise, saying how to get a new one, in place of "connecting…".
+func TestThePageSignsOut(t *testing.T) {
+	index, _ := frontend.Files.ReadFile("index.html")
+	script, _ := frontend.Files.ReadFile("app.js")
+	text := string(index)
+	for _, needed := range []string{
+		`<button type="button" class="quiet" id="sign-out" title="End this browser's session">Sign out</button>`,
+		`<section id="session-ended" role="alert" aria-labelledby="ended-title" hidden>`,
+		`<h1 id="ended-title">Session ended</h1>`,
+		"<p>This page's session has ended. To open a new one, run <code>comms-chat-lan-client-wui open</code> in a terminal.</p>",
+	} {
+		if !strings.Contains(text, needed) {
+			t.Errorf("index.html lacks %s", needed)
+		}
+	}
+	if strings.Contains(text, `action="/logout"`) {
+		t.Error("Sign out is still a form that leaves the page")
+	}
+	for _, needed := range []string{`"/logout"`, `"sign-out"`, `"session-ended"`, `"opaqueredirect"`} {
+		if !strings.Contains(string(script), needed) {
+			t.Errorf("app.js lacks %s", needed)
+		}
+	}
+}
+
+// Signing out closes the page's WebSocket at once (the session's requests
+// end with it), which is how a page open elsewhere hears of it: its
+// connection drops, it asks for the page, and the 401 tells it the
+// session is over.
+func TestSignOutClosesThePagesConnection(t *testing.T) {
+	server := httptest.NewUnstartedServer(nil)
+	address := server.Listener.Addr().String()
+	held := make(chan struct{}, 1)
+	accept := plugin.Handler([]string{"http://" + address},
+		func(*http.Request, string, string) bool { return true },
+		func(connection net.Conn, _ *http.Request) {
+			held <- struct{}{}
+			io.Copy(io.Discard, connection) // held open until the proxy lets go
+			connection.Close()
+		})
+	daemon := httptest.NewServer(accept)
+	defer daemon.Close()
+	web, err := New(Config{
+		Daemon: "ws://" + daemon.Listener.Addr().String() + "/clients",
+		Page:   page,
+		Listen: address,
+		Key:    []byte("0123456789abcdef0123456789abcdef"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.Config.Handler = web
+	server.Start()
+	defer server.Close()
+	session := signInTo(t, web, address)
+
+	connection, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
+	handshake := "GET /clients HTTP/1.1\r\nHost: " + address + "\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n" +
+		"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: " + plugin.Subprotocol + "\r\n" +
+		"Origin: http://" + address + "\r\nCookie: " + session.Name + "=" + session.Value + "\r\n\r\n"
+	if _, err := io.WriteString(connection, handshake); err != nil {
+		t.Fatal(err)
+	}
+	reader := bufio.NewReader(connection)
+	response, err := http.ReadResponse(reader, nil)
+	if err != nil || response.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("the WebSocket: %v %v", response, err)
+	}
+	select {
+	case <-held:
+	case <-time.After(5 * time.Second):
+		t.Fatal("clientd never got the connection")
+	}
+
+	request, _ := http.NewRequest(http.MethodPost, "http://"+address+"/logout", nil)
+	request.Header.Set("Origin", "http://"+address)
+	request.AddCookie(session)
+	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	answer, err := noFollow.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer.Body.Close()
+	if answer.StatusCode != http.StatusSeeOther {
+		t.Fatalf("logout: %d", answer.StatusCode)
+	}
+	connection.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := reader.ReadByte(); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("the page's WebSocket after Sign out: %v (still open)", err)
+	}
+	probe, _ := http.NewRequest(http.MethodGet, "http://"+address+"/", nil)
+	probe.AddCookie(session)
+	if response, err := noFollow.Do(probe); err != nil || response.StatusCode != http.StatusUnauthorized {
+		t.Errorf("the page's probe after Sign out: %v %v", response.StatusCode, err)
 	}
 }
 

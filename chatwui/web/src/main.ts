@@ -28,6 +28,11 @@ let note = ""; // clientd's last status line
 // problem (the words chatclient's Go front ends use)
 let link = { text: "connecting…", problem: false };
 let up = false;
+// the session's end (signed out here or in another tab, the server
+// restarted, the session expired): the page stops connecting for good
+let ended = false;
+const stopping = new AbortController();
+let connection: Connection | undefined;
 
 // The avatar colours: chat.AvatarColors, named as the GUI names them.
 const colours: [string, string][] = [
@@ -1156,6 +1161,7 @@ function statusText(s: Status): { text: string; problem: boolean } {
 async function checkDaemon(): Promise<void> {
 	try {
 		const answer = await fetch("/daemon", { cache: "no-store" });
+		if (answer.status === 401 || answer.status === 403) return endSession();
 		if (!answer.ok) return;
 		const daemon = (await answer.json()) as { state: string; error?: string };
 		if (up) return;
@@ -1168,6 +1174,49 @@ async function checkDaemon(): Promise<void> {
 	}
 }
 
+// sessionOver asks the server for the page itself: 401 or 403 (or a
+// redirect, to a sign-in) means this page's session is over; any other
+// answer, or none (the server away), means the connection is merely down,
+// and reconnecting goes on.
+async function sessionOver(): Promise<boolean> {
+	try {
+		const answer = await fetch("/", { cache: "no-store", redirect: "manual", credentials: "same-origin" });
+		return answer.status === 401 || answer.status === 403 || answer.type === "opaqueredirect";
+	} catch {
+		return false;
+	}
+}
+
+// endSession puts the page down for good: no more dialling, no more
+// asking, and the notice that says how to get a new session in place of
+// the chat (and of any "connecting…").
+function endSession(): void {
+	if (ended) return;
+	ended = true;
+	up = false;
+	stopping.abort();
+	void connection?.close().catch(() => undefined);
+	clearTimeout(toastTimer);
+	document.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach((dialog) => dialog.close());
+	for (const child of Array.from(document.body.children)) {
+		if (child instanceof HTMLElement && child.id !== "session-ended" && child.tagName !== "SCRIPT") child.hidden = true;
+	}
+	link = { text: "session ended", problem: true };
+	$("my-where").textContent = link.text;
+	$("st-who").textContent = link.text;
+	document.body.classList.add("ended");
+	$("session-ended").hidden = false;
+	document.title = "Session ended — comms-chat-lan";
+}
+
+// Sign out: POST /logout (same origin, as the server's origin check wants),
+// then the notice, whatever the answer: the session is over either way.
+$("sign-out").addEventListener("click", () => {
+	void fetch("/logout", { method: "POST", credentials: "same-origin", redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(5000) })
+		.catch(() => undefined)
+		.finally(endSession);
+});
+
 function start(): void {
 	drawStatus();
 	drawHeader();
@@ -1176,16 +1225,23 @@ function start(): void {
 		url,
 		name: "web",
 		reconnect: true,
-		onConnected: (connection: Connection) => {
-			chat ??= newChat(connection);
+		signal: stopping.signal,
+		onConnected: (made: Connection) => {
+			connection = made;
+			chat ??= newChat(made);
 		},
 		onStatus: (s) => {
+			if (ended) return;
 			const was = up;
 			link = statusText(s);
 			up = s.phase === "connected";
 			if (was !== up) $("announce").textContent = up ? "Connected to comms-chat-lan-clientd." : link.text;
 			drawStatus();
-			if (!up && s.phase !== "connecting") void checkDaemon();
+			// the connection down: the session's end, or only clientd's (or
+			// the server's) absence, which reconnecting deals with
+			if (!up && s.phase !== "connecting") {
+				void sessionOver().then((over) => (over ? endSession() : checkDaemon()));
+			}
 		},
 		// clientd keeps no events for a client away: at each connection the
 		// page reads everything again
@@ -1203,6 +1259,7 @@ function start(): void {
 			"chat.status": onEvent,
 		}),
 	}).catch((error) => {
+		if (ended) return;
 		link = {
 			text: error instanceof RefusedError
 				? "comms-chat-lan-clientd refused this page: is its token the one this server presents?"

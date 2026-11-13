@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/codemodify/comms-chat-lan/chat"
+	"github.com/codemodify/comms-chat-lan/chatwui/frontend"
 	"goframework.io/cliflags"
 	httpserver "goframework.io/networking-http-server"
 )
@@ -81,6 +82,18 @@ func TestTheOpenPage(t *testing.T) {
 	content, _ := os.ReadFile(page)
 	if strings.Contains(string(content), `a"b<c>`) || !strings.Contains(string(content), "a&quot;b&lt;c&gt;&amp;d") {
 		t.Errorf("the page: %s", content)
+	}
+}
+
+// The page's session-ended notice names this program's open subcommand,
+// spelled as the command line has it.
+func TestTheEndedNoticeNamesThisProgram(t *testing.T) {
+	index, err := frontend.Files.ReadFile("index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "<code>" + Name + " open</code>"; !strings.Contains(string(index), want) {
+		t.Errorf("the page's notice lacks %s", want)
 	}
 }
 

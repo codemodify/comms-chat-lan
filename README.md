@@ -78,7 +78,10 @@ starts only the default clientd (no `--daemon`).
 The web page is yours alone. `comms-chat-lan-client-wui` prints a link
 when started on a terminal, good once, for ten minutes; the browser that
 opens it gets a session of its own (12 hours idle, 7 days at most), and
-**Sign out** ends it. While it runs, `comms-chat-lan-client-wui link`
+**Sign out** (in the page's header) ends it. A page whose session is
+over (signed out, here or in another tab, expired, or the program
+restarted) stops reconnecting and says so, with the command for a new
+one. While it runs, `comms-chat-lan-client-wui link`
 prints another, `comms-chat-lan-client-wui open` opens one in your
 browser. It serves 127.0.0.1:47775 and reaches the client daemon's
 WebSocket at 127.0.0.1:47774 (`--listen`, `--daemon`; give the daemon
