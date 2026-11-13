@@ -222,7 +222,7 @@ func (s *session) menus() []*widgets.Menu {
 			widgets.ItemAccel("&Join Room…", "Ctrl+N", s.promptJoinRoom),
 			widgets.ItemAccel("Send &File…", "Ctrl+O", s.attach),
 			widgets.Sep(),
-			widgets.ItemAccel("&Preferences…", "Ctrl+P", s.showPreferences),
+			widgets.Item("&Preferences…", s.showPreferences),
 			widgets.Sep(),
 			widgets.ItemAccel("&Quit", "Ctrl+Q", s.quit),
 		),

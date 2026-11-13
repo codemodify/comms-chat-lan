@@ -864,7 +864,6 @@ const keysText = `Enter         send (Shift+Enter: a new line)
 Alt+N         join a room (Ctrl+N is the browser's own)
 Ctrl+O        send a file to the peer in this conversation
 Ctrl+R        mark this conversation read
-Ctrl+P        preferences
 Alt+Up/Down   previous / next conversation
 Alt+W         who is here: message, block or unblock a peer
 Alt+B         block or unblock the peer in this conversation
@@ -1029,7 +1028,6 @@ document.addEventListener("keydown", (event) => {
 		switch (key) {
 			case "o": case "O": showOffer(); break;
 			case "r": case "R": void markRead(current).then(() => reloadConvs()); break;
-			case "p": case "P": showPreferences(); break;
 			default: handled = false;
 		}
 	} else if (!ctrl && !event.altKey) {

@@ -355,3 +355,28 @@ func sessionOfWindow(w *ui.Window) *session {
 	}
 	return root.session
 }
+
+// Ctrl+P is no key of the window's (the 2026-11-13 round): no menu item
+// carries it, the Keyboard dialog does not list it, and Preferences… is
+// still in the Chat menu, with no accelerator.
+func TestPreferencesHasNoCtrlP(t *testing.T) {
+	_, w, _ := openWindow(t, style.DarkLook())
+	s := sessionOf(t, w)
+	found := false
+	for _, m := range s.menu.Menus() {
+		for _, item := range m.Items {
+			if strings.EqualFold(strings.ReplaceAll(item.Shortcut, " ", ""), "Ctrl+P") {
+				t.Errorf("%q still has Ctrl+P", item.Text)
+			}
+			if item.Text == "&Preferences…" {
+				found = item.OnClick != nil && item.Shortcut == ""
+			}
+		}
+	}
+	if !found {
+		t.Error("the Chat menu has no Preferences… item without a shortcut")
+	}
+	if strings.Contains(keysText, "Ctrl+P") {
+		t.Error("the Keyboard dialog still lists Ctrl+P")
+	}
+}

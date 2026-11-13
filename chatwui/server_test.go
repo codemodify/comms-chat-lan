@@ -274,6 +274,15 @@ func TestThePageIsBuilt(t *testing.T) {
 			t.Errorf("app.js lacks %q", needed)
 		}
 	}
+	// Ctrl+P is no key of the page's (the 2026-11-13 round): Preferences…
+	// is its button, and neither the keys list, the button's title nor
+	// the key handler names it.
+	if strings.Contains(text, "Ctrl+P") || strings.Contains(string(script), "Ctrl+P") || strings.Contains(string(script), `case"p":case"P"`) {
+		t.Error("the page still has Ctrl+P")
+	}
+	if !strings.Contains(text, `id="act-prefs"`) {
+		t.Error("the page lost its Preferences… button")
+	}
 }
 
 // With no token for clientd (none in Config.Token), what the browser

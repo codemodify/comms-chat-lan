@@ -316,3 +316,40 @@ func TestNotifyAndBlockFromTheTerminal(t *testing.T) {
 		t.Fatalf("/unblock of a stranger said:\n%s", got)
 	}
 }
+
+// TestPresenceIsACommandNotCtrlP: Ctrl+P is no key of the terminal's (the
+// 2026-11-13 round); /presence names one (online, away, busy) or, bare,
+// moves to the next. Ctrl+P between two of them changes nothing: had it
+// cycled, the bare /presence after it would land elsewhere.
+func TestPresenceIsACommandNotCtrlP(t *testing.T) {
+	u, cli, driver := newTestUI(t)
+	if strings.Contains(helpText, "Ctrl+P") {
+		t.Error("the help still lists Ctrl+P")
+	}
+	if !strings.Contains(helpText, "/presence") {
+		t.Error("the help does not list /presence")
+	}
+	presence := func(want chat.Presence) func() bool {
+		return func() bool {
+			id, err := cli.Identity()
+			return err == nil && id.Presence == want
+		}
+	}
+	driver.Start(u.Root())
+	driver.App.Do(u.Start)
+	driver.Wait(shows(driver, "Ctrl+G keys and commands"))
+
+	driver.Type("/presence away")
+	driver.Press("enter")
+	driver.Wait(presence(chat.PresenceAway))
+	driver.Press("ctrl+p")
+	driver.Type("/presence")
+	driver.Press("enter")
+	driver.Wait(presence(chat.PresenceBusy))
+	driver.Type("/presence lunch")
+	driver.Press("enter")
+	driver.Wait(shows(driver, "usage: /presence"))
+	if id, err := cli.Identity(); err != nil || id.Presence != chat.PresenceBusy {
+		t.Errorf("a wrong /presence changed it: %q %v", id.Presence, err)
+	}
+}

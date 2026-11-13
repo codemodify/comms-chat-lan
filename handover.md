@@ -332,3 +332,7 @@ goframework's app-plugin/client/ensure (app-plugin 44d30b7) adopted:
   web UI, one server with --no-discovery): launch link and session, Alt+N #general
   on both, bob's message reaches ana's page and hers his, a direct message, Who is
   here, Sign out then the page refused; no console error, no CSP violation.
+
+## the apps round, 2026-11-13: no Ctrl+P, and the web UI's Sign out
+- **Ctrl+P is gone from every front end** (the owner's answer to "Ctrl+P's one meaning": neither). GUI: Chat > Preferences… has no accelerator (and the identity strip still opens it); the Keyboard dialog (`keysText`) no longer lists it. TUI: presence is the new `/presence [online | away | busy]` (bare: the next one, as Ctrl+P cycled); the `chat.presence` command and its key are gone; the help lists `/presence`. WUI: no Ctrl+P handler, keys list or button title; the Preferences… button stays. Tests: chatui's TestPreferencesHasNoCtrlP, chattui's TestPresenceIsACommandNotCtrlP (Ctrl+P between two /presence lines; caught a Ctrl+P binding put back), chatwui's TestThePageIsBuilt (no "Ctrl+P", no `case"p":case"P"` in app.js).
+- Page rebuilt with web/build.sh. Checked first: the committed app.js rebuilds byte for byte from the old main.ts with app-client-typescript at fed14c0 (the copy it was built with); the rebuild now takes the workspace's 9f36d67 as well (connect waits for plugin.ready when the hello offers it).

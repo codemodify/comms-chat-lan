@@ -133,7 +133,6 @@ func (u *UI) build() {
 			u.prompt("Join room", "", func(s string) { u.submit("/join " + s) })
 		}},
 		{Name: "chat.help", Title: "Keys and commands", Keys: []string{"ctrl+g"}, Run: u.showHelp},
-		{Name: "chat.presence", Title: "Presence", Keys: []string{"ctrl+p"}, Run: u.cyclePresence},
 		{Name: "chat.scrollUp", Title: "Scroll up", Keys: []string{"ctrl+u"}, Hidden: true, Run: func() { u.pane.Scroll(-scrollStep) }},
 		{Name: "chat.scrollDown", Title: "Scroll down", Keys: []string{"ctrl+d"}, Hidden: true, Run: func() { u.pane.Scroll(scrollStep) }},
 		// Alt+Up / Alt+Down move between conversations from anywhere, so
@@ -241,7 +240,10 @@ func (u *UI) moveSelection(delta int) {
 	u.selectIndex(i)
 }
 
-func (u *UI) cyclePresence() {
+// setPresence is /presence: the one named (online, away or busy), or with
+// no name the next one in that order. It has no key of its own (Ctrl+P
+// went in the 2026-11-13 round): the command is the way to it.
+func (u *UI) setPresence(arg string) {
 	order := []chat.Presence{chat.PresenceOnline, chat.PresenceAway, chat.PresenceBusy}
 	u.mu.Lock()
 	cur := u.self.Presence
@@ -250,6 +252,18 @@ func (u *UI) cyclePresence() {
 	for i, p := range order {
 		if p == cur {
 			next = order[(i+1)%len(order)]
+		}
+	}
+	if arg != "" {
+		next = ""
+		for _, p := range order {
+			if string(p) == strings.ToLower(arg) {
+				next = p
+			}
+		}
+		if next == "" {
+			u.warn("usage: /presence [online | away | busy]")
+			return
 		}
 	}
 	if id, err := u.client.SetPresence(next); err == nil {
@@ -332,6 +346,8 @@ func (u *UI) submit(text string) {
 		u.self = out
 		u.mu.Unlock()
 		u.drawStatus()
+	case "/presence":
+		u.setPresence(arg)
 	case "/who":
 		u.showPeers()
 	case "/send":
@@ -512,7 +528,6 @@ const helpText = `Keys
   Alt+Up / Alt+Down previous / next conversation, without leaving the composer
   Ctrl+U / Ctrl+D   scroll the transcript up / down
   Ctrl+N            join a room
-  Ctrl+P            cycle presence: online, away, busy
   Ctrl+G            this help
   Ctrl+C            quit
   Escape            close a panel
@@ -521,6 +536,7 @@ Commands
   /join <room>      join a room and open it
   /leave [room]     leave a room (the current one by default)
   /nick <name>      change the name the LAN sees
+  /presence [p]     online, away or busy (the next one, bare)
   /who              the roster: who is here, and how
   /send <path>      offer a file to the peer in this conversation
   /accept [name]    accept the waiting file offer

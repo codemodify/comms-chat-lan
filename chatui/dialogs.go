@@ -180,11 +180,16 @@ func (s *session) showPeers() {
 }
 
 func (s *session) showKeys() {
-	s.showText("Keyboard", strings.TrimSpace(`
+	s.showText("Keyboard", keysText)
+}
+
+// keysText is the Keyboard dialog's list. Preferences has no key (Ctrl+P
+// went in the 2026-11-13 round): Chat > Preferences… and the identity
+// strip open it.
+var keysText = strings.TrimSpace(`
 Ctrl+N        join a room
 Ctrl+O        send a file to the peer in this conversation
 Ctrl+R        mark this conversation read
-Ctrl+P        preferences
 Ctrl+Q        quit
 Alt+Up/Down   previous / next conversation
 Page Up/Down  scroll the conversation
@@ -194,8 +199,7 @@ Return        send, or open the file on the selected line
 
 Every one of these is in a menu as well: nothing in this window can only
 be reached with the mouse, and nothing can only be reached with a key.
-`))
-}
+`)
 
 func (s *session) showSecurity() {
 	s.showText("Security and privacy", strings.TrimSpace(`
