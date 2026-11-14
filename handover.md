@@ -386,3 +386,12 @@ home of its own (GOPATH kept), the handover's test command sets HOME.
   ./...` all pass. Not run: the GUI (no -headless shot taken; the window
   icon is not in any committed screenshot or golden). The contact sheet:
   the coordinating session's scratchpad, icons-chatlan-mail/.
+
+## 2026-11-13: the stale go.sum removed (the owner's D3, blocker 7)
+go.sum listed only uitoolkit-era modules (uitoolkit, tcell, tview, godbus,
+x/image and others). go.mod requires nothing, so offline `go mod tidy -e`
+leaves no go.sum at all. Its removal was staged by the D3 session and went
+in with 38b822d (the icon commit). Checked: `go list -deps` and
+`-deps -test ./...` name no golang.org/x/image or go-text; vet linux,
+windows, darwin, freebsd; `go test -race`, one package at a time (offscreen
+backend, short TMPDIR as above): all pass.
