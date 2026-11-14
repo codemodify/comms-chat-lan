@@ -15,8 +15,9 @@
 // folder for "comms-chat-lan" (COMMS_CHAT_LAN_CLIENT_WUI_SIGNIN=true), or
 // --sign-in, the page is for the person given its link: a launch link,
 // good once, for ten minutes, which the browser exchanges for a session
-// (goframework.io/networking-http-server's Launch, goframework R112), with
-// Sign out on the page; link and open give a new one (give them
+// (goframework.io/networking-http-server's Launch, goframework R112),
+// ended after 12 hours unused or 7 days at most (the page has no Sign out,
+// the owner 2026-11-14); link and open give a new one (give them
 // --sign-in too when the server was given it). The links are signed with the key in comms-chat-lan-client-wui.key beside
 // clientd's socket, which only the user may read; the page reaches clientd
 // with the token in comms-chat-lan-clientd.token beside it, which this
@@ -75,7 +76,7 @@ type Flags struct {
 type FileConfig struct {
 	// SignIn turns on the launch link's sign-in (--sign-in does too): off
 	// by default, any user account on this machine reaches the page; on,
-	// only the person given a link, who can sign out. Turn it on where
+	// only the person given a link. Turn it on where
 	// the machine's other accounts are not trusted.
 	SignIn bool `json:"signIn,omitempty"`
 }

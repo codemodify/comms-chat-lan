@@ -85,9 +85,8 @@ true` in `~/.config/comms-chat-lan/comms-chat-lan-client-wui.json` (or
 `COMMS_CHAT_LAN_CLIENT_WUI_SIGNIN=true`, or `--sign-in`). The page is
 then yours alone: `comms-chat-lan-client-wui` prints a link when started
 on a terminal, good once, for ten minutes; the browser that opens it gets
-a session of its own (12 hours idle, 7 days at most), and **Sign out**
-(in the page's header, shown only with sign-in on) ends it. A page whose
-session is over (signed out, here or in another tab, expired, or the
+a session of its own, which ends after 12 hours idle or 7 days at most
+(the page has no Sign out). A page whose session is over (expired, or the
 program restarted) stops reconnecting and says so, with the command for
 a new one. While it runs, `comms-chat-lan-client-wui link` prints
 another, `comms-chat-lan-client-wui open` opens one in your browser (give

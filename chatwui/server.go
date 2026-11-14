@@ -21,9 +21,10 @@
 // request needs a session: the person opens a link carrying a launch
 // token (Link), good once, for ten minutes, which the browser exchanges
 // for a session cookie (HttpOnly, SameSite=Strict, named after the port);
-// POST /logout ends it, and the page's WebSocket with it. GET /sign-in
-// tells the page which ({"on": bool}), so that it offers Sign out only
-// with a session. The page's WebSocket goes on to clientd with
+// it ends after Idle or Lifetime, and the page's WebSocket with it.
+// POST /logout ends it too (kept, though the page has no Sign out since
+// 2026-11-14, the owner). GET /sign-in tells the page which
+// ({"on": bool}), so that it notices a session's end only with sign-in. The page's WebSocket goes on to clientd with
 // the token clientd admits WebSocket clients by (Config.Token), never the
 // session cookie, the browser's Authorization or a token subprotocol of its
 // own: the page holds no token.

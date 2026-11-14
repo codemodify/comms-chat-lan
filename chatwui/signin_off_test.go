@@ -35,7 +35,7 @@ func signInState(t *testing.T, web http.Handler, address string, session *http.C
 
 // Sign-in off, the default (the owner, 2026-11-14): every path is served
 // without a session and no cookie is set; GET /sign-in says off (so the
-// page hides Sign out); a link is the plain address; the page's WebSocket
+// page never ends itself); a link is the plain address; the page's WebSocket
 // reaches clientd with clientd's token, never a cookie; POST /logout
 // answers and the page stays reachable. Hosts and Origins still hold:
 // another name is 421, another site's WebSocket 403, clientd unreached.
@@ -111,7 +111,7 @@ func TestSignInOff(t *testing.T) {
 }
 
 // Sign-in on: GET /sign-in says on to a page with a session (so it offers
-// Sign out), and is 401 without one, as every path is.
+// its end), and is 401 without one, as every path is.
 func TestSignInOnTellsThePage(t *testing.T) {
 	web, err := New(Config{SignIn: true, Daemon: "ws://127.0.0.1:1/clients", Page: fstest.MapFS{"index.html": {}},
 		Listen: "127.0.0.1:50111"})

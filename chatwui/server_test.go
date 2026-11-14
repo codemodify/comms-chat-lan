@@ -288,15 +288,14 @@ func TestThePageIsBuilt(t *testing.T) {
 	}
 }
 
-// The page signs out: a Sign out button (no key of its own) that POSTs
-// /logout, and the notice it shows once its session is over, by Sign out
-// or otherwise, saying how to get a new one, in place of "connecting…".
-func TestThePageSignsOut(t *testing.T) {
+// The page has no Sign out (the owner, 2026-11-14: in either mode; a
+// session ends by idle and lifetime), and the notice it shows once its
+// session is over says how to get a new one, in place of "connecting…".
+func TestThePageHasNoSignOut(t *testing.T) {
 	index, _ := frontend.Files.ReadFile("index.html")
 	script, _ := frontend.Files.ReadFile("app.js")
 	text := string(index)
 	for _, needed := range []string{
-		`<button type="button" class="quiet" id="sign-out" title="End this browser's session" hidden>Sign out</button>`,
 		`<section id="session-ended" role="alert" aria-labelledby="ended-title" hidden>`,
 		`<h1 id="ended-title">Session ended</h1>`,
 		"<p>This page's session has ended. To open a new one, run <code>comms-chat-lan-client-wui open</code> in a terminal.</p>",
@@ -305,26 +304,23 @@ func TestThePageSignsOut(t *testing.T) {
 			t.Errorf("index.html lacks %s", needed)
 		}
 	}
-	if strings.Contains(text, `action="/logout"`) {
-		t.Error("Sign out is still a form that leaves the page")
+	for _, gone := range []string{`id="sign-out"`, ">Sign out<", `action="/logout"`} {
+		if strings.Contains(text, gone) {
+			t.Errorf("index.html still has %s", gone)
+		}
 	}
-	for _, needed := range []string{`"/logout"`, `"sign-out"`, `"session-ended"`, `"opaqueredirect"`, `"/sign-in"`, `.on===!0`} {
+	for _, gone := range []string{`"/logout"`, `"sign-out"`} {
+		if strings.Contains(string(script), gone) {
+			t.Errorf("app.js still has %s", gone)
+		}
+	}
+	for _, needed := range []string{`"session-ended"`, `"opaqueredirect"`, `"/sign-in"`, `.on===!0`} {
 		if !strings.Contains(string(script), needed) {
 			t.Errorf("app.js lacks %s", needed)
 		}
 	}
-	// The notice comes on the click, not after the answer: the handler fires
-	// the logout (keepalive, not awaited, its failure dropped) and ends the
-	// page's session in its next statement.
-	if !signOutAtOnce.MatchString(string(script)) {
-		t.Errorf("app.js's Sign out does not fire the logout and end the page at once")
-	}
-	if strings.Contains(string(script), `await fetch("/logout"`) {
-		t.Errorf("app.js's Sign out waits for the logout's answer")
-	}
-	// Sign out is hidden until GET /sign-in says sign-in is on (off by
-	// default, the owner 2026-11-14), and with it off nothing ends the
-	// page: endSession does nothing unless sign-in is on
+	// with sign-in off (the default) nothing ends the page: endSession does
+	// nothing unless sign-in is on
 	if !endsOnlySignedIn.MatchString(string(script)) {
 		t.Errorf("app.js's endSession is not held back with sign-in off")
 	}
@@ -334,16 +330,12 @@ func TestThePageSignsOut(t *testing.T) {
 // done when the page has ended already or sign-in is off.
 var endsOnlySignedIn = regexp.MustCompile(`function \w+\(\)\{if\(!\(\w+\|\|!\w+\)\)\{\w+=!0,`)
 
-// signOutAtOnce is Sign out's click handler in the minified app.js: the
-// logout fetched with keepalive, its promise's failure dropped, then a call
-// (the page's end) right after, nothing chained to the answer.
-var signOutAtOnce = regexp.MustCompile(`"sign-out"\)\.addEventListener\("click",\(\)=>\{fetch\("/logout",\{[^}]*keepalive:!0[^}]*\}\)\.catch\(\(\)=>\{\}\),\w+\(\)\}\)`)
-
-// Signing out closes the page's WebSocket at once (the session's requests
-// end with it), which is how a page open elsewhere hears of it: its
+// A session's end closes the page's WebSocket at once (the session's
+// requests end with it), which is how the page hears of it: its
 // connection drops, it asks for the page, and the 401 tells it the
-// session is over.
-func TestSignOutClosesThePagesConnection(t *testing.T) {
+// session is over. POST /logout (kept on the server, though the page no
+// longer links it) ends one here.
+func TestASessionsEndClosesThePagesConnection(t *testing.T) {
 	server := httptest.NewUnstartedServer(nil)
 	address := server.Listener.Addr().String()
 	held := make(chan struct{}, 1)
@@ -407,12 +399,12 @@ func TestSignOutClosesThePagesConnection(t *testing.T) {
 	}
 	connection.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if _, err := reader.ReadByte(); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
-		t.Errorf("the page's WebSocket after Sign out: %v (still open)", err)
+		t.Errorf("the page's WebSocket after logout: %v (still open)", err)
 	}
 	probe, _ := http.NewRequest(http.MethodGet, "http://"+address+"/", nil)
 	probe.AddCookie(session)
 	if response, err := noFollow.Do(probe); err != nil || response.StatusCode != http.StatusUnauthorized {
-		t.Errorf("the page's probe after Sign out: %v %v", response.StatusCode, err)
+		t.Errorf("the page's probe after logout: %v %v", response.StatusCode, err)
 	}
 }
 

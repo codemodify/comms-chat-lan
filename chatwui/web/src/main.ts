@@ -28,11 +28,12 @@ let note = ""; // clientd's last status line
 // problem (the words chatclient's Go front ends use)
 let link = { text: "connecting…", problem: false };
 let up = false;
-// the session's end (signed out here or in another tab, the server
-// restarted, the session expired): the page stops connecting for good
+// the session's end (the server restarted, the session idle or past its
+// lifetime): the page stops connecting for good
 let ended = false;
 // whether sign-in is on (GET /sign-in says; off by default): off, there is
-// no session, so no Sign out, and nothing ends the page
+// no session, and nothing ends the page (no Sign out in either mode: the
+// owner, 2026-11-14)
 let signIn = false;
 const stopping = new AbortController();
 let connection: Connection | undefined;
@@ -992,7 +993,8 @@ What it does do:
     any user account on this machine can open it. Turned on ("signIn":
     true in comms-chat-lan-client-wui.json, or --sign-in), it is yours
     alone: it opens from a link good once, for ten minutes, which this
-    browser exchanges for a session of its own, and Sign out ends it.
+    browser exchanges for a session of its own, which ends after 12
+    hours unused or 7 days at most.
 
   • comms-chat-lan-clientd's socket is yours alone, and its web socket
     wants a token only you may read: this page's server presents it, the
@@ -1304,8 +1306,8 @@ function endSession(): void {
 	document.title = "Session ended — comms-chat-lan";
 }
 
-// askSignIn asks the server whether sign-in is on, and offers Sign out if
-// so; a 401 is a session already over.
+// askSignIn asks the server whether sign-in is on, so that the page's end
+// is noticed only then; a 401 is a session already over.
 async function askSignIn(): Promise<void> {
 	try {
 		const answer = await fetch("/sign-in", { cache: "no-store", redirect: "manual", credentials: "same-origin" });
@@ -1316,22 +1318,11 @@ async function askSignIn(): Promise<void> {
 		}
 		if (!answer.ok) return;
 		signIn = ((await answer.json()) as { on: boolean }).on === true;
-		$("sign-out").hidden = !signIn;
 	} catch {
-		// the server itself is away: Sign out stays hidden
+		// the server itself is away: sign-in taken as off
 	}
 }
 void askSignIn();
-
-// Sign out sends the logout (POST /logout, same origin, as the server's
-// origin check wants) and shows the notice on the click, not after the
-// answer. keepalive lets the request outlive the tab, closed right after.
-// A logout that fails leaves the page ended all the same: the person asked
-// to leave, and the page has given up its connection.
-$("sign-out").addEventListener("click", () => {
-	void fetch("/logout", { method: "POST", credentials: "same-origin", redirect: "manual", cache: "no-store", keepalive: true }).catch(() => undefined);
-	endSession();
-});
 
 function start(): void {
 	drawStatus();
