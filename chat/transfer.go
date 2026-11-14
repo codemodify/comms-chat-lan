@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"goframework.io/vfs"
 	disk "goframework.io/vfs-source-disk"
 )
 
@@ -95,19 +96,18 @@ func SafeBaseName(name string) string {
 	return ClipRunes(out, 120)
 }
 
-// UniquePath is dir/name, with " (2)", " (3)" and so on appended until it
-// names a file that does not exist. An incoming file never overwrites
-// something already on disk.
+// UniquePath is dir/name, or its numbered name (goframework vfs.AutoName,
+// the suite's: photo-01.png, photo-02.png…) when that is taken, the first
+// that names no file. An incoming file never overwrites something already
+// on disk.
 func UniquePath(dir, name string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	ext := filepath.Ext(name)
-	stem := strings.TrimSuffix(name, ext)
-	for i := 1; i < 1000; i++ {
+	for i := 0; i <= vfs.MaxAutoNumber; i++ {
 		candidate := filepath.Join(dir, name)
-		if i > 1 {
-			candidate = filepath.Join(dir, fmt.Sprintf("%s (%d)%s", stem, i, ext))
+		if i > 0 {
+			candidate = filepath.Join(dir, vfs.AutoName(name, false, i))
 		}
 		f, err := os.OpenFile(candidate, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err == nil {

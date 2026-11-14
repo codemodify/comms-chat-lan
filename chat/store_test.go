@@ -303,7 +303,7 @@ func TestAcceptedFileNeverOverwritesAnExistingOne(t *testing.T) {
 	if first == second {
 		t.Fatalf("both transfers landed on %s", first)
 	}
-	if filepath.Base(second) != "photo (2).png" {
+	if filepath.Base(second) != "photo-01.png" {
 		t.Fatalf("second file is %q", filepath.Base(second))
 	}
 }

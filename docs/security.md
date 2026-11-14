@@ -110,7 +110,7 @@ When it does:
 * an incoming name is reduced to a single path component with control
   characters removed: `../../../.bashrc` becomes `bashrc`, `/etc/passwd`
   becomes `passwd`, a name that is nothing but dots becomes `file`.
-* an existing file is never overwritten — a clash becomes `photo (2).png`.
+* an existing file is never overwritten — a clash becomes `photo-01.png` (the suite's numbered name, goframework vfs.AutoName).
 * more bytes than the offer claimed are refused, by the server on the way
   through and by the receiver on arrival, so a "small" file cannot fill a
   disk; a file over 2 GiB is refused outright.
