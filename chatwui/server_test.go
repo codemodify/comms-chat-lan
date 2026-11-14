@@ -101,6 +101,7 @@ func TestTheSession(t *testing.T) {
 	}))
 	defer daemon.Close()
 	web, err := New(Config{
+		SignIn: true,
 		Daemon: "ws://" + daemon.Listener.Addr().String() + "/clients",
 		Page:   page,
 		Listen: address,
@@ -148,7 +149,7 @@ func TestTheSession(t *testing.T) {
 	if again, err := http.Get(link); err != nil || again.StatusCode != http.StatusUnauthorized {
 		t.Errorf("the link again: %v %v", again.StatusCode, err)
 	}
-	other, _ := New(Config{Daemon: "ws://127.0.0.1:1/clients", Page: page, Listen: address})
+	other, _ := New(Config{SignIn: true, Daemon: "ws://127.0.0.1:1/clients", Page: page, Listen: address})
 	if foreign, _ := other.Link("http://" + address + "/"); foreign != "" {
 		if response, err := http.Get(foreign); err != nil || response.StatusCode != http.StatusUnauthorized {
 			t.Errorf("a link signed with another key: %v %v", response.StatusCode, err)
@@ -236,7 +237,7 @@ func TestClientdWantsItsToken(t *testing.T) {
 		"no token":         {nil, http.StatusUnauthorized},
 		"a wrong token":    {func() (string, error) { return "guessed-guessed-guessed-guessed-guessed", nil }, http.StatusUnauthorized},
 	} {
-		web, err := New(Config{Daemon: daemon, Page: frontend.Files, Listen: address, Token: c.token})
+		web, err := New(Config{SignIn: true, Daemon: daemon, Page: frontend.Files, Listen: address, Token: c.token})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -295,7 +296,7 @@ func TestThePageSignsOut(t *testing.T) {
 	script, _ := frontend.Files.ReadFile("app.js")
 	text := string(index)
 	for _, needed := range []string{
-		`<button type="button" class="quiet" id="sign-out" title="End this browser's session">Sign out</button>`,
+		`<button type="button" class="quiet" id="sign-out" title="End this browser's session" hidden>Sign out</button>`,
 		`<section id="session-ended" role="alert" aria-labelledby="ended-title" hidden>`,
 		`<h1 id="ended-title">Session ended</h1>`,
 		"<p>This page's session has ended. To open a new one, run <code>comms-chat-lan-client-wui open</code> in a terminal.</p>",
@@ -307,7 +308,7 @@ func TestThePageSignsOut(t *testing.T) {
 	if strings.Contains(text, `action="/logout"`) {
 		t.Error("Sign out is still a form that leaves the page")
 	}
-	for _, needed := range []string{`"/logout"`, `"sign-out"`, `"session-ended"`, `"opaqueredirect"`} {
+	for _, needed := range []string{`"/logout"`, `"sign-out"`, `"session-ended"`, `"opaqueredirect"`, `"/sign-in"`, `.on===!0`} {
 		if !strings.Contains(string(script), needed) {
 			t.Errorf("app.js lacks %s", needed)
 		}
@@ -321,7 +322,17 @@ func TestThePageSignsOut(t *testing.T) {
 	if strings.Contains(string(script), `await fetch("/logout"`) {
 		t.Errorf("app.js's Sign out waits for the logout's answer")
 	}
+	// Sign out is hidden until GET /sign-in says sign-in is on (off by
+	// default, the owner 2026-11-14), and with it off nothing ends the
+	// page: endSession does nothing unless sign-in is on
+	if !endsOnlySignedIn.MatchString(string(script)) {
+		t.Errorf("app.js's endSession is not held back with sign-in off")
+	}
 }
+
+// endsOnlySignedIn is endSession's start in the minified app.js: nothing
+// done when the page has ended already or sign-in is off.
+var endsOnlySignedIn = regexp.MustCompile(`function \w+\(\)\{if\(!\(\w+\|\|!\w+\)\)\{\w+=!0,`)
 
 // signOutAtOnce is Sign out's click handler in the minified app.js: the
 // logout fetched with keepalive, its promise's failure dropped, then a call
@@ -346,6 +357,7 @@ func TestSignOutClosesThePagesConnection(t *testing.T) {
 	daemon := httptest.NewServer(accept)
 	defer daemon.Close()
 	web, err := New(Config{
+		SignIn: true,
 		Daemon: "ws://" + daemon.Listener.Addr().String() + "/clients",
 		Page:   page,
 		Listen: address,
@@ -416,7 +428,7 @@ func TestTheBrowsersAuthorizationStaysHere(t *testing.T) {
 		http.Error(w, "no", http.StatusUnauthorized)
 	}))
 	defer daemon.Close()
-	web, err := New(Config{Daemon: "ws://" + daemon.Listener.Addr().String() + "/clients", Page: page, Listen: address})
+	web, err := New(Config{SignIn: true, Daemon: "ws://" + daemon.Listener.Addr().String() + "/clients", Page: page, Listen: address})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -484,7 +496,7 @@ func TestThePageHearsWhyClientdIsNotThere(t *testing.T) {
 	address := "127.0.0.1:47775"
 	var tries atomic.Int32
 	failing := errors.New("comms-chat-lan-clientd not found next to this program or on PATH")
-	web, err := New(Config{Daemon: "ws://127.0.0.1:1/clients", Page: page, Listen: address,
+	web, err := New(Config{SignIn: true, Daemon: "ws://127.0.0.1:1/clients", Page: page, Listen: address,
 		Ensure: func(_ context.Context, starting func()) error {
 			starting()
 			if tries.Add(1) == 1 {
@@ -537,7 +549,7 @@ func TestThePageHearsWhyClientdIsNotThere(t *testing.T) {
 		t.Fatalf("tried %d times", tries.Load())
 	}
 
-	none, err := New(Config{Daemon: "ws://127.0.0.1:1/clients", Page: page, Listen: address})
+	none, err := New(Config{SignIn: true, Daemon: "ws://127.0.0.1:1/clients", Page: page, Listen: address})
 	if err != nil {
 		t.Fatal(err)
 	}

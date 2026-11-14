@@ -31,6 +31,9 @@ let up = false;
 // the session's end (signed out here or in another tab, the server
 // restarted, the session expired): the page stops connecting for good
 let ended = false;
+// whether sign-in is on (GET /sign-in says; off by default): off, there is
+// no session, so no Sign out, and nothing ends the page
+let signIn = false;
 const stopping = new AbortController();
 let connection: Connection | undefined;
 
@@ -985,9 +988,11 @@ What it does do:
 
   • Nothing is written to disk from a file offer until you accept it.
 
-  • This page is yours alone: it opened from a link good once, for ten
-    minutes, which this browser exchanged for a session of its own; no
-    other site's page can reach it, and Sign out ends the session.
+  • No other site's page can reach this page. Sign-in is off by default:
+    any user account on this machine can open it. Turned on ("signIn":
+    true in comms-chat-lan-client-wui.json, or --sign-in), it is yours
+    alone: it opens from a link good once, for ten minutes, which this
+    browser exchanges for a session of its own, and Sign out ends it.
 
   • comms-chat-lan-clientd's socket is yours alone, and its web socket
     wants a token only you may read: this page's server presents it, the
@@ -1268,6 +1273,7 @@ async function checkDaemon(): Promise<void> {
 // answer, or none (the server away), means the connection is merely down,
 // and reconnecting goes on.
 async function sessionOver(): Promise<boolean> {
+	if (!signIn) return false; // no session to be over
 	try {
 		const answer = await fetch("/", { cache: "no-store", redirect: "manual", credentials: "same-origin" });
 		return answer.status === 401 || answer.status === 403 || answer.type === "opaqueredirect";
@@ -1280,7 +1286,7 @@ async function sessionOver(): Promise<boolean> {
 // asking, and the notice that says how to get a new session in place of
 // the chat (and of any "connecting…").
 function endSession(): void {
-	if (ended) return;
+	if (ended || !signIn) return;
 	ended = true;
 	up = false;
 	stopping.abort();
@@ -1297,6 +1303,25 @@ function endSession(): void {
 	$("session-ended").hidden = false;
 	document.title = "Session ended — comms-chat-lan";
 }
+
+// askSignIn asks the server whether sign-in is on, and offers Sign out if
+// so; a 401 is a session already over.
+async function askSignIn(): Promise<void> {
+	try {
+		const answer = await fetch("/sign-in", { cache: "no-store", redirect: "manual", credentials: "same-origin" });
+		if (answer.status === 401 || answer.type === "opaqueredirect") {
+			signIn = true;
+			endSession();
+			return;
+		}
+		if (!answer.ok) return;
+		signIn = ((await answer.json()) as { on: boolean }).on === true;
+		$("sign-out").hidden = !signIn;
+	} catch {
+		// the server itself is away: Sign out stays hidden
+	}
+}
+void askSignIn();
 
 // Sign out sends the logout (POST /logout, same origin, as the server's
 // origin check wants) and shows the notice on the click, not after the

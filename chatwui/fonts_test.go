@@ -20,7 +20,7 @@ func TestThePagesFonts(t *testing.T) {
 	server := httptest.NewUnstartedServer(nil)
 	address := server.Listener.Addr().String()
 	page := fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}, "app.js": {Data: []byte("export {}")}}
-	web, err := New(Config{Daemon: "ws://127.0.0.1:1/clients", Page: page, Listen: address})
+	web, err := New(Config{SignIn: true, Daemon: "ws://127.0.0.1:1/clients", Page: page, Listen: address})
 	if err != nil {
 		t.Fatal(err)
 	}

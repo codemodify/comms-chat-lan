@@ -4,14 +4,20 @@
 // interface by default, and passes the page's connection on to clientd's
 // WebSocket. It never touches the LAN itself, and holds no state.
 //
-//	comms-chat-lan-client-wui         # prints the page's link on a terminal; starts clientd when it is not running
-//	comms-chat-lan-client-wui link    # a new link, while it runs
-//	comms-chat-lan-client-wui open    # a new link, opened in the default browser
+//	comms-chat-lan-client-wui         # prints the page's address on a terminal; starts clientd when it is not running
+//	comms-chat-lan-client-wui link    # prints the page's address (a new link with sign-in on)
+//	comms-chat-lan-client-wui open    # opens it in the default browser
 //
-// The page is for the person given its link: a launch link, good once, for
-// ten minutes, which the browser exchanges for a session
-// (goframework.io/networking-http-server's Launch, goframework R112). The
-// links are signed with the key in comms-chat-lan-client-wui.key beside
+// Sign-in is off by default (the owner, 2026-11-14): the page is at
+// http://127.0.0.1:47775/ for every user account on the machine, while
+// the Hosts and Origins checks keep other sites' pages out. With
+// "signIn": true in comms-chat-lan-client-wui.json in the user's config
+// folder for "comms-chat-lan" (COMMS_CHAT_LAN_CLIENT_WUI_SIGNIN=true), or
+// --sign-in, the page is for the person given its link: a launch link,
+// good once, for ten minutes, which the browser exchanges for a session
+// (goframework.io/networking-http-server's Launch, goframework R112), with
+// Sign out on the page; link and open give a new one (give them
+// --sign-in too when the server was given it). The links are signed with the key in comms-chat-lan-client-wui.key beside
 // clientd's socket, which only the user may read; the page reaches clientd
 // with the token in comms-chat-lan-clientd.token beside it, which this
 // server presents and the page never sees.
@@ -25,6 +31,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -36,9 +43,12 @@ import (
 	app "goframework.io/app-as-service"
 	"goframework.io/app-spec/protocol/transport"
 	"goframework.io/cliflags"
+	config "goframework.io/config-json"
+	source "goframework.io/config-source-file"
 	logconfig "goframework.io/logging-config"
 	httpserver "goframework.io/networking-http-server"
 	open "goframework.io/system-open"
+	disk "goframework.io/vfs-source-disk"
 )
 
 // Name names the program.
@@ -56,6 +66,28 @@ type Flags struct {
 	Socket  string `flagName:"socket" flagDescription:"clientd's socket, beside which its token and the links' key are (default: comms-chat-lan-clientd.sock in $XDG_RUNTIME_DIR)"`
 	Token   string `flagName:"token" flagDescription:"The token clientd admits this server by, for a clientd whose token file is not beside the socket (default: that file's)"`
 	Verbose bool   `flagName:"verbose" flagShortName:"v" flagDescription:"Log every problem passing a page's connection on"`
+	SignIn  bool   `flagName:"sign-in" flagDescription:"Turn on the launch link's sign-in: off by default, any user account on this machine reaches the page (\"signIn\": true in comms-chat-lan-client-wui.json turns it on too)"`
+}
+
+// FileConfig is comms-chat-lan-client-wui.json, in the user's config
+// folder for "comms-chat-lan"; the environment's
+// COMMS_CHAT_LAN_CLIENT_WUI_* override it.
+type FileConfig struct {
+	// SignIn turns on the launch link's sign-in (--sign-in does too): off
+	// by default, any user account on this machine reaches the page; on,
+	// only the person given a link, who can sign out. Turn it on where
+	// the machine's other accounts are not trusted.
+	SignIn bool `json:"signIn,omitempty"`
+}
+
+// loadFileConfig reads FileConfig from folder (none there: the defaults).
+func loadFileConfig(folder string) (FileConfig, error) {
+	var settings FileConfig
+	_, err := config.Load(&settings,
+		source.Open(filepath.Join(folder, Name+".json")),
+		source.Environment("COMMS_CHAT_LAN_CLIENT_WUI"),
+	)
+	return settings, err
 }
 
 func main() {
@@ -82,6 +114,21 @@ func main() {
 type settings struct {
 	Flags
 	hosts []string
+}
+
+// withFile turns sign-in on when the config file (or the environment)
+// does.
+func (thisRef settings) withFile() (settings, error) {
+	places, err := disk.UserPlaces("comms-chat-lan")
+	if err != nil {
+		return thisRef, err
+	}
+	file, err := loadFileConfig(places.Config)
+	if err != nil {
+		return thisRef, err
+	}
+	thisRef.SignIn = thisRef.SignIn || file.SignIn
+	return thisRef, nil
 }
 
 func settingsOf(invocation *cliflags.Invocation) settings {
@@ -122,7 +169,10 @@ func (thisRef settings) token() func() (string, error) {
 }
 
 func serve(invocation *cliflags.Invocation) error {
-	given := settingsOf(invocation)
+	given, err := settingsOf(invocation).withFile()
+	if err != nil {
+		return err
+	}
 	var (
 		listener net.Listener
 		web      *httpserver.Server
@@ -154,7 +204,7 @@ func serve(invocation *cliflags.Invocation) error {
 				}
 			}
 			handler, err := chatwui.New(chatwui.Config{Daemon: given.Daemon, Page: frontend.Files, Log: logf,
-				Listen: given.Listen, Hosts: given.hosts, Key: key, Token: given.token(), Ensure: ensure})
+				Listen: given.Listen, Hosts: given.hosts, Key: key, Token: given.token(), Ensure: ensure, SignIn: given.SignIn})
 			if err != nil {
 				return err
 			}
@@ -170,7 +220,11 @@ func serve(invocation *cliflags.Invocation) error {
 				if err != nil {
 					return err
 				}
-				fmt.Printf("%s: open %s (good once, for ten minutes; %s link gives another)\n", Name, link, Name)
+				if given.SignIn {
+					fmt.Printf("%s: open %s (good once, for ten minutes; %s link gives another)\n", Name, link, Name)
+				} else {
+					fmt.Printf("%s: open %s\n", Name, link)
+				}
 			} else {
 				a.Log.Infof("for the page's link, run %s link (or %s open)", Name, Name)
 			}
@@ -199,29 +253,50 @@ func launchKey(socket string) ([]byte, error) {
 // giveLink prints a new launch link, or opens it in the default browser
 // through a page beside the socket that sends the browser on, so that the
 // link is never on a command line other users of the machine may read
-// (xdg-open's, the browser's).
+// (xdg-open's, the browser's). With sign-in off, the page's plain address,
+// printed or opened as it is: it holds no secret.
 func giveLink(opening bool) func(*cliflags.Invocation) error {
 	return func(invocation *cliflags.Invocation) error {
-		given := settingsOf(invocation)
-		key, err := launchKey(given.Socket)
+		given, err := settingsOf(invocation).withFile()
 		if err != nil {
 			return err
 		}
-		link, err := httpserver.LaunchLink(key, pageAddress(given.Listen))
-		if err != nil {
-			return err
-		}
-		if !opening {
-			fmt.Println(link)
-			return nil
-		}
-		page, err := writeOpenPage(chat.RuntimeFile(given.Socket, Name+"-open.html"), link)
-		if err != nil {
-			return err
-		}
-		return open.File(page)
+		return give(opening, given)
 	}
 }
+
+// give prints or opens the page's link for given.
+func give(opening bool, given settings) error {
+	if !given.SignIn {
+		address := pageAddress(given.Listen)
+		if !opening {
+			fmt.Println(address)
+			return nil
+		}
+		return openAddress(address)
+	}
+	key, err := launchKey(given.Socket)
+	if err != nil {
+		return err
+	}
+	link, err := httpserver.LaunchLink(key, pageAddress(given.Listen))
+	if err != nil {
+		return err
+	}
+	if !opening {
+		fmt.Println(link)
+		return nil
+	}
+	page, err := writeOpenPage(chat.RuntimeFile(given.Socket, Name+"-open.html"), link)
+	if err != nil {
+		return err
+	}
+	return open.File(page)
+}
+
+// openAddress opens the page's plain address in the default browser; a
+// variable, for tests.
+var openAddress = func(address string) error { return open.URI(address, "http") }
 
 // writeOpenPage writes page, only the user may read it, a page refreshing
 // to link at once.

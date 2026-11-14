@@ -76,15 +76,22 @@ status bar, and the web UI tries again whenever the page asks. A front
 end given another `-socket` starts clientd on that socket; the web UI
 starts only the default clientd (no `--daemon`).
 
-The web page is yours alone. `comms-chat-lan-client-wui` prints a link
-when started on a terminal, good once, for ten minutes; the browser that
-opens it gets a session of its own (12 hours idle, 7 days at most), and
-**Sign out** (in the page's header) ends it. A page whose session is
-over (signed out, here or in another tab, expired, or the program
-restarted) stops reconnecting and says so, with the command for a new
-one. While it runs, `comms-chat-lan-client-wui link`
-prints another, `comms-chat-lan-client-wui open` opens one in your
-browser. It serves 127.0.0.1:47775 and reaches the client daemon's
+The web page's sign-in is **off by default**: `comms-chat-lan-client-wui
+open` opens `http://127.0.0.1:47775/` (`link` prints it), and every user
+account on this machine can reach the page, and through it your chat. No
+other site's page can reach it either way. Turn sign-in on where the
+machine's other accounts are not trusted (a shared machine): `"signIn":
+true` in `~/.config/comms-chat-lan/comms-chat-lan-client-wui.json` (or
+`COMMS_CHAT_LAN_CLIENT_WUI_SIGNIN=true`, or `--sign-in`). The page is
+then yours alone: `comms-chat-lan-client-wui` prints a link when started
+on a terminal, good once, for ten minutes; the browser that opens it gets
+a session of its own (12 hours idle, 7 days at most), and **Sign out**
+(in the page's header, shown only with sign-in on) ends it. A page whose
+session is over (signed out, here or in another tab, expired, or the
+program restarted) stops reconnecting and says so, with the command for
+a new one. While it runs, `comms-chat-lan-client-wui link` prints
+another, `comms-chat-lan-client-wui open` opens one in your browser (give
+them `--sign-in` too when the setting is not in the file). It serves 127.0.0.1:47775 and reaches the client daemon's
 WebSocket at 127.0.0.1:47774 (`--listen`, `--daemon`; give the daemon
 the same address with `--wui`).
 
@@ -237,9 +244,10 @@ nothing is written to your disk from a file offer until you accept it,
 and then only under a fresh name inside your download directory; the
 client daemon's socket is mode 0600 in a folder only you may enter, and
 its WebSocket wants the token in a file only you may read, so another
-user on the machine cannot read your history or send as you; the web page
-is behind a link good once and a session of the browser that opened it,
-and no other site's page can reach it.
+user on the machine cannot read your history or send as you through
+clientd; no other site's page can reach the web page, and with sign-in on
+(off by default) it is behind a link good once and a session of the
+browser that opened it; off, the machine's other accounts can open it.
 
 The full position, including what the SHA-256 on a file transfer is and
 what it is not, is in [docs/security.md](docs/security.md). It is short

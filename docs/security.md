@@ -188,11 +188,22 @@ as in the suite's other daemons.
 Another user on the same machine cannot read your history or send
 messages as you.
 
-### The web page is yours alone too
+### The web page, and its sign-in (off by default)
 
-`comms-chat-lan-client-wui` serves the page on the loopback interface and
-treats every request as a stranger's until it shows a session
-(goframework.io/networking-http-server's Launch): the person opens a link
+`comms-chat-lan-client-wui` serves the page on the loopback interface,
+which every account on the machine reaches. **Its sign-in is off by
+default** (the owner, 2026-11-14): any user account on this machine that
+opens `http://127.0.0.1:47775/` reaches the page, and through it your
+chat, as you. The checks below against other sites (its own names, its
+own page's WebSocket) stay on either way. Turn sign-in on where the
+machine's other accounts are not trusted: `"signIn": true` in
+`~/.config/comms-chat-lan/comms-chat-lan-client-wui.json`,
+`COMMS_CHAT_LAN_CLIENT_WUI_SIGNIN=true`, or `--sign-in` (on the server,
+and on `link`/`open` when the setting is not in the file).
+
+With it on, the server treats every request as a stranger's until it
+shows a session (goframework.io/networking-http-server's Launch): the
+person opens a link
 the program printed on their terminal (or opened through a 0600 page
 beside the socket), good once, for ten minutes, signed with a key only
 they may read; the browser exchanges it for a cookie (HttpOnly,
