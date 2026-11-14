@@ -395,3 +395,6 @@ in with 38b822d (the icon commit). Checked: `go list -deps` and
 `-deps -test ./...` name no golang.org/x/image or go-text; vet linux,
 windows, darwin, freebsd; `go test -race`, one package at a time (offscreen
 backend, short TMPDIR as above): all pass.
+
+## 2026-11-13 night: the suite's auto-names (R210)
+- 6633199: a received file whose name is taken lands as `photo-01.png`, then `photo-02.png` (goframework `vfs.AutoName`, the owner's rule for the suite; it was "photo (2).png"). chat/transfer.go UniquePath; docs/security.md. Checked: `go test -race ./...`, vet on linux, windows, darwin, freebsd (at 6633199's files; another session's encrypted-transport work, R203, was uncommitted in the tree then). The footprint baseline was not recorded again: that work in flight changes comms-chat-lan-server.
