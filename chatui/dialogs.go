@@ -207,20 +207,23 @@ This is a LAN application, and it is honest about what that means.
 
 What it does NOT do:
 
-  • It does not encrypt anything. Messages and files cross the network in
-    plain sight. Anyone who can watch this network — another machine on
-    the same wifi, whoever runs the switch — can read every word.
+  • It does not authenticate people. Enrolment with the server is open:
+    whoever can reach it is in. A name and a colour are whatever the
+    client claiming them says they are, and nothing stops somebody
+    calling themselves by your colleague's name.
 
-  • It does not authenticate anybody. Enrolment with the server is open:
-    whoever can reach it is in. A name, a colour and an identity are
-    whatever the client claiming them says they are, and nothing stops
-    somebody calling themselves by your colleague's name.
-
-  • It does not protect you from the network. Anyone who can reach the
-    server can join every room, be sent your one-to-one messages if they
-    claim the right identity, and offer you files.
+  • It does not hide anything from whoever runs the server: every
+    message passes through it and is stored there in plain text.
 
 What it does do:
+
+  • Everything between this machine and the server is encrypted
+    (TLS 1.3). Each end has a key of its own, kept in its data folder;
+    each pins the other's the first time they meet. A server that comes
+    back with another key, or another server in its place, is refused
+    and the window says so, until you compare the keys (Help >
+    Fingerprints) and accept the new one. A client's id is its key's:
+    another key cannot speak as it.
 
   • Nothing leaves this machine until you send it, and then it goes to
     one server on your own network. There is no account and no cloud.
@@ -241,7 +244,8 @@ What it does do:
     or corrupted transfer. It is not a security check: somebody who can
     change the bytes can change the checksum with them.
 
-Treat it the way you would treat talking out loud in the same room.
+Treat it like a conversation in the office: private from the network, not
+from whoever runs the server.
 `))
 }
 
@@ -249,8 +253,9 @@ func (s *session) showAbout() {
 	st, err := s.cli.Status()
 	body := "comms-chat-lan\n\nLAN chat with one server and no accounts.\nBuilt on goframework.io's desktop-ui — https://goframework.io\n"
 	if err == nil {
-		body += fmt.Sprintf("\ndaemon      %s\nserver      %s (%s)\ndiscovery   %s\nstorage     %s\nyour id     %s\n",
-			st.Version, st.Server, connectedWord(st.Connected), st.Discovery, storageName(st.DataDir), st.Self.ID)
+		body += fmt.Sprintf("\ndaemon      %s\nserver      %s (%s)\ndiscovery   %s\nstorage     %s\nyour id     %s\nyour key    %s\nserver key  %s\n",
+			st.Version, st.Server, connectedWord(st.Connected), st.Discovery, storageName(st.DataDir), st.Self.ID,
+			chat.OrNone(st.Fingerprint, "not loaded yet"), chat.OrNone(st.ServerKey, "no server met yet"))
 	}
 	body += "\nThe server announces itself with a UDP beacon of this application's own,\nnot mDNS: this application's clients can find it, and avahi-browse cannot."
 	s.showText("About", body)

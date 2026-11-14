@@ -35,7 +35,7 @@
     body {
       background: var(--bg); color: var(--text);
       font: 15px/1.45 "GoFramework UI", Cantarell, system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
-      display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow: hidden;
+      display: grid; grid-template-rows: auto auto 1fr auto; height: 100vh; overflow: hidden;
     }
     button, input, select, textarea { font: inherit; color: inherit; }
     button {
@@ -118,6 +118,8 @@
 
     .offer { display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: var(--warn-bg); color: var(--warn-text); flex-wrap: wrap; }
     .offer span { flex: 1 1 200px; }
+    #keychange { font-weight: 600; }
+    #key-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 
     .composer { display: flex; gap: 8px; padding: 8px 14px 12px; border-top: 1px solid var(--line); align-items: flex-end; }
     .composer textarea {
@@ -188,6 +190,13 @@
       <button type="button" class="quiet" id="sign-out" title="End this browser's session">Sign out</button>
     </nav>
   </header>
+
+  <div id="keychange-slot">
+    <div class="offer" id="keychange" role="alert" hidden>
+      <span id="keychange-text"></span>
+      <button type="button" class="primary" id="keychange-compare">Compare keys…</button>
+    </div>
+  </div>
 
   <main>
     <section class="side" aria-labelledby="convs-title">
@@ -304,12 +313,24 @@
     </div>
   </dialog>
 
+  <dialog id="dlg-key" aria-labelledby="key-title">
+    <div class="content">
+      <h2 id="key-title"></h2>
+      <pre id="key-body" tabindex="0"></pre>
+      <div class="buttons">
+        <button type="button" id="key-accept">Accept the new key</button>
+        <button type="button" class="primary" id="key-later" data-close>Not now</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="dlg-help" aria-labelledby="help-title">
     <div class="content">
       <h2 id="help-title">Help</h2>
       <div class="buttons" style="justify-content:flex-start">
         <button type="button" id="help-keys">Keyboard shortcuts</button>
         <button type="button" id="help-security">Security and privacy</button>
+        <button type="button" id="help-fingerprints">Fingerprints</button>
         <button type="button" id="help-about">About</button>
       </div>
       <div class="buttons"><button type="button" data-close>Close</button></div>

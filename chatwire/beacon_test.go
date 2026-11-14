@@ -28,7 +28,7 @@ func TestAClientFindsAServerOverMulticast(t *testing.T) {
 		}
 	}
 	server := newBeacon()
-	server.Update(Announcement{ID: serverID, Name: "the office", Port: 47772})
+	server.Update(Announcement{ID: serverID, Name: "the office", Port: 47772, Key: strings.Repeat("0f", 32)})
 	client := newBeacon() // never calls Update: it only listens
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -129,7 +129,7 @@ func TestAServerIgnoresItsOwnAnnouncements(t *testing.T) {
 		Group: "239.192.77.201", Port: 47798, Loopback: true,
 		Interval: 50 * time.Millisecond, Expiry: time.Second,
 	}
-	b.Update(Announcement{ID: ServerID(strings.Repeat("c", 32)), Name: "solo", Port: 47772})
+	b.Update(Announcement{ID: ServerID(strings.Repeat("c", 32)), Name: "solo", Port: 47772, Key: strings.Repeat("0f", 32)})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 700*time.Millisecond)
 	defer cancel()

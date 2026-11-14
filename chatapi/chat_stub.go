@@ -25,6 +25,7 @@ type chatStub struct{ caller protocol.Caller }
 func init() {
 	protocol.RegisterMethods[Chat](
 		protocol.Method{Name: "AcceptFile", Func: Chat.AcceptFile},
+		protocol.Method{Name: "AcceptServerKey", Func: Chat.AcceptServerKey},
 		protocol.Method{Name: "Block", Func: Chat.Block},
 		protocol.Method{Name: "Conversation", Func: Chat.Conversation},
 		protocol.Method{Name: "Conversations", Func: Chat.Conversations},
@@ -164,4 +165,8 @@ func (thisRef chatStub) SetNotifyPrefs(ctx context.Context, in chat.NotifyPrefs)
 	var out chat.NotifyPrefs
 	err := thisRef.caller.Invoke(ctx, chatAPI+".SetNotifyPrefs", in, &out)
 	return out, err
+}
+
+func (thisRef chatStub) AcceptServerKey(ctx context.Context, in AcceptKey) error {
+	return thisRef.caller.Invoke(ctx, chatAPI+".AcceptServerKey", in, nil)
 }

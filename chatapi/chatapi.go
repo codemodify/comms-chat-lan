@@ -31,7 +31,7 @@ import (
 //go:generate go run goframework.io/app-plugin/stub -typescript ../chatwui/web/src/chatapi.ts -client app-client-typescript -events Chat=ChatEvents Chat
 
 // Version is the API's version.
-const Version = "1.0.0"
+const Version = "1.1.0"
 
 // Chat is offered by comms-chat-lan-clientd to its front ends.
 type Chat interface {
@@ -88,6 +88,17 @@ type Chat interface {
 	NotifyPrefs(ctx context.Context) (chat.NotifyPrefs, error)
 	// SetNotifyPrefs changes it, for every front end.
 	SetNotifyPrefs(ctx context.Context, prefs chat.NotifyPrefs) (chat.NotifyPrefs, error)
+	// AcceptServerKey accepts the key of the server Status' KeyChange
+	// names, pinning it, so the next connection goes ahead: Key must be
+	// the fingerprint the front end showed (KeyChange.Presented), so a
+	// key changed again meanwhile is not accepted unseen.
+	AcceptServerKey(ctx context.Context, accept AcceptKey) error
+}
+
+// AcceptKey is AcceptServerKey's input.
+type AcceptKey struct {
+	Server string `json:"server"`
+	Key    string `json:"key"`
 }
 
 // Block is Block's input.

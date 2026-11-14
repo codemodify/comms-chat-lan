@@ -7,7 +7,7 @@
 
 import { connect, NotConnectedError, RefusedError, RemoteError, type Connection, type Status } from "app-client-typescript";
 import { chatEvents, newChat } from "./chatapi.ts";
-import type { Chat, Conversation, DaemonStatus, Event, Identity, Message, NotifyPrefs, Peer, Transfer } from "./chatapi.ts";
+import type { Chat, Conversation, DaemonStatus, Event, Identity, KeyChange, Message, NotifyPrefs, Peer, Transfer } from "./chatapi.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -523,14 +523,90 @@ function drawStatus(): void {
 		who.className = "problem";
 		people.textContent = "";
 		third.textContent = "";
+		drawKeyChange();
 		return;
 	}
 	who.className = "";
 	who.textContent = self ? `${self.nick} — ${presenceWord(self.presence)}` : "";
 	const online = peers.filter((p) => presenceWord(p.presence) !== "offline").length;
 	people.textContent = peers.length ? `${online} here of ${peers.length} known` : "nobody else here yet";
-	third.textContent = note || "not encrypted — LAN only";
+	third.textContent = status?.keyChange ? "the server's key changed: refused until you accept it" : note || "encrypted (TLS 1.3), keys pinned";
+	third.className = status?.keyChange ? "problem" : "";
 	drawMe();
+	drawKeyChange();
+}
+
+// --- the keys: the server refused for its key, and both fingerprints (the GUI's
+// and the terminal's words, chat/keytext.go) ---------------------------------------
+
+function keyChangeHeadline(change: KeyChange): string {
+	return change.previous ? "Warning: another server answered in place of yours." : "Warning: the server's key changed.";
+}
+
+function keyChangeText(change: KeyChange): string {
+	const short = (id: string) => id.slice(0, 8);
+	let text = change.previous
+		? `A server this machine has never met (${short(change.server)}) answered at ${change.address}, in place of the one it was with (${short(change.previous)}).\n\n` +
+			`Your server's key:\n  ${change.pinned}\nThe key that answered:\n  ${change.presented}\n\n`
+		: `The server ${short(change.server)} answered at ${change.address} with another key than the one this machine pinned the first time it met it.\n\n` +
+			`Pinned key:\n  ${change.pinned}\nKey it presented now:\n  ${change.presented}\n\n`;
+	text += "This is someone else pretending to be the server, or the server's key really changed (it was reinstalled, or moved to another machine). " +
+		"Ask whoever runs the server for its key (comms-chat-lan-server prints it when it starts) and compare it with the key that answered, by phone or in person, not through this chat. " +
+		"Accept it only if they are the same. Until then nothing is sent to it.";
+	return text;
+}
+
+function fingerprintsText(st: DaemonStatus | undefined): string {
+	let text = "Everything between this machine and the server is encrypted (TLS 1.3). Each end has a key of its own, kept in its data folder, and each pinned the other's the first time they met.\n\n" +
+		`This machine's key:\n  ${st?.fingerprint || "not loaded yet"}\n\n` +
+		`The server's key:\n  ${st?.serverKey || "no server met yet"}\n\n` +
+		"Compare them with what the server says (comms-chat-lan-server prints its key when it starts), by phone or in person, not through this chat.";
+	if (st?.keyChange) text += `\n\n${keyChangeHeadline(st.keyChange)}\n\n${keyChangeText(st.keyChange)}`;
+	return text;
+}
+
+function drawKeyChange(): void {
+	const change = up ? status?.keyChange : undefined;
+	$("keychange").hidden = !change;
+	if (change) $("keychange-text").textContent = `${keyChangeHeadline(change)} Nothing is sent to it until you accept its key.`;
+}
+
+function showKeyChange(): void {
+	const change = status?.keyChange;
+	if (!change) return;
+	$("key-title").textContent = keyChangeHeadline(change);
+	$("key-body").textContent = keyChangeText(change);
+	$("key-accept").dataset.server = change.server;
+	$("key-accept").dataset.key = change.presented;
+	open("dlg-key", "key-later");
+}
+
+async function acceptKey(): Promise<void> {
+	const accept = $("key-accept");
+	($("dlg-key") as HTMLDialogElement).close();
+	if (!chat) return;
+	try {
+		await chat.AcceptServerKey({ server: accept.dataset.server ?? "", key: accept.dataset.key ?? "" });
+		toast("Accepted the server's new key.");
+	} catch (error) {
+		toast(`The key was not accepted: ${words(error)}`);
+	}
+	await reloadStatus();
+}
+
+async function reloadStatus(): Promise<void> {
+	if (!chat) return;
+	try {
+		status = await chat.Status();
+	} catch {
+		/* the next event reads it again */
+	}
+	drawStatus();
+}
+
+async function showFingerprints(): Promise<void> {
+	await reloadStatus();
+	showText("Fingerprints", fingerprintsText(status));
 }
 
 let toastTimer = 0;
@@ -887,14 +963,22 @@ const securityText = `This is a LAN application, and it is honest about what tha
 
 What it does NOT do:
 
-  • It does not encrypt anything. Messages and files cross the network in
-    plain sight. Anyone who can watch this network can read every word.
-
-  • It does not authenticate anybody. Enrolment with the server is open:
+  • It does not authenticate people. Enrolment with the server is open:
     whoever can reach it is in, and a name and a colour are whatever the
     client claiming them says they are.
 
+  • It does not hide anything from whoever runs the server: every
+    message passes through it and is stored there in plain text.
+
 What it does do:
+
+  • Everything between this machine and the server is encrypted
+    (TLS 1.3). Each end has a key of its own, kept in its data folder;
+    each pins the other's the first time they meet. A server that comes
+    back with another key, or another server in its place, is refused
+    and this page says so, until you compare the keys (Help >
+    Fingerprints) and accept the new one. A client's id is its key's:
+    another key cannot speak as it.
 
   • Nothing leaves this machine until you send it, and then it goes to
     one server on your own network. There is no account and no cloud.
@@ -909,7 +993,8 @@ What it does do:
     wants a token only you may read: this page's server presents it, the
     page never holds it.
 
-Treat it the way you would treat talking out loud in the same room.`;
+Treat it like a conversation in the office: private from the network, not
+from whoever runs the server.`;
 
 async function showAbout(): Promise<void> {
 	let body = "comms-chat-lan\n\nLAN chat with one server and no accounts.\nThe web UI, built on goframework.io — https://goframework.io\n";
@@ -917,7 +1002,8 @@ async function showAbout(): Promise<void> {
 		if (chat) {
 			const st = await chat.Status();
 			body += `\ndaemon      ${st.version}\nserver      ${st.server} (${st.connected ? "connected" : "not connected — showing what this machine already has"})\n` +
-				`discovery   ${st.discovery}\nstorage     ${st.dataDir || "memory (nothing is written to disk)"}\nyour id     ${st.self.id}\nUIs open    ${st.clients}\n`;
+				`discovery   ${st.discovery}\nstorage     ${st.dataDir || "memory (nothing is written to disk)"}\nyour id     ${st.self.id}\nUIs open    ${st.clients}\n` +
+				`your key    ${st.fingerprint || "not loaded yet"}\nserver key  ${st.serverKey || "no server met yet"}\n`;
 		}
 	} catch {
 		/* said without the daemon's part */
@@ -967,7 +1053,7 @@ function onEvent(ev: Event): void {
 			break;
 		case "chat.status":
 			note = ev.text ?? "";
-			drawStatus();
+			void reloadStatus();
 			break;
 	}
 }
@@ -1126,6 +1212,9 @@ $("act-prefs").addEventListener("click", showPreferences);
 $("act-help").addEventListener("click", () => open("dlg-help", "help-keys"));
 $("help-keys").addEventListener("click", () => showText("Keyboard", keysText));
 $("help-security").addEventListener("click", () => showText("Security and privacy", securityText));
+$("help-fingerprints").addEventListener("click", () => void showFingerprints());
+$("keychange-compare").addEventListener("click", showKeyChange);
+$("key-accept").addEventListener("click", () => void acceptKey());
 $("help-about").addEventListener("click", () => void showAbout());
 $("act-read").addEventListener("click", () => void markRead(current).then(() => reloadConvs()));
 $("act-leave").addEventListener("click", leaveRoom);

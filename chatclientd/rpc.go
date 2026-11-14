@@ -11,6 +11,7 @@ import (
 	"goframework.io/app-spec/protocol"
 	"goframework.io/app-spec/protocol/transport"
 	logspec "goframework.io/logging-spec"
+	"goframework.io/networking-connections/pinned"
 )
 
 // clientd's front door: one [Daemon], many front ends, over goframework's
@@ -182,7 +183,20 @@ func (s *service) Status(context.Context) (chat.DaemonStatus, error) {
 		Server: server, Connected: d.Connected(), Discovery: d.Discovery(),
 		Cursor: d.Cursor(), Peers: len(peers), Online: online,
 		Started: d.Started(), DataDir: store.Dir(), Clients: len(s.clients.Clients()),
+		Fingerprint: grouped(d.Fingerprint()), ServerKey: grouped(d.ServerKey()),
+		KeyChange: d.KeyChange(),
 	}, nil
+}
+
+func grouped(key pinned.Fingerprint) string {
+	if key.IsZero() {
+		return ""
+	}
+	return key.Grouped()
+}
+
+func (s *service) AcceptServerKey(_ context.Context, accept chatapi.AcceptKey) error {
+	return s.daemon.AcceptServerKey(accept.Server, accept.Key)
 }
 
 func (s *service) Identity(context.Context) (chat.Identity, error) {

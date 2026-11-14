@@ -41,6 +41,8 @@ type session struct {
 	subtitle  *widgets.Label
 	offerBar  *widgets.FlexBox
 	offerText *widgets.Label
+	keyBar    *widgets.FlexBox
+	keyText   *widgets.Label
 	acceptBtn *widgets.Button
 	declineBt *widgets.Button
 	status    *widgets.StatusBar
@@ -60,6 +62,11 @@ type session struct {
 	// about where this window's messages are going.
 	server    string
 	connected bool
+	// ownKey and serverKey are the fingerprints Status gives, and
+	// keyChange a server refused for its key (keys.go).
+	ownKey    string
+	serverKey string
+	keyChange *chat.KeyChange
 	// titled is the last title pushed to the window, so a redraw that
 	// changes nothing does not talk to the compositor.
 	titled string
@@ -174,6 +181,8 @@ func (s *session) build() {
 	s.offerBar.Add(s.declineBt)
 	s.offerBar.SetVisible(false)
 
+	s.buildKeyBar()
+
 	s.composer = widgets.NewTextField("", "Write a message…", nil)
 	s.composer.OnSubmit = func(string) { s.send() }
 	s.composer.OnInput = func(text string) { s.noteTyping(strings.TrimSpace(text) != "") }
@@ -205,7 +214,7 @@ func (s *session) build() {
 
 	s.status = widgets.NewStatusBar("", "", "")
 
-	body := widgets.NewColumn(s.menu).WithGap(0)
+	body := widgets.NewColumn(s.menu, s.keyBar).WithGap(0)
 	body.AddFlex(split, 1)
 	body.Add(s.status)
 
@@ -244,6 +253,7 @@ func (s *session) menus() []*widgets.Menu {
 			widgets.Item("&Who Is Here", s.showPeers),
 			widgets.Item("&Keyboard Shortcuts", s.showKeys),
 			widgets.Item("&Security and Privacy", s.showSecurity),
+			widgets.Item("&Fingerprints", s.showFingerprints),
 			widgets.Sep(),
 			widgets.Item("&About", s.showAbout),
 		),
@@ -299,6 +309,7 @@ func (s *session) onEvent(ev chat.Event) {
 			s.mu.Lock()
 			s.note = ev.Text
 			s.mu.Unlock()
+			s.reloadKeys()
 			s.drawStatus()
 		})
 	}
@@ -322,11 +333,7 @@ func (s *session) reloadAll() {
 		s.self = id
 		s.mu.Unlock()
 	}
-	if st, err := s.cli.Status(); err == nil {
-		s.mu.Lock()
-		s.server, s.connected = st.Server, st.Connected
-		s.mu.Unlock()
-	}
+	s.reloadKeys()
 	s.reloadPeers()
 	s.reloadTransfers()
 	s.reloadConvs()
@@ -532,9 +539,12 @@ func (s *session) drawStatus() {
 	if total == 0 {
 		people = "nobody else here yet"
 	}
-	third := "not encrypted — LAN only"
+	third := "encrypted (TLS 1.3), keys pinned"
 	if note != "" {
 		third = note
+	}
+	if s.keyChangeShown() {
+		third = "the server's key changed: refused until you accept it"
 	}
 	s.status.SetParts(who, people, third)
 }

@@ -73,7 +73,7 @@ func FuzzReadFrame(f *testing.F) {
 // nothing; one taken is valid, points at the packet's source alone, and
 // goes out and back as itself.
 func FuzzParseBeacon(f *testing.F) {
-	good, err := encodeBeacon(Announcement{Version: ProtocolVersion, ID: ServerID(strings.Repeat("a1", 16)), Port: 47772, Name: "the office", Host: "box"})
+	good, err := encodeBeacon(Announcement{Version: ProtocolVersion, ID: ServerID(strings.Repeat("a1", 16)), Port: 47772, Name: "the office", Host: "box", Key: strings.Repeat("0f", 32)})
 	if err != nil {
 		f.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func FuzzParseBeacon(f *testing.F) {
 		if a.Addr != net.JoinHostPort("127.0.0.1", itoa(a.Port)) {
 			t.Fatalf("the address %q is not the packet's source", a.Addr)
 		}
-		out, err := encodeBeacon(Announcement{Version: a.Version, ID: a.ID, Port: a.Port, Name: a.Name, Host: a.Host, Bye: a.Bye})
+		out, err := encodeBeacon(Announcement{Version: a.Version, ID: a.ID, Port: a.Port, Name: a.Name, Host: a.Host, Key: a.Key, Bye: a.Bye})
 		if err != nil {
 			return // a cleaned announcement too long to send again is refused, not sent
 		}

@@ -3,27 +3,61 @@
 This document exists because the alternative is that you work it out
 later.
 
-**comms-chat-lan does not encrypt anything and does not authenticate
-anybody. Enrolment with the server is open: whoever can reach it is in.**
-Treat it the way you would treat talking out loud in the same room: fine
-for "the build machine is back up", wrong for anything you would not say
-where you could be overheard.
+**comms-chat-lan encrypts everything between a client and the server
+(TLS 1.3), and each end pins the other's key the first time they meet.
+It does not authenticate people: enrolment with the server is open,
+whoever can reach it is in.** Treat it like a conversation in the office:
+private from the network, not from whoever runs the server, and open to
+anyone who walks in.
 
-The peer-to-peer version of this application said the same thing about a
-different design. What changed is that there is now one place that holds
-everybody's conversations, and one door into it that is not locked. Both
-of those are worth being precise about.
+The peer-to-peer version of this application said what it did not do
+about a different design. What changed is that there is now one place
+that holds everybody's conversations, and one door into it that is not
+locked. Both of those are worth being precise about.
 
 ## What it does not protect against
 
-### Anyone who can watch the network
+### Anyone who can watch the network: protected, after the first contact
 
-Messages, file names and file contents cross the LAN in the clear, twice
-now — once from the sender to the server, once from the server to each
-recipient. Another machine on the same wifi, anything spanning the switch,
-a router you do not control, a guest network that is not really isolated —
-all of them see everything. There is no TLS, no key exchange and no
-message encryption.
+Every connection between a client daemon and the server is TLS 1.3 (Go's
+crypto/tls, nothing of our own), with both ends presenting a self-signed
+certificate made from a long-term Ed25519 key:
+
+* each daemon's key is in its data folder, `key.pem` (PKCS#8 PEM, 0600,
+  made on the first run and never replaced): `~/.data/comms-chat-lan/` for
+  a client, `~/.data/comms-chat-lan-server/` for the server;
+* the certificate names its owner: the server by its server ID, a client
+  by its id;
+* a key's fingerprint is the SHA-256 of its public key, shown as 16 groups
+  of four hexadecimal digits;
+* the client pins the server's key under the server's ID the first time it
+  meets it (`servers.pins` in its data folder), the server each client's
+  under its id (`clients.pins`);
+* goframework.io/networking-connections/pinned does the keys, the
+  certificates, the pins and the TLS configuration.
+
+A server presenting another key under a pinned ID, or another server
+answering in place of the one the client was enrolled with, is refused in
+the handshake, before the hello: nothing of the conversation, not even the
+client's name, reaches it. Every front end then says so and keeps saying
+so (the window's warning strip and its Compare Keys… dialog, the
+terminal's status line, transcript, `/fingerprints` and `/accept-key`, the
+web page's alert strip and dialog), showing the pinned key and the one
+presented. The person compares the presented key with the server's own
+(comms-chat-lan-server prints it when it starts; Help > Fingerprints and
+`/status` show the client's side), by phone or in person, and accepts it
+or not. Nothing accepts a key unseen: the acceptance names the key the
+front end showed, and a key changed again meanwhile is refused.
+
+Plaintext peers are refused: a client or server of an older build, or
+anything else speaking in the clear, fails the handshake (protocol
+version 3; versions 1 and 2 are gone).
+
+What it does not protect: **the first contact.** Trust on first use
+trusts the first key it meets. Someone already in the middle the first
+time a client meets the server is pinned in its place; compare the
+fingerprints once to know. A client that was already enrolled with a
+server, and meets another one, is held as above rather than moved.
 
 ### Anyone who can reach the server
 
@@ -44,24 +78,26 @@ in this application changes that. Put it behind the boundary you actually
 trust — a VLAN, a WireGuard link, a machine that is not on the guest
 network — or accept that the boundary is the building.
 
-### Anyone who claims to be someone else
+### Anyone who claims to be someone else: an id, not a person
 
 An id is 16 random bytes a client generated itself. Its nickname and
-colour are whatever it says they are. **Nothing proves that the client
-claiming an id is the one that generated it**, and nothing stops a second
-client using your colleague's nickname, or their id. There is no key, no
-fingerprint and nothing to verify.
+colour are whatever it says they are, and nothing stops a second client
+using your colleague's nickname. **An id is its key's, though:** the
+server pins the key a client presents under the id it enrols with, the
+first time, and refuses another key under that id afterwards, saying why
+in an error frame. A client must name, in its hello, the id its
+certificate names.
 
 Two clients enrolling under one identity is a supported case — a desktop
-and a laptop sharing an `identity.json` — so the server cannot treat it as
-suspicious, because it is not. Which means somebody who guesses or copies
-an id receives that person's one-to-one messages from then on.
+and a laptop sharing an `identity.json` — as long as they share its
+`key.pem` too. A client that lost its key cannot take its id back: it
+starts again with a new one (the server's `clients.pins` keeps the old
+id's key; whoever runs the server may remove that line).
 
-What the server *does* do is refuse to let a connected client speak as
+What the server also does is refuse to let a connected client speak as
 anybody else: a message is filed under the identity that enrolled on that
 connection, never the one in the frame, and a client may only name a room
-it has joined or a conversation it is one half of. That is internal
-consistency, not authentication.
+it has joined or a conversation it is one half of.
 
 ### Whoever runs the server
 
@@ -75,7 +111,11 @@ not spool them or keep a copy.
 ### Traffic analysis, of the simplest kind
 
 The server announces, five times a minute, that it exists, what it is
-called and which port to connect to, to everyone on the segment.
+called, which port to connect to and its key's fingerprint, to everyone on
+the segment, in the clear. An announcement cannot redirect a client: the
+address is the packet's source, the key that answers there must be the
+announced one, and a server whose key the client pinned is not moved to an
+address announced with another key while its own announcement is heard.
 Clients announce nothing at all, which is one thing the peer-to-peer
 version could not say. `COMMS_CHAT_LAN_NO_DISCOVERY=1` turns the announcement
 off; every client then has to be told the address.
@@ -177,27 +217,30 @@ rather than allowed to look like protection.
 
 ### No invented cryptography
 
-There is none. The only `crypto/*` used is `crypto/rand` for identifiers
-and `crypto/sha256` for that integrity check. Nothing in this repository
-implements a cipher, a key exchange or a protocol of its own devising, and
-nothing should: if encryption is added it will be a reviewed library doing
-a named protocol, and this document will say which.
+There is none. The transport is TLS 1.3 from Go's standard library, with
+Ed25519 keys and self-signed X.509 certificates made by crypto/x509, pinned
+by the SHA-256 of their public keys
+(goframework.io/networking-connections/pinned, standard library only).
+Besides that, `crypto/rand` makes identifiers and `crypto/sha256` the
+transfer check. Nothing in this repository implements a cipher, a key
+exchange or a protocol of its own devising.
 
 ## If you need more than this
 
 You need a different tool, or this one over something that already
-provides the guarantees: a WireGuard link, an SSH tunnel, a VLAN you
-trust. Put the server inside that boundary and the open enrolment becomes
-"anyone inside the boundary", which may be exactly what you want.
-
-The application has no opinion about what it runs over; it has an opinion
-about not claiming to be what it is not.
+provides the guarantees you lack: people authenticated, the server's
+operator kept out of the conversation, a first contact you can trust. A
+WireGuard link or a VLAN you trust narrows "anyone who can reach the
+server" to "anyone inside the boundary", which may be exactly what you
+want.
 
 ## Reporting something
 
 Open an issue at <https://github.com/codemodify/comms-chat-lan>. Given the
-above, "messages are not encrypted" and "anyone can enrol" are not
-findings — they are the design, stated here. A frame that escapes the
+above, "anyone can enrol", "the server reads everything" and "a first
+contact with an impostor is pinned" are not findings — they are the
+design, stated here. A connection that goes ahead with a key other than
+the pinned one, a key accepted unseen, a frame that escapes the
 checks in [protocol.md](protocol.md), a client that can make the server
 file a message as somebody else, a file that lands outside the download
 directory, or a socket another user can reach, are.

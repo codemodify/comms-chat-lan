@@ -158,7 +158,11 @@ func serve(invocation *cliflags.Invocation) error {
 			}
 			a.Log.Infof("storage   %s", storageName(d.Store.Dir()))
 			a.Log.Infof("server    %s", serverName(flags.Server))
-			a.Log.Infof("no encryption and no authentication on the LAN: see docs/security.md")
+			if err := d.LoadKeys(); err != nil {
+				return err
+			}
+			a.Log.Infof("key       %s", d.Fingerprint().Grouped())
+			a.Log.Infof("TLS 1.3 to the server, its key pinned on first use: see docs/security.md")
 			return nil
 		},
 		Run: func(ctx context.Context, _ *app.Context[struct{}]) error {

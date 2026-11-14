@@ -48,7 +48,7 @@ const (
 	// to the JSON parser. It carries the protocol version, so a client of
 	// the peer-to-peer version of this application and a server of this
 	// one never even parse each other's packets.
-	BeaconMagic = "CHATLAN/2 "
+	BeaconMagic = "CHATLAN/3 "
 	// beaconMaxPacket bounds a packet. It is under the smallest MTU we
 	// might meet, so an announcement is never fragmented.
 	beaconMaxPacket = 1200
@@ -326,7 +326,7 @@ func encodeBeacon(a Announcement) ([]byte, error) {
 	pkt := append([]byte(BeaconMagic), body...)
 	if len(pkt) > beaconMaxPacket {
 		// Nothing in an announcement can grow without bound any more —
-		// it is an id, a name and a port — so this is a programming
+		// it is an id, a name, a port and a key — so this is a programming
 		// error rather than a packet to trim and send anyway.
 		return nil, fmt.Errorf("chat: announcement too large (%d bytes)", len(pkt))
 	}

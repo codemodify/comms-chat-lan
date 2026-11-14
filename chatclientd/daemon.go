@@ -24,6 +24,8 @@ import (
 	"sync"
 	"time"
 
+	"goframework.io/networking-connections/pinned"
+
 	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chatwire"
 )
@@ -47,6 +49,14 @@ type Daemon struct {
 	Addr string
 	// Log receives one line for anything worth knowing about. Nil discards.
 	Log func(string)
+	// Identity is this machine's long-term key and certificate, which
+	// names it by its PeerID. Nil: Run loads it from the store's folder
+	// (chatwire.KeyFile), making it on the first run.
+	Identity *pinned.Identity
+	// Pins are the servers' keys, each pinned under its ServerID the
+	// first time it is met. Nil: Run opens chatwire.ServerPinsFile in the
+	// store's folder.
+	Pins *pinned.Pins
 
 	mu        sync.Mutex
 	onEvent   func(chat.Event)
@@ -56,6 +66,11 @@ type Daemon struct {
 	serverID  chatwire.ServerID
 	srvName   string
 	heard     string // the address the beacon last announced
+	heardKey  string // the key announced with it
+	heardOwn  bool   // that announcement is a pinned server's, with its pinned key
+	heardAt   time.Time
+	serverKey pinned.Fingerprint // the connected server's
+	keyChange *chat.KeyChange
 	discNote  string
 	connected bool
 	cursor    uint64
@@ -169,6 +184,9 @@ func (d *Daemon) Discovery() string {
 // Run finds a server, enrols, and keeps the link up until ctx is
 // cancelled. It returns once every goroutine it started has stopped.
 func (d *Daemon) Run(ctx context.Context) error {
+	if err := d.secure(); err != nil {
+		return err
+	}
 	d.mu.Lock()
 	d.started = time.Now()
 	d.cursor, d.serverID = loadCursor(d.Store.Dir())
@@ -225,13 +243,30 @@ func (d *Daemon) Run(ctx context.Context) error {
 	return nil
 }
 
+// serverAppeared takes an announcement as where to dial, unless it would
+// move this machine off a server it trusts: an announcement that is a
+// pinned server's, with its pinned key, is not replaced by one that is
+// not (another key under its ID, or another server) while it is heard. So
+// a spoofed announcement cannot redirect a known server; where only an
+// untrusted one is heard, the dial finds out (the key it presents must be
+// the one announced, and the one pinned) and the front ends say so.
 func (d *Daemon) serverAppeared(a chatwire.Announcement) {
 	if a.Bye || a.Addr == "" {
 		return
 	}
+	key, _ := pinned.ParseFingerprint(a.Key)
 	d.mu.Lock()
-	changed := d.heard != a.Addr
-	d.heard = a.Addr
+	pins := d.Pins
+	d.mu.Unlock()
+	own := pins != nil && pins.Check(string(a.ID), key) == pinned.Known
+	d.mu.Lock()
+	if d.heardOwn && !own && d.heard != "" && time.Since(d.heardAt) < chatwire.BeaconExpiry {
+		d.mu.Unlock()
+		d.logf("ignored an announcement of server %s at %s: its key is not the one pinned for the server this machine knows", chat.ShortID(chat.PeerID(a.ID)), a.Addr)
+		return
+	}
+	changed := d.heard != a.Addr || d.heardKey != a.Key
+	d.heard, d.heardKey, d.heardOwn, d.heardAt = a.Addr, a.Key, own, time.Now()
 	d.srvName = a.Name
 	d.mu.Unlock()
 	if changed {

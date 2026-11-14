@@ -34,9 +34,11 @@ const (
 	// ignored: with one version in the wild there is nothing to
 	// negotiate, and pretending otherwise would be untested code.
 	//
-	// Version 1 was the peer-to-peer protocol this replaced. It is gone,
-	// not deprecated: nothing in this repository speaks it.
-	ProtocolVersion = 2
+	// Version 1 was the peer-to-peer protocol this replaced, version 2
+	// this one in the clear. Both are gone, not deprecated: nothing in this
+	// repository speaks them. Version 3 is spoken over TLS alone, and its
+	// beacon carries the server's key.
+	ProtocolVersion = 3
 
 	// DefaultServerPort is where comms-chat-lan-server listens. It is
 	// fixed rather than ephemeral because a client that cannot hear the
@@ -136,6 +138,9 @@ const (
 	// ErrRefused is a request the server will not do: too many transfers
 	// open, a file over the limit, a body over the limit.
 	ErrRefused = 5
+	// ErrKeyRefused is an enrolment refused for its key: the id is the
+	// server's by another key, or the certificate names another id.
+	ErrKeyRefused = 6
 )
 
 // Frame is one unit of the protocol. It is a single flat struct rather

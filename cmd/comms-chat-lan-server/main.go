@@ -107,8 +107,11 @@ func serve(invocation *cliflags.Invocation) error {
 			a.Log.Infof("%s  name=%q  id=%s", chatserver.Version, srv.DisplayName(), srv.ID())
 			a.Log.Infof("storage   %s", storageName(data))
 			a.Log.Infof("discovery %s", srv.Disc.Name())
-			a.Log.Infof("enrolment is open: anyone who can reach this port is in")
-			a.Log.Infof("nothing is encrypted and nobody is authenticated: see docs/security.md")
+			if err := srv.LoadKeys(); err != nil {
+				return err
+			}
+			a.Log.Infof("key       %s", srv.Fingerprint().Grouped())
+			a.Log.Infof("enrolment is open: anyone who can reach this port is in; TLS 1.3, each client's key pinned under its id: see docs/security.md")
 			return nil
 		},
 		Run: func(ctx context.Context, _ *app.Context[struct{}]) error { return srv.Run(ctx) },

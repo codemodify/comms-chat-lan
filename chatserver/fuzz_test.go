@@ -60,7 +60,7 @@ func sessionHarness(tb testing.TB) func(tb testing.TB, data []byte) {
 	tb.Cleanup(func() { stop(); cancel() })
 
 	enrol := func(id chat.PeerID) (net.Conn, error) {
-		conn, err := net.DialTimeout("tcp", addr, 3*time.Second)
+		conn, err := dialAs(addr, id)
 		if err != nil {
 			return nil, err
 		}

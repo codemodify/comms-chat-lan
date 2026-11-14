@@ -2,15 +2,16 @@
 
 comms-chat-lan speaks three protocols. Two of them are between machines
 and are specified here: the **beacon**, a UDP multicast announcement by
-which a client finds the server, and the **session**, a TCP stream of JSON
-frames carrying everything else. The third, between
+which a client finds the server, and the **session**, a TLS 1.3 stream of
+JSON frames carrying everything else. The third, between
 `comms-chat-lan-clientd` and its front ends, is goframework's application
 protocol (goframework.io/app-spec) carrying `chatapi.Chat`, local to one
 machine, and is described in [architecture.md](architecture.md).
 
-Everything here is version **2** (`chatwire.ProtocolVersion`). Version 1
-was the peer-to-peer protocol this replaced; it is gone rather than
-deprecated, and nothing in this repository speaks it. A server or client
+Everything here is version **3** (`chatwire.ProtocolVersion`). Version 1
+was the peer-to-peer protocol this replaced, version 2 this one in the
+clear; both are gone rather than deprecated, and nothing in this
+repository speaks them. A server or client
 announcing or enrolling with a different version is ignored rather than
 half-understood: with one version in the wild there is nothing to
 negotiate, and code that pretends to negotiate is code nobody has tested.
@@ -68,10 +69,10 @@ left to discover.
 
 One UDP packet to **239.192.77.77:47771** — the IPv4 organisation-local
 scope (RFC 2365), routed inside a site and never off it — with TTL 1. The
-packet is the magic `CHATLAN/2 ` followed by one compact JSON object:
+packet is the magic `CHATLAN/3 ` followed by one compact JSON object:
 
 ```
-CHATLAN/2 {"v":2,"id":"<32 hex>","name":"the office","host":"kestrel","port":47772}
+CHATLAN/3 {"v":3,"id":"<32 hex>","name":"the office","host":"kestrel","port":47772,"key":"<64 hex>"}
 ```
 
 | field | meaning |
@@ -81,6 +82,7 @@ CHATLAN/2 {"v":2,"id":"<32 hex>","name":"the office","host":"kestrel","port":477
 | `name` | what the server calls itself, display only, ≤ 48 runes |
 | `host` | the server's host name, display only, never resolved |
 | `port` | the TCP port to connect to |
+| `key` | the fingerprint of the server's key: the SHA-256 of its certificate's SubjectPublicKeyInfo, 64 lowercase hex digits; required |
 | `bye` | present on the farewell packet sent at shutdown |
 
 A packet is at most 1200 bytes, under the smallest MTU worth worrying
@@ -88,7 +90,13 @@ about, so an announcement is never fragmented.
 
 **The address a client dials is the packet's source IP with the announced
 port.** It is never read from the payload: an announcement may lie about
-what it is called, but it cannot point a client at a third machine.
+what it is called, but it cannot point a client at a third machine. The
+key that answers there must be the announced one, or the client hangs up
+in the handshake. And a server the client has met (its key pinned under
+its id) is not moved to an address announced with another key, or to
+another server, while an announcement of its own, with its pinned key, has
+been heard within the expiry; once it goes quiet another announcement is
+tried, and the handshake decides (section 2, "Keys").
 
 The magic carries the version, so a client of the peer-to-peer version of
 this application and a server of this one never even parse each other's
@@ -117,10 +125,32 @@ server then announces nothing and every client has to be told where it is.
 
 ## 2. The session
 
+### Transport and keys
+
+One TCP connection from the client daemon to the server, **TLS 1.3 from
+its first byte**; nothing is spoken in the clear, and a plaintext peer
+fails the handshake. Both ends present a self-signed certificate made from
+a long-term key (Ed25519, `key.pem` in the daemon's data folder) whose
+common name is its owner's id: the server's id for the server, the
+client's id for a client. A certificate must be the only one presented,
+signed by its own key, and name a valid id. Each end pins the other's
+key, by fingerprint, under that id (goframework.io/networking-connections/pinned):
+
+* **the client**, in the handshake, before it sends anything: the server's
+  key must be the one announced (when it came from the beacon) and the one
+  pinned under the server's id; a server met for the first time is pinned,
+  unless the client was enrolled with another server whose key it pinned,
+  in which case it is held like a changed key. A held server is refused
+  until the person accepts its key (chatapi's `AcceptServerKey`, naming
+  the key shown). The welcome's `srv` must be the certificate's id.
+* **the server**, after the hello: the hello's `from` must be the id the
+  client's certificate names, and its key the one pinned under that id, or
+  the id is new and its key is pinned now. Otherwise it answers an `error`
+  frame, code 6 (`ErrKeyRefused`), saying why, and hangs up.
+
 ### Framing
 
-One TCP connection from the client daemon to the server, carrying
-length-prefixed JSON:
+The TLS stream carries length-prefixed JSON:
 
 ```
 uint32 big-endian length | length bytes of JSON
@@ -141,20 +171,20 @@ The client sends `hello` and the server answers `welcome`. There is no
 third step.
 
 ```json
-{"t":"hello","v":2,"from":"<32 hex>","nick":"sam","color":"#2f6fd0",
+{"t":"hello","v":3,"from":"<32 hex>","nick":"sam","color":"#2f6fd0",
  "host":"box","rooms":["general"],"pres":"online","cur":812,"srv":"<32 hex>"}
 ```
 
 ```json
-{"t":"welcome","v":2,"srv":"<32 hex>","srvname":"the office","host":"kestrel",
+{"t":"welcome","v":3,"srv":"<32 hex>","srvname":"the office","host":"kestrel",
  "cur":840,"reset":false,"now":"2026-09-23T10:14:00Z","peer":{...}}
 ```
 
 **Enrolment is open.** The server records who joined and refuses nobody.
 There is no code, no passphrase and no approval, and the server keeps no
 list of who is allowed — because there is no such list to keep. The only
-thing a hello can be refused for is speaking the wrong protocol or
-sending a malformed id. What that means for you is in
+things a hello can be refused for are speaking the wrong protocol, sending
+a malformed id, and a key that is not that id's (above). What that means for you is in
 [security.md](security.md), which does not soften it.
 
 The client keeps its own id and nickname; the server takes them as given.

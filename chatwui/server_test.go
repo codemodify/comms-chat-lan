@@ -546,3 +546,29 @@ func TestThePageHearsWhyClientdIsNotThere(t *testing.T) {
 		t.Fatalf("without Ensure: %+v", state)
 	}
 }
+
+// The page shows the keys: a warning strip (an alert) when clientd refused
+// the server for its key, a dialog with both keys whose Accept calls
+// AcceptServerKey with the key it showed, Help's Fingerprints, and no
+// claim that nothing is encrypted.
+func TestThePageShowsTheKeys(t *testing.T) {
+	index, _ := frontend.Files.ReadFile("index.html")
+	script, _ := frontend.Files.ReadFile("app.js")
+	text, code := string(index), string(script)
+	for _, needed := range []string{`id="keychange" role="alert" hidden`, `id="keychange-compare"`, `id="dlg-key"`,
+		`id="key-accept"`, `id="key-later"`, `id="help-fingerprints"`} {
+		if !strings.Contains(text, needed) {
+			t.Errorf("index.html lacks %s", needed)
+		}
+	}
+	for _, needed := range []string{".AcceptServerKey", "keyChange", "serverKey", "fingerprint",
+		"Warning: the server's key changed.", "Warning: another server answered in place of yours.",
+		"encrypted (TLS 1.3), keys pinned"} {
+		if !strings.Contains(code, needed) {
+			t.Errorf("app.js lacks %q", needed)
+		}
+	}
+	if strings.Contains(code, "not encrypted") || strings.Contains(code, "does not encrypt") {
+		t.Error("the page still says nothing is encrypted")
+	}
+}

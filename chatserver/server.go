@@ -16,6 +16,8 @@ package chatserver
 
 import (
 	"context"
+	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -23,6 +25,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"goframework.io/networking-connections/pinned"
 
 	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chatwire"
@@ -76,6 +80,14 @@ type Server struct {
 	Name string
 	// Log receives one line for anything worth knowing about. Nil discards.
 	Log func(string)
+	// Identity is the server's long-term key and certificate, which names
+	// it by its ID. Nil: Run loads it from the store's folder
+	// (chatwire.KeyFile), making it on the first run.
+	Identity *pinned.Identity
+	// Pins are the clients' keys, each pinned under its PeerID the first
+	// time it enrols. Nil: Run opens chatwire.ClientPinsFile in the
+	// store's folder.
+	Pins *pinned.Pins
 
 	mu sync.Mutex
 	// conns is every live connection, keyed by the identity that enrolled
@@ -155,9 +167,48 @@ func (s *Server) logf(format string, args ...any) {
 	}
 }
 
+// Fingerprint is the server's key's, once Run has loaded it: what its
+// people compare with what their front ends show.
+func (s *Server) Fingerprint() pinned.Fingerprint {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Identity == nil {
+		return pinned.Fingerprint{}
+	}
+	return s.Identity.Fingerprint
+}
+
+// LoadKeys loads the server's key (made on the first run) and the
+// clients' pins, unless they were given; Run does it too.
+func (s *Server) LoadKeys() error { return s.secure() }
+
+// secure loads the key and the clients' pins, unless they were given.
+func (s *Server) secure() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Identity == nil {
+		identity, err := chatwire.LoadIdentity(s.Store.Dir(), string(s.ID()))
+		if err != nil {
+			return fmt.Errorf("chat: the server's key: %w", err)
+		}
+		s.Identity = identity
+	}
+	if s.Pins == nil {
+		pins, err := chatwire.OpenPins(s.Store.Dir(), chatwire.ClientPinsFile)
+		if err != nil {
+			return fmt.Errorf("chat: the clients' keys: %w", err)
+		}
+		s.Pins = pins
+	}
+	return nil
+}
+
 // Run binds the listener, starts announcing and serves until ctx is
 // cancelled. It returns once every goroutine it started has stopped.
 func (s *Server) Run(ctx context.Context) error {
+	if err := s.secure(); err != nil {
+		return err
+	}
 	port := s.Port
 	switch {
 	case port < 0:
@@ -173,16 +224,18 @@ func (s *Server) Run(ctx context.Context) error {
 		return fmt.Errorf("chat: server listener: %w", err)
 	}
 	actual := ln.Addr().(*net.TCPAddr).Port
+	ln = tls.NewListener(ln, chatwire.ServerTLS(s.Identity))
 
 	s.mu.Lock()
 	s.listen = net.JoinHostPort(localAddress(), strconv.Itoa(actual))
 	s.started = time.Now()
 	s.mu.Unlock()
-	s.logf("listening for clients on %s", s.Listen())
+	s.logf("listening for clients on %s (TLS 1.3), key %s", s.Listen(), s.Identity.Fingerprint.Grouped())
 
 	s.Disc.Update(chatwire.Announcement{
 		Version: chatwire.ProtocolVersion, ID: s.ID(),
 		Name: s.DisplayName(), Host: s.host, Port: actual,
+		Key: s.Identity.Fingerprint.String(),
 	})
 
 	ctx, cancel := context.WithCancel(ctx)
@@ -299,6 +352,23 @@ const outQueue = 64
 
 func (s *Server) handleConn(ctx context.Context, raw net.Conn) {
 	_ = raw.SetDeadline(time.Now().Add(15 * time.Second))
+	// TLS first: a client in the clear, or without a pinnable certificate,
+	// never gets as far as a frame.
+	secured, ok := raw.(*tls.Conn)
+	if !ok {
+		_ = raw.Close()
+		return
+	}
+	if err := secured.HandshakeContext(ctx); err != nil {
+		s.logf("refused %s: %v", raw.RemoteAddr(), err)
+		_ = raw.Close()
+		return
+	}
+	key, err := pinned.PeerOf(secured.ConnectionState())
+	if err != nil {
+		_ = raw.Close()
+		return
+	}
 	hello, err := chatwire.ReadFrame(raw)
 	if err != nil {
 		_ = raw.Close()
@@ -310,11 +380,18 @@ func (s *Server) handleConn(ctx context.Context, raw net.Conn) {
 		_ = raw.Close()
 		return
 	}
+	if err := s.checkKey(hello.From, key); err != nil {
+		s.logf("refused %s (%s): %v", raw.RemoteAddr(), chat.ShortID(hello.From), err)
+		_ = chatwire.WriteFrame(raw, chatwire.ErrorFrame(chatwire.ErrKeyRefused, err.Error()))
+		_ = raw.Close()
+		return
+	}
 	_ = raw.SetDeadline(time.Time{})
 
 	// Open enrolment: whoever asks is in. The server records who they say
-	// they are and refuses nobody. See docs/security.md, which says
-	// exactly how much protection that is.
+	// they are and refuses nobody, but an id is the key's that enrolled
+	// it first: another key cannot speak as it. See docs/security.md,
+	// which says exactly how much protection that is.
 	peer := chatwire.PeerFromHello(hello, raw.RemoteAddr().String())
 	s.Store.PutPeer(peer)
 	s.setRooms(peer.ID, chat.CanonRooms(hello.Rooms))
@@ -360,6 +437,27 @@ func (s *Server) handleConn(ctx context.Context, raw net.Conn) {
 
 	s.backfill(c, hello.Cursor, reset, cursor)
 	s.readLoop(ctx, c)
+}
+
+// checkKey is the enrolment's one check of who is asking: the hello's id
+// must be the one the client's certificate names, and the key the one
+// pinned under it, or the id is met for the first time and its key is
+// pinned now.
+func (s *Server) checkKey(id chat.PeerID, key pinned.Peer) error {
+	if string(id) != key.Name {
+		return fmt.Errorf("the hello's id is not the one the certificate names")
+	}
+	err := s.Pins.TrustOnFirstUse(func(p pinned.Peer) {
+		if p.Verdict == pinned.New {
+			s.logf("pinned the key of %s: %s", chat.ShortID(id), p.Fingerprint.Grouped())
+		}
+	})(key)
+	var changed *pinned.ChangedError
+	if errors.As(err, &changed) {
+		return fmt.Errorf("the server knows id %s by another key (pinned %s, presented %s); "+
+			"a client that lost its key starts again with a new id", chat.ShortID(id), changed.Pinned.Grouped(), changed.Presented.Grouped())
+	}
+	return err
 }
 
 func (s *Server) register(c *clientConn) {

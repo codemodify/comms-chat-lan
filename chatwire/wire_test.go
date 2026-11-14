@@ -110,7 +110,7 @@ func TestWelcomeIsCheckedToo(t *testing.T) {
 func TestBeaconPacketRoundTripAndTheAddressComesFromThePacket(t *testing.T) {
 	a := Announcement{
 		Version: ProtocolVersion, ID: ServerID(strings.Repeat("a", 32)),
-		Name: "the office", Host: "box", Port: 47772,
+		Name: "the office", Host: "box", Port: 47772, Key: strings.Repeat("0f", 32),
 	}
 	pkt, err := encodeBeacon(a)
 	if err != nil {
@@ -130,6 +130,9 @@ func TestBeaconPacketRoundTripAndTheAddressComesFromThePacket(t *testing.T) {
 	if got.Addr != "10.0.0.7:47772" {
 		t.Fatalf("addr %q, want 10.0.0.7:47772", got.Addr)
 	}
+	if got.Key != a.Key {
+		t.Fatalf("key %q, want %q", got.Key, a.Key)
+	}
 }
 
 func TestBeaconRejectsRubbishOnTheGroup(t *testing.T) {
@@ -138,9 +141,13 @@ func TestBeaconRejectsRubbishOnTheGroup(t *testing.T) {
 		[]byte("some other protocol entirely"),
 		[]byte("CHATLAN/1 " + `{"v":1,"id":"` + strings.Repeat("a", 32) + `","port":47772}`), // the old protocol
 		[]byte(BeaconMagic + "not json"),
-		[]byte(BeaconMagic + `{"v":99,"id":"aaaa","port":1}`),                                  // wrong version
-		[]byte(BeaconMagic + `{"v":2,"id":"nothex--------------------------------","port":1}`), // bad id
-		[]byte(BeaconMagic + `{"v":2,"id":"` + strings.Repeat("a", 32) + `","port":0}`),        // no port
+		[]byte(BeaconMagic + `{"v":99,"id":"aaaa","port":1}`),                                                                         // wrong version
+		[]byte(BeaconMagic + `{"v":2,"id":"nothex--------------------------------","port":1}`),                                        // bad id
+		[]byte(BeaconMagic + `{"v":2,"id":"` + strings.Repeat("a", 32) + `","port":0}`),                                               // no port
+		[]byte("CHATLAN/2 " + `{"v":2,"id":"` + strings.Repeat("a", 32) + `","port":47772}`),                                          // the protocol in the clear
+		[]byte(BeaconMagic + `{"v":3,"id":"` + strings.Repeat("a", 32) + `","port":47772}`),                                           // no key
+		[]byte(BeaconMagic + `{"v":3,"id":"` + strings.Repeat("a", 32) + `","port":47772,"key":"` + strings.Repeat("0f", 31) + `"}`),  // a short key
+		[]byte(BeaconMagic + `{"v":3,"id":"` + strings.Repeat("a", 32) + `","port":47772,"key":"` + strings.Repeat("0f ", 32) + `"}`), // a key with spaces
 		{},
 	} {
 		if _, ok := parseBeacon(pkt, src); ok {

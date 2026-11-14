@@ -57,6 +57,10 @@ type UI struct {
 	// round trip, and over ssh that matters.
 	lastTyping time.Time
 	notes      int // the lines note wrote, for their keys
+	// ownKey, serverKey and keyChange are Status' (serverkey.go).
+	ownKey    string
+	serverKey string
+	keyChange *chat.KeyChange
 }
 
 // The keys this UI's commands are bound to; Ctrl+G lists them.
@@ -204,6 +208,11 @@ func (u *UI) onEvent(ev chat.Event) {
 			if ev.Transfer != nil {
 				u.note(transferTone(*ev.Transfer), transferLine(*ev.Transfer))
 			}
+		})
+	case chat.EventStatus:
+		u.post(func() {
+			u.reloadKeys()
+			u.drawStatus()
 		})
 	case chat.EventNotify:
 		// The terminal's own notification: a bell, once, and a line in
@@ -375,6 +384,10 @@ func (u *UI) submit(text string) {
 		u.setNotify(arg)
 	case "/status":
 		u.showStatus()
+	case "/fingerprints":
+		u.showFingerprints()
+	case "/accept-key":
+		u.acceptKey()
 	case "/quit":
 		u.app.Quit()
 	default:
@@ -546,12 +559,16 @@ Commands
   /unblock [name]   take them back
   /notify [...]     when new messages ring: on, off, all, direct, mentions on|off
   /status           what the daemon is doing
+  /fingerprints     this machine's key and the server's, to compare
+  /accept-key       accept the server's new key, once compared
   /quit             quit
 
 What this is
   A LAN chat with one server on your own network and no accounts.
-  Enrolment is open, nothing is encrypted and nobody is authenticated:
-  anyone who can reach the server can join in and read what goes past.
+  Enrolment is open: anyone who can reach the server can join in. What
+  goes between this machine and the server is encrypted (TLS 1.3), and
+  each end pins the other's key the first time they meet: a server with
+  another key is refused until you compare and accept it (/fingerprints).
   See docs/security.md.`
 
 func (u *UI) showHelp() { u.showText("Keys and commands", helpText) }
@@ -608,9 +625,10 @@ func (u *UI) showStatus() {
 		link = "not connected — showing what this machine already has"
 	}
 	u.showText("Daemon", fmt.Sprintf(
-		"version    %s\nsocket     %s\nserver     %s\nlink       %s\ndiscovery  %s\ncursor     %d\nstorage    %s\npeople     %d (%d here now)\nfront ends %d\nup since   %s",
+		"version    %s\nsocket     %s\nserver     %s\nlink       %s\ndiscovery  %s\ncursor     %d\nstorage    %s\npeople     %d (%d here now)\nfront ends %d\nup since   %s\nyour key   %s\nserver key %s",
 		st.Version, st.Socket, st.Server, link, st.Discovery, st.Cursor, storage(st.DataDir),
-		st.Peers, st.Online, st.Clients, st.Started.Format(time.RFC1123)))
+		st.Peers, st.Online, st.Clients, st.Started.Format(time.RFC1123),
+		chat.OrNone(st.Fingerprint, "not loaded yet"), chat.OrNone(st.ServerKey, "no server met yet")))
 }
 
 func storage(dir string) string {
@@ -657,13 +675,9 @@ func (u *UI) reloadAll() {
 		u.self = id
 		u.mu.Unlock()
 	}
-	if st, err := u.client.Status(); err == nil {
-		u.mu.Lock()
-		u.where = chat.WhereTo(st, true)
-		u.mu.Unlock()
-	}
 	u.reloadConvs()
 	u.reloadMessages()
+	u.reloadKeys() // after the messages, whose reload drops the notes
 	u.drawStatus()
 	u.drawHeadline()
 }
@@ -948,6 +962,11 @@ func (u *UI) drawStatus() {
 	if !up {
 		u.status.SetLeft("comms-chat-lan-clientd is not answering — reconnecting…")
 		u.status.SetRight("")
+		return
+	}
+	if u.keyChangeShown() {
+		u.status.SetLeft("WARNING: the server's key changed — refused until accepted")
+		u.status.SetRight("/fingerprints compares   /accept-key accepts")
 		return
 	}
 	u.status.SetLeft(fmt.Sprintf("%s  %s  ·  %s", self.Nick, self.Presence.Valid(), where))

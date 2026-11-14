@@ -11,6 +11,8 @@ import (
 	"context"
 	"time"
 
+	"goframework.io/networking-connections/pinned"
+
 	"github.com/codemodify/comms-chat-lan/chat"
 )
 
@@ -107,6 +109,12 @@ type Announcement struct {
 	// the packet's source IP with this port: a server cannot redirect a
 	// client to a third machine.
 	Port int `json:"port"`
+	// Key is the fingerprint of the server's key (64 hexadecimal digits):
+	// a client dials the address only to find that key there, and a
+	// server it has met already, whose key it pinned, is not moved to an
+	// address announced with another key while one announced with its own
+	// is heard. See docs/security.md.
+	Key string `json:"key"`
 	// Bye marks the farewell packet sent at shutdown.
 	Bye bool `json:"bye,omitempty"`
 
@@ -131,6 +139,9 @@ func (a Announcement) valid() bool {
 		return false
 	}
 	if len([]rune(a.Name)) > 64 || len([]rune(a.Host)) > 64 {
+		return false
+	}
+	if _, err := pinned.ParseFingerprint(a.Key); err != nil || len(a.Key) != 64 {
 		return false
 	}
 	return true

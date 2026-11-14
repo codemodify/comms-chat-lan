@@ -330,4 +330,39 @@ type DaemonStatus struct {
 	Started time.Time `json:"started"`
 	DataDir string    `json:"dataDir"`
 	Clients int       `json:"clients"`
+	// Fingerprint is this machine's key's, in 16 groups of 4 hexadecimal
+	// digits: what the server pinned it under, for the person to compare
+	// with what the server's log says.
+	Fingerprint string `json:"fingerprint"`
+	// ServerKey is the fingerprint of the server's key, the one connected
+	// or else the one pinned for the server this machine was last with:
+	// what the person compares with the server's own (its log says it at
+	// start). Empty before any server was met.
+	ServerKey string `json:"serverKey,omitempty"`
+	// KeyChange is a server refused for its key, waiting for the person
+	// to accept it (chatapi's AcceptServerKey) or not. Nil when none.
+	KeyChange *KeyChange `json:"keyChange,omitempty"`
+}
+
+// KeyChange is a server clientd refused for its key: the server it knows
+// presented another key than the one pinned for it, or another server
+// than the one this machine was with answered. Either is someone else
+// pretending to be the server, or the server's key really changed (a
+// reinstall, a new machine): only the person can tell, by comparing the
+// fingerprints with the server's by other means. Nothing is sent to it
+// until they accept the new key.
+type KeyChange struct {
+	// Server is the server ID the presented certificate names.
+	Server string `json:"server"`
+	// Address is where it answered.
+	Address string `json:"address"`
+	// Presented is its key's fingerprint, Pinned the one pinned: for
+	// Server, or for Previous when Server is another server.
+	Presented string `json:"presented"`
+	Pinned    string `json:"pinned"`
+	// Previous is the server this machine was with, when Server is
+	// another one: empty when Server's own key changed.
+	Previous string `json:"previous,omitempty"`
+	// Since is when it was first refused.
+	Since time.Time `json:"since"`
 }

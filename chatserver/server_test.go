@@ -64,7 +64,7 @@ type testClient struct {
 
 func enroll(t *testing.T, srv *testServer, nick string, id chat.PeerID, cursor uint64, rooms ...string) *testClient {
 	t.Helper()
-	conn, err := net.DialTimeout("tcp", srv.addr, 3*time.Second)
+	conn, err := dialAs(srv.addr, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,7 +365,7 @@ func TestAStaleCursorIsRefusedRatherThanBelieved(t *testing.T) {
 
 	// And a cursor belonging to a different server, which the client says
 	// so in its hello.
-	conn, err := net.DialTimeout("tcp", srv.addr, 3*time.Second)
+	conn, err := dialAs(srv.addr, id('d'))
 	if err != nil {
 		t.Fatal(err)
 	}

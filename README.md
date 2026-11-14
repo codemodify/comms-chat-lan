@@ -25,7 +25,7 @@ other.
 │                  │ ─────────────────────────────────────────────── │
 │                  │  Write a message…             [Attach…] [Send]  │
 ├──────────────────┴─────────────────────────────────────────────────┤
-│ sam — online   │  2 here of 3 known  │  not encrypted — LAN only   │
+│ sam — online   │  2 here of 3 known  │  encrypted (TLS 1.3), keys… │
 └────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -164,8 +164,12 @@ build if that stops being true. See [docs/architecture.md](docs/architecture.md)
 
 The server announces itself with a **UDP multicast beacon of this
 application's own**: a JSON line on `239.192.77.77:47771`, every twelve
-seconds, saying who it is and which TCP port to connect to. Clients only
-listen; they announce nothing.
+seconds, saying who it is, which TCP port to connect to and the
+fingerprint of its key. Clients only listen; they announce nothing. The
+beacon itself is not encrypted, but it cannot redirect anyone: a client
+dials an announced address only to find the announced key there, and a
+server it already knows (its key pinned) is not moved to an address
+announced with another key while its own announcement is heard.
 
 **This is not mDNS, and the cost is real: the server is discoverable only
 by this application's own clients.** `avahi-browse` will not show it.
@@ -190,22 +194,52 @@ COMMS_CHAT_LAN_SERVER=10.0.0.5:47772 comms-chat-lan-clientd
 
 ## Security: read this
 
-**Nothing is encrypted, nobody is authenticated, and enrolment is open:
-whoever can reach the server is in.** Messages and files cross the network
-in plain sight, a name and an identity are whatever a client says they
-are, and anyone who can open a connection to the server can join any room
-and read everything said in it from then on. That is exactly as much
-protection as the LAN itself — put the server inside whatever boundary you
-actually trust.
+**Everything between a client and the server is encrypted, and each end
+pins the other's key the first time they meet; enrolment is still open:
+whoever can reach the server is in.**
 
-What it *does* do: nothing leaves your machine until you send it; nothing
-is written to your disk from a file offer until you accept it, and then
-only under a fresh name inside your download directory; the client
-daemon's socket is mode 0600 in a folder only you may enter, and its
-WebSocket wants the token in a file only you may read, so another user on
-the machine cannot read your history or send as you; the web page is
-behind a link good once and a session of the browser that opened it, and
-no other site's page can reach it.
+* **Encrypted transport.** TLS 1.3 alone (Go's crypto/tls), both ends
+  presenting a self-signed certificate made from a long-term Ed25519 key
+  kept in their data folder (`~/.data/comms-chat-lan/key.pem` on a
+  client, `~/.data/comms-chat-lan-server/key.pem` on the server, 0600).
+  A peer speaking in the clear is refused at the handshake: there is no
+  plaintext mode.
+* **Trust on first use.** A client pins the server's key under the
+  server's ID the first time it meets it (`servers.pins` in its data
+  folder). Later, a server presenting another key under that ID, or
+  another server answering in place of the one it was with, is refused
+  before a byte of the conversation goes to it, and all three front ends
+  say so: a warning strip with Compare Keys… in the window, a warning on
+  the status line and in the transcript (with `/fingerprints` and
+  `/accept-key`) in the terminal, an alert strip with Compare keys… on the
+  web page. It stays refused until the person compares the fingerprints
+  with the server's (comms-chat-lan-server prints its key when it starts)
+  by phone or in person and accepts the new key.
+* **Fingerprints to compare.** Each front end shows this machine's key
+  and the server's (Help > Fingerprints in the window and on the page,
+  `/fingerprints` and `/status` in the terminal), as 16 groups of four
+  hexadecimal digits: the SHA-256 of the key.
+* **A client's id is its key's.** The server pins each client's key
+  under its id at its first enrolment (`clients.pins`); another key cannot
+  speak as that id. Two machines sharing one identity share its key too
+  (copy `key.pem` with `identity.json`); a client that lost its key starts
+  again with a new id.
+
+What it does **not** do: authenticate people (a name and a colour are
+whatever a client says; anyone who can reach the server can enrol, join
+any room and read what is said there from then on); hide anything from
+whoever runs the server, which relays and stores every message in plain
+text; protect a first contact that is already an impostor's (trust on
+first use trusts the first key it meets: compare the fingerprints once).
+
+What it *also* does: nothing leaves your machine until you send it;
+nothing is written to your disk from a file offer until you accept it,
+and then only under a fresh name inside your download directory; the
+client daemon's socket is mode 0600 in a folder only you may enter, and
+its WebSocket wants the token in a file only you may read, so another
+user on the machine cannot read your history or send as you; the web page
+is behind a link good once and a session of the browser that opened it,
+and no other site's page can reach it.
 
 The full position, including what the SHA-256 on a file transfer is and
 what it is not, is in [docs/security.md](docs/security.md). It is short
@@ -234,7 +268,8 @@ written by `goframework.io/tools/app-workspace.py`):
   transcript package), terminal-ui-text (the composer);
 * the daemons: cliflags, app-as-service, logging-config, app-spec (the
   front ends' API: its protocol, kit/clienthost, the token file),
-  networking-connections (the beacon's multicast socket), vfs-source-disk
+  networking-connections (the beacon's multicast socket, and its pinned
+  package: the keys, the certificates, the pins and TLS 1.3), vfs-source-disk
   (the socket's lock, atomic and synced writes, the user's folders),
   xtend-user;
 * the front ends' connection: app-plugin's client and stub generator;
@@ -267,16 +302,16 @@ and every input of the daemon's API (docs/architecture.md, "Testing").
 ## Sizes
 
 Stripped (`-trimpath -ldflags="-s -w"`, `CGO_ENABLED=0`), linux/amd64,
-2026-11-13 (goframework's `tools/footprint-apps.py` keeps them as a
+2026-11-14 (goframework's `tools/footprint-apps.py` keeps them as a
 baseline and fails on growth):
 
 | program | size |
 |---|---|
-| comms-chat-lan-server | 4.46 MB |
-| comms-chat-lan-clientd | 8.99 MB |
-| comms-chat-lan-client-gui | 26.07 MB |
-| comms-chat-lan-client-tui | 6.37 MB |
-| comms-chat-lan-client-wui | 9.31 MB (the page: 64 kB of script) |
+| comms-chat-lan-server | 7.14 MB (4.46 before TLS: crypto/tls and crypto/x509 are 2.68 MB of it) |
+| comms-chat-lan-clientd | 9.14 MB |
+| comms-chat-lan-client-gui | 26.22 MB |
+| comms-chat-lan-client-tui | 6.39 MB |
+| comms-chat-lan-client-wui | 9.32 MB (the page: 66 kB of script) |
 
 Start time and memory: in progress (goframework's F6 measures them).
 

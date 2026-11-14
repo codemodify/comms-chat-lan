@@ -2,6 +2,11 @@
 
 import type { Caller, CallOptions, Cursor, HandlerContext, Implementation } from "app-client-typescript";
 
+export interface AcceptKey {
+	server: string;
+	key: string;
+}
+
 export interface Block {
 	id: string;
 	blocked: boolean;
@@ -39,6 +44,9 @@ export interface DaemonStatus {
 	started: string;
 	dataDir: string;
 	clients: number;
+	fingerprint: string;
+	serverKey?: string;
+	keyChange?: KeyChange | null;
 }
 
 export interface Decline {
@@ -65,6 +73,15 @@ export interface Identity {
 	rooms?: string[] | null;
 	autoAcceptFiles?: number;
 	presence?: string;
+}
+
+export interface KeyChange {
+	server: string;
+	address: string;
+	presented: string;
+	pinned: string;
+	previous?: string;
+	since: string;
 }
 
 export interface Message {
@@ -150,10 +167,11 @@ export interface Typing {
 }
 
 export const ChatAPI = "github.com/codemodify/comms-chat-lan/chatapi.Chat";
-export const ChatVersion = "1.0.0";
+export const ChatVersion = "1.1.0";
 
 export interface Chat {
 	AcceptFile(input: string, options?: CallOptions): Promise<void>;
+	AcceptServerKey(input: AcceptKey, options?: CallOptions): Promise<void>;
 	Block(input: Block, options?: CallOptions): Promise<void>;
 	Conversation(input: string, options?: CallOptions): Promise<ConvView>;
 	Conversations(options?: CallOptions): Promise<Conversation[] | null>;
@@ -181,6 +199,7 @@ export function newChat(caller: Caller): Chat {
 	caller.use(ChatAPI, ChatVersion);
 	return {
 		AcceptFile: (input: string, options?: CallOptions) => caller.call(ChatAPI + ".AcceptFile", { value: input }, "none", options) as Promise<void>,
+		AcceptServerKey: (input: AcceptKey, options?: CallOptions) => caller.call(ChatAPI + ".AcceptServerKey", { value: input }, "none", options) as Promise<void>,
 		Block: (input: Block, options?: CallOptions) => caller.call(ChatAPI + ".Block", { value: input }, "none", options) as Promise<void>,
 		Conversation: (input: string, options?: CallOptions) => caller.call(ChatAPI + ".Conversation", { value: input }, "value", options) as Promise<ConvView>,
 		Conversations: (options?: CallOptions) => caller.call(ChatAPI + ".Conversations", {}, "value", options) as Promise<Conversation[] | null>,
@@ -234,6 +253,7 @@ export function chatEvents(handlers: { [Name in keyof ChatEvents]?: (payload: Ch
 // ChatImplementation is Chat as a client implements it, to offer it.
 export interface ChatImplementation {
 	AcceptFile(input: string, context: HandlerContext): Promise<void> | void;
+	AcceptServerKey(input: AcceptKey, context: HandlerContext): Promise<void> | void;
 	Block(input: Block, context: HandlerContext): Promise<void> | void;
 	Conversation(input: string, context: HandlerContext): Promise<ConvView> | ConvView;
 	Conversations(context: HandlerContext): Promise<Conversation[] | null> | Conversation[] | null;
@@ -263,6 +283,7 @@ export function implementChat(implementation: ChatImplementation): Implementatio
 		version: ChatVersion,
 		functions: {
 			AcceptFile: { input: true, result: "none", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.AcceptFile(input as string, context) },
+			AcceptServerKey: { input: true, result: "none", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.AcceptServerKey(input as AcceptKey, context) },
 			Block: { input: true, result: "none", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.Block(input as Block, context) },
 			Conversation: { input: true, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.Conversation(input as string, context) },
 			Conversations: { input: false, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.Conversations(context) },

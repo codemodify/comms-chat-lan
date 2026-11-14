@@ -3,6 +3,8 @@ package chatclientd
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -10,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"goframework.io/networking-connections/pinned"
 
 	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chatwire"
@@ -82,10 +86,10 @@ func (d *Daemon) linkLoop(ctx context.Context) {
 			return
 		default:
 		}
-		addr := d.serverTarget()
+		addr, key := d.serverTarget()
 		if addr == "" {
 			d.setNote("looking for a server")
-		} else if err := d.session(ctx, addr); err != nil {
+		} else if err := d.session(ctx, addr, key); err != nil {
 			d.logf("server %s: %v", addr, err)
 			d.emit(chat.Event{Kind: chat.EventStatus, Text: "server: " + err.Error()})
 		}
@@ -112,17 +116,18 @@ func (d *Daemon) setNote(s string) {
 }
 
 // serverTarget is where to try: what we were told, else what the
-// environment says, else what the beacon last heard.
-func (d *Daemon) serverTarget() string {
+// environment says, else what the beacon last heard (with the key it
+// announced, which is what must answer there).
+func (d *Daemon) serverTarget() (addr, key string) {
 	if a := normalizeAddr(d.Addr); a != "" {
-		return a
+		return a, ""
 	}
 	if a := normalizeAddr(os.Getenv(chat.EnvServer)); a != "" {
-		return a
+		return a, ""
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.heard
+	return d.heard, d.heardKey
 }
 
 // normalizeAddr accepts "host", "host:port" and an empty string. A bare
@@ -141,10 +146,25 @@ func normalizeAddr(s string) string {
 
 // session runs one connection from dial to close. It returns when the
 // link is gone, with the reason if there was one.
-func (d *Daemon) session(ctx context.Context, addr string) error {
-	dialer := net.Dialer{Timeout: dialTimeout}
-	raw, err := dialer.DialContext(ctx, "tcp", addr)
+func (d *Daemon) session(ctx context.Context, addr, announced string) error {
+	// TLS 1.3, the server's key checked in the handshake (keys.go): a
+	// server whose key is not the one pinned for it gets nothing, not
+	// even the hello.
+	dialer := tls.Dialer{
+		NetDialer: &net.Dialer{Timeout: dialTimeout},
+		Config:    chatwire.ClientTLS(d.Identity, d.verifyServer(addr, announced)),
+	}
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
+		if errors.Is(err, errKeyHeld) {
+			return errKeyHeld
+		}
+		return err
+	}
+	raw := conn.(*tls.Conn)
+	key, err := pinned.PeerOf(raw.ConnectionState())
+	if err != nil {
+		_ = raw.Close()
 		return err
 	}
 	c := &serverConn{conn: raw, w: bufio.NewWriter(raw), done: make(chan struct{})}
@@ -166,6 +186,9 @@ func (d *Daemon) session(ctx context.Context, addr string) error {
 	if err := chatwire.ValidWelcome(welcome); err != nil {
 		return err
 	}
+	if string(welcome.Server) != key.Name {
+		return fmt.Errorf("the server's welcome names another server than its certificate: refused")
+	}
 	_ = raw.SetDeadline(time.Time{})
 
 	d.mu.Lock()
@@ -179,6 +202,7 @@ func (d *Daemon) session(ctx context.Context, addr string) error {
 	d.serverID = welcome.Server
 	d.srvName = chat.ClipRunes(welcome.ServerName, 48)
 	d.server = addr
+	d.serverKey = key.Fingerprint
 	d.conn = c
 	d.connected = true
 	d.mu.Unlock()
@@ -197,6 +221,7 @@ func (d *Daemon) session(ctx context.Context, addr string) error {
 	d.mu.Lock()
 	d.conn = nil
 	d.connected = false
+	d.serverKey = pinned.Fingerprint{}
 	d.mu.Unlock()
 	d.saveCursor()
 	d.markEveryoneOffline()
