@@ -51,7 +51,8 @@ server switched off.
 ## Build and run
 
 ```sh
-go build ./...
+python3 ~/go/src/goframework.io/tools/app-workspace.py .   # once: go.work, until goframework v0.0.6 is published
+GOPROXY=off go build -o . ./cmd/...
 
 ./comms-chat-lan-server &        # once, on a machine that stays on
 ./comms-chat-lan-client-gui      # the desktop window: starts comms-chat-lan-clientd if it is not running
@@ -215,7 +216,7 @@ and worth the two minutes.
 | | |
 |---|---|
 | [docs/protocol.md](docs/protocol.md) | the beacon, the session, enrolment, resuming, ordering, file transfer |
-| [docs/architecture.md](docs/architecture.md) | the four binaries, the packages, how to extend it, testing |
+| [docs/architecture.md](docs/architecture.md) | the five programs, the packages, how to extend it, testing |
 | [docs/security.md](docs/security.md) | what it protects against and what it does not |
 
 ## Built on
@@ -266,15 +267,16 @@ and every input of the daemon's API (docs/architecture.md, "Testing").
 ## Sizes
 
 Stripped (`-trimpath -ldflags="-s -w"`, `CGO_ENABLED=0`), linux/amd64,
-2026-11-12:
+2026-11-13 (goframework's `tools/footprint-apps.py` keeps them as a
+baseline and fails on growth):
 
 | program | size |
 |---|---|
 | comms-chat-lan-server | 4.46 MB |
 | comms-chat-lan-clientd | 8.99 MB |
-| comms-chat-lan-client-gui | 25.51 MB |
-| comms-chat-lan-client-tui | 5.78 MB |
-| comms-chat-lan-client-wui | 8.03 MB (the page: 61 kB of script) |
+| comms-chat-lan-client-gui | 26.07 MB |
+| comms-chat-lan-client-tui | 6.37 MB |
+| comms-chat-lan-client-wui | 9.31 MB (the page: 64 kB of script) |
 
 Start time and memory: in progress (goframework's F6 measures them).
 
