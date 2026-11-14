@@ -367,3 +367,22 @@ home of its own (GOPATH kept), the handover's test command sets HOME.
 ## 2026-11-13: goframework fonts (fonts.md 2.3), step A
 - **WUI fonts (step A):** the web UI serves goframework's graphics-fonts/webfonts under /fonts/ (chatwui/server.go): each face of `webfonts.Default()` (GoFrameworkUI-* and GoFrameworkCode-*, Regular, Italic, Bold, Bold Italic; font/woff2, cached a year) and `/fonts/fonts.css`, the `webfonts.CSS("/fonts/", faces)` @font-face rules (no-cache). The page links it (`<link rel="stylesheet" href="fonts/fonts.css">`) and names "GoFramework UI" first in its UI stacks and "GoFramework Code" first in its monospaced ones (chatwui/web/index.html; the copy under the embedded frontend folder is the same file, as build.sh copies it: no bundle rebuilt). The page's CSP is unchanged (its own origin's fonts and styles are allowed). Test: chatwui TestThePagesFonts.
 - Checked: vet on linux, windows, darwin, freebsd (./...); `go test -race`, one package at a time, of every package the change reaches and the handover calls safe: all pass; no font-only failures.
+
+## 2026-11-13: no upstream icon sets (the owner: no third-party notices)
+- The GUI's only use of goframework.io/desktop-ui-icons was its window
+  icon, `icons.AppIconRGB("message-circle", ...)`, a Lucide glyph; and
+  message-circle was never one of the 13 stems that package embeds, so it
+  returned nil and the window had no icon at all. Now
+  `appicon.GlyphRGB(goframeworkglyphs.Chat, 0x2f, 0x6f, 0xd0)`
+  (cmd/comms-chat-lan-client-gui/main.go): goframework's desktop-ui/appicon
+  (e42c14d) draws GoFramework Glyphs' new `chat` (U+F006E, a speech bubble
+  with three dots, graphics-fonts 4a91337: drawn from its concept by the
+  fonts.md 2.9 rule, similarity check nearest 0.574, not flagged) in white
+  on the blue tile at 16-128 px. `go list -deps -test ./...` names no
+  desktop-ui-icons. chatui's stock icons (style.IconMail ...) are
+  desktop-ui's own drawings (Classic and Sharp) unless the user installs a
+  pack themselves; the app ships none.
+- Checked: vet linux, windows, darwin, freebsd (./...); `go test -race
+  ./...` all pass. Not run: the GUI (no -headless shot taken; the window
+  icon is not in any committed screenshot or golden). The contact sheet:
+  the coordinating session's scratchpad, icons-chatlan-mail/.

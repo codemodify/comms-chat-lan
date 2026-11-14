@@ -23,11 +23,12 @@ import (
 	"github.com/codemodify/comms-chat-lan/chatclientd"
 	"github.com/codemodify/comms-chat-lan/chatui"
 	ui "goframework.io/desktop-ui"
-	icons "goframework.io/desktop-ui-icons"
+	"goframework.io/desktop-ui/appicon"
 	_ "goframework.io/desktop-ui-platform-all" // Wayland and X11 (with the tray and notifications), Win32 or AppKit
 	_ "goframework.io/desktop-ui-themes-all"   // every look the person may have chosen
 	"goframework.io/desktop-ui/platform"
 	"goframework.io/desktop-ui/style"
+	"goframework.io/graphics-fonts/goframeworkglyphs"
 )
 
 func main() {
@@ -66,7 +67,9 @@ func main() {
 		look = style.WithTheme(look, style.ThemeLight)
 	}
 	a := ui.New(ui.Options{Look: look, Headless: *headless, WatchLook: true, AppID: "comms-chat-lan"})
-	a.SetIcon(icons.AppIconRGB("message-circle", 0x2f, 0x6f, 0xd0)...)
+	// the window icon: GoFramework Glyphs' speech bubble on a blue tile,
+	// the framework's own drawing (no upstream icon set, no notice)
+	a.SetIcon(appicon.GlyphRGB(goframeworkglyphs.Chat, 0x2f, 0x6f, 0xd0)...)
 
 	win, err := a.NewWindow(platform.WindowOptions{
 		Title: "Chat", Width: 1100, Height: 720, MinWidth: 720, MinHeight: 460,

@@ -226,7 +226,8 @@ written by `goframework.io/tools/app-workspace.py`):
 
 * the window: desktop-ui, desktop-ui-widgets (its transcript package is
   the chat pane), desktop-ui-platform-all (Wayland, X11, the tray and
-  notifications, Win32, AppKit), desktop-ui-themes-all, desktop-ui-icons,
+  notifications, Win32, AppKit), desktop-ui-themes-all, desktop-ui's
+  appicon with GoFramework Glyphs (the window icon, our own drawing),
   graphics-paint2d;
 * the terminal front end: terminal-ui, terminal-ui-widgets (its
   transcript package), terminal-ui-text (the composer);
