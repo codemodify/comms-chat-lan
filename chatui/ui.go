@@ -61,6 +61,7 @@ type session struct {
 	// Block or Unblock for a peer.
 	leaveBtn *widgets.IconButton
 	blockBtn *widgets.IconButton
+	members  *widgets.Label // a room's member count, on the name's line
 	// settings is the Settings dialog's pages while it is open.
 	settings *widgets.TabView
 
@@ -215,11 +216,15 @@ func (s *session) build() {
 	s.leaveBtn.SetVisible(false)
 	s.blockBtn = widgets.NewIconButton(style.IconLock, "Block this peer", s.toggleBlocked)
 	s.blockBtn.SetVisible(false)
-	heading := widgets.NewColumn(s.title, s.subtitle).WithGap(2)
+	s.members = widgets.NewLabel("")
+	s.members.Tone = widgets.ToneMuted
+	s.members.SetVisible(false)
+	// The name's line: a room's member count and Leave sit beside it.
+	nameLine := widgets.NewRow(s.title, s.members, s.leaveBtn).WithGap(10).WithAlign(layout.AlignCenter)
+	heading := widgets.NewColumn(nameLine, s.subtitle).WithGap(2)
 	header := widgets.NewRow(heading).WithGap(8).WithPadding(12, 10, 12, 8).WithAlign(layout.AlignCenter)
 	header.AddFlex(heading, 1)
 	header.Add(s.blockBtn)
-	header.Add(s.leaveBtn)
 
 	right := widgets.NewColumn(header, widgets.NewSeparator()).WithGap(0)
 	right.AddFlex(s.script, 1)
@@ -412,7 +417,7 @@ func (s *session) convLabel(i int) string {
 			label += fmt.Sprintf("   %d here", c.Members)
 		}
 	} else {
-		label = presenceMark(c.Presence) + " " + c.Title
+		label = hereMark(c.Connected) + " " + c.Title
 	}
 	if c.Unread > 0 {
 		label += fmt.Sprintf("   (%d)", c.Unread)
@@ -420,20 +425,15 @@ func (s *session) convLabel(i int) string {
 	return label
 }
 
-// presenceMark is a word, not a coloured dot. A dot in a list row would
-// have to be painted, and in a high-contrast or monochrome theme pack it
-// would be the only thing in the window carrying meaning by colour alone.
-func presenceMark(p chat.Presence) string {
-	switch p.Valid() {
-	case chat.PresenceOnline:
+// hereMark is a character, not a coloured dot: "•" for a peer connected
+// to the server now, nothing for one who is not (presence, online / away
+// / busy, went on 2026-11-14, the owner). A painted dot would carry its
+// meaning by colour alone in a monochrome theme pack.
+func hereMark(connected bool) string {
+	if connected {
 		return "•"
-	case chat.PresenceAway:
-		return "◦"
-	case chat.PresenceBusy:
-		return "⊘"
-	default:
-		return " "
 	}
+	return " "
 }
 
 func (s *session) reloadMessages() {
@@ -467,20 +467,17 @@ func (s *session) drawHeader() {
 	}
 	s.title.SetText(view.Conv.Title)
 
-	var parts []string
+	// A room is one line: its name, how many are in it and Leave beside
+	// them (the owner, 2026-11-14); the line under it only while somebody
+	// types. A peer keeps the line under the name: here or not, the
+	// address, blocked.
 	if conv.IsRoom() {
-		parts = append(parts, fmt.Sprintf("%d here", view.Conv.Members))
-		var names []string
-		for _, p := range view.Peers {
-			names = append(names, p.DisplayName())
-		}
-		sort.Strings(names)
-		if len(names) > 0 {
-			parts = append(parts, strings.Join(names, ", "))
-		}
-	} else if len(view.Peers) == 1 {
+		s.members.SetText(fmt.Sprintf("%d in the room", view.Conv.Members))
+	}
+	var parts []string
+	if !conv.IsRoom() && len(view.Peers) == 1 {
 		p := view.Peers[0]
-		parts = append(parts, string(p.Presence.Valid()))
+		parts = append(parts, map[bool]string{true: "here", false: "not here"}[p.Connected])
 		if p.Addr != "" {
 			parts = append(parts, p.Addr)
 		}
@@ -492,6 +489,10 @@ func (s *session) drawHeader() {
 		parts = append(parts, who+" is typing…")
 	}
 	s.subtitle.SetText(strings.Join(parts, "  ·  "))
+	if show := len(parts) > 0; s.subtitle.Visible() != show {
+		s.subtitle.SetVisible(show)
+		s.relayout()
+	}
 }
 
 func (s *session) typingNames(conv chat.ConversationID) string {
@@ -511,33 +512,51 @@ func (s *session) typingNames(conv chat.ConversationID) string {
 
 // drawStatus puts what the status bar used to say where it belongs now
 // (the window has no status bar since 2026-11-14, the owner): the title
-// bar's line says who, where, the presence and how many are here, and the
-// problem strip whatever is wrong, while it is.
+// bar says "nick @ server-ip" and nothing else, the problem strip
+// whatever is wrong while it is, and the attach button whether there is
+// anyone to send a file to.
 func (s *session) drawStatus() {
 	s.mu.Lock()
 	self, up, note := s.self, s.daemonUp, s.note
 	server, connected, serverIP := s.server, s.connected, s.serverIP
-	online := 0
-	for _, p := range s.peers {
-		if p.Presence.Valid() != chat.PresenceOffline {
-			online++
-		}
-	}
-	total := len(s.peers)
 	s.mu.Unlock()
 
 	st := chat.DaemonStatus{Server: server, Connected: connected, ServerIP: serverIP}
-	joined := chat.JoinedAs(self.Nick, st, up)
-	people := fmt.Sprintf("%d here of %d known", online, total)
-	if total == 0 {
-		people = "nobody else here yet"
-	}
-	// Presence matters while others can see it: connected.
-	if up && connected {
-		people = string(self.Presence.Valid()) + "  ·  " + people
-	}
-	s.drawTitle(joined, people)
+	s.drawTitle(chat.JoinedAs(self.Nick, st, up))
 	s.drawProblem(problemText(up, connected, server, note, s.keyChangeShown()))
+	s.drawAttach()
+}
+
+// noOneToSendTo is why the attach button is greyed.
+const noOneToSendTo = "Nobody else is connected to the server, so there is no one to send a file to"
+
+// othersHere is how many other people are connected to the server now.
+func (s *session) othersHere() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for id, p := range s.peers {
+		if p.Connected && id != s.self.ID {
+			n++
+		}
+	}
+	return n
+}
+
+// drawAttach greys the attach button while nobody else is connected to
+// the server (the owner, 2026-11-14), its tip saying why.
+func (s *session) drawAttach() {
+	on := s.othersHere() > 0
+	tip := "Send a file to the peer in this conversation (Ctrl+O)"
+	if !on {
+		tip = noOneToSendTo
+	}
+	if s.attachBtn.Enabled() != on || s.attachBtn.Tip != tip {
+		s.attachBtn.SetEnabled(on)
+		s.attachBtn.Tip = tip
+		s.attachBtn.SetAccessibleDescription(tip)
+		s.attachBtn.Invalidate()
+	}
 }
 
 // drawOfferBar shows the accept/decline strip when a file is waiting for
@@ -652,6 +671,10 @@ func (s *session) send() {
 }
 
 func (s *session) attach() {
+	if s.othersHere() == 0 {
+		s.info("No one to send a file to", noOneToSendTo+".")
+		return
+	}
 	conv := s.currentConv()
 	if conv == "" || conv.IsRoom() {
 		s.info("Files go to one person",
@@ -840,21 +863,6 @@ func convPeer(c chat.ConversationID) chat.PeerID {
 		return ""
 	}
 	return chat.PeerID(strings.TrimPrefix(string(c), "peer:"))
-}
-
-func (s *session) setPresence(p chat.Presence) {
-	s.async(func() (any, error) { return s.cli.SetPresence(p) }, func(v any, err error) {
-		if err != nil {
-			s.warn("Presence was not changed", err.Error())
-			return
-		}
-		if id, ok := v.(chat.Identity); ok {
-			s.mu.Lock()
-			s.self = id
-			s.mu.Unlock()
-		}
-		s.drawStatus()
-	})
 }
 
 // noteTyping tells the daemon we are composing, at most twice a second.

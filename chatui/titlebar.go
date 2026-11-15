@@ -21,8 +21,8 @@ import (
 
 func (s *session) buildTitleBar() {
 	s.joinBtn = widgets.NewIconButton(style.IconPlus, "Join a room: type its name (Ctrl+N)", s.promptJoinRoom)
-	s.whoBtn = widgets.NewIconButton(style.IconUser, "Who is here: everyone on this server, their presence, address and rooms", s.showPeers)
-	s.settingsBtn = widgets.NewIconButton(style.IconSettings, "Settings", func() { s.showSettings(tabYou) })
+	s.whoBtn = widgets.NewIconButton(style.IconUser, "Who is here: everyone on this server, whether they are connected, their address and rooms", s.showPeers)
+	s.settingsBtn = widgets.NewIconButton(style.IconSettings, "Settings", func() { s.showSettings(tabMe) })
 	start := widgets.NewRow(s.joinBtn, s.whoBtn).WithGap(4).WithAlign(layout.AlignCenter)
 	// The joined line is the window's title, which the header bar paints
 	// in its free space as the look paints a caption's title (its ink on
@@ -32,22 +32,18 @@ func (s *session) buildTitleBar() {
 	s.head.ShowTitle = true
 }
 
-// drawTitle says who joined where, and how many are here: the window's
-// title, painted in the title bar (and the task bar's entry: two of these
-// side by side are told apart).
-func (s *session) drawTitle(joined, people string) {
-	text := joined + "  ·  " + people
+// drawTitle says who joined where, "wobbly-otter @ 192.168.1.20", and
+// nothing more (no counts: the owner, 2026-11-14): the window's title,
+// painted in the title bar (and the task bar's entry: two of these side
+// by side are told apart).
+func (s *session) drawTitle(joined string) {
+	text := joined
 	if s.joinedText != text {
 		s.joinedText = text
 		if s.win != nil {
 			s.win.SetTitle(text)
 			s.head.Invalidate()
 		}
-	}
-	tip := "Who is here: everyone on this server, their presence, address and rooms (" + people + ")"
-	if s.whoBtn.Tip != tip {
-		s.whoBtn.Tip = tip
-		s.whoBtn.SetAccessibleDescription(people)
 	}
 }
 
@@ -115,8 +111,9 @@ func (s *session) drawConvTools(conv chat.ConversationID) {
 		s.blockBtn.SetAccessibleName(name)
 		s.blockBtn.Invalidate()
 	}
-	if s.leaveBtn.Visible() != room || s.blockBtn.Visible() != (peer != "") {
+	if s.leaveBtn.Visible() != room || s.members.Visible() != room || s.blockBtn.Visible() != (peer != "") {
 		s.leaveBtn.SetVisible(room)
+		s.members.SetVisible(room)
 		s.blockBtn.SetVisible(peer != "")
 		s.relayout()
 	}

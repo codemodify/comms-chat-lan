@@ -54,7 +54,7 @@ func (s *session) showPeers() {
 
 	var b strings.Builder
 	for _, p := range peers {
-		fmt.Fprintf(&b, "%s — %s", p.DisplayName(), p.Presence.Valid())
+		fmt.Fprintf(&b, "%s — %s", p.DisplayName(), map[bool]string{true: "here", false: "not here"}[p.Connected])
 		if p.Addr != "" {
 			b.WriteString("  at " + p.Addr)
 		}

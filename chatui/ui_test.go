@@ -363,7 +363,7 @@ func TestSettingsHasWhatTheMenusHad(t *testing.T) {
 	}
 	var titles []string
 	titles = append(titles, s.settings.Bar().Titles...)
-	if got := strings.Join(titles, ","); got != "You,Notifications,Appearance,Security,Keyboard,About" {
+	if got := strings.Join(titles, ","); got != "Me,Notifications,Appearance,Security,Keyboard,About" {
 		t.Fatalf("Settings' pages: %s", got)
 	}
 	s.closeOverlay(nil)
@@ -446,5 +446,52 @@ func TestPreferencesHasNoCtrlP(t *testing.T) {
 		if strings.Contains(strings.ToLower(line), "settings") && strings.Contains(line, "Ctrl+") {
 			t.Errorf("a key for Settings: %q", line)
 		}
+	}
+}
+
+// With nobody else connected the attach button is greyed, its tip saying
+// why, and Ctrl+O says it too; and the title bar is the joined line alone.
+func TestAttachWaitsForSomebodyToSendTo(t *testing.T) {
+	a, w, _ := openWindow(t, style.DarkLook())
+	s := sessionOf(t, w)
+	if !s.attachBtn.Enabled() {
+		t.Fatal("attach is greyed with people connected (the sample's two)")
+	}
+	s.mu.Lock()
+	for id, p := range s.peers {
+		p.Connected = false
+		s.peers[id] = p
+	}
+	s.mu.Unlock()
+	s.drawStatus()
+	a.PumpOnce()
+	if s.attachBtn.Enabled() || s.attachBtn.Tip != noOneToSendTo {
+		t.Fatalf("attach with nobody here: enabled %v, tip %q", s.attachBtn.Enabled(), s.attachBtn.Tip)
+	}
+	s.attach()
+	a.PumpOnce()
+	if w.Overlay() == nil {
+		t.Fatal("Ctrl+O's attach said nothing")
+	}
+	if strings.Contains(s.joinedText, "here") || strings.Contains(s.joinedText, "known") {
+		t.Fatalf("the title bar counts people: %q", s.joinedText)
+	}
+}
+
+// A room's header is one line: the name, the member count and Leave.
+func TestARoomsHeaderIsOneLine(t *testing.T) {
+	a, w, _ := openWindow(t, style.DarkLook())
+	s := sessionOf(t, w)
+	s.selectConv(chat.RoomConv("general"))
+	s.drawHeader()
+	a.PumpOnce()
+	if !s.leaveBtn.Visible() || !s.members.Visible() || !strings.Contains(s.members.Text, "in the room") {
+		t.Fatalf("leave %v, members %v %q", s.leaveBtn.Visible(), s.members.Visible(), s.members.Text)
+	}
+	if s.subtitle.Visible() {
+		t.Fatalf("a second line under a room's name: %q", s.subtitle.Text)
+	}
+	if s.leaveBtn.Parent() != s.title.Parent() {
+		t.Fatal("Leave is not on the name's line")
 	}
 }

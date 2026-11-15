@@ -22,7 +22,7 @@ import (
 
 // The pages, in their order.
 const (
-	tabYou = iota
+	tabMe = iota
 	tabNotifications
 	tabAppearance
 	tabSecurity
@@ -73,23 +73,12 @@ func (s *session) showSettings(tab int) {
 	colorBox := widgets.NewComboBox(colorNames, selected, nil)
 	colorBox.SetAccessibleName("Avatar colour")
 
-	presences := []chat.Presence{chat.PresenceOnline, chat.PresenceAway, chat.PresenceBusy}
-	presenceAt := 0
-	for i, p := range presences {
-		if p == self.Presence.Valid() {
-			presenceAt = i
-		}
-	}
-	presenceBox := widgets.NewComboBox([]string{"Online", "Away", "Busy"}, presenceAt, nil)
-	presenceBox.SetAccessibleName("Presence")
-
 	auto := widgets.NewTextField(strconv.FormatInt(self.AutoAcceptFiles/1024, 10), "0", nil)
 	auto.SetAccessibleName("Accept files smaller than, in KiB")
 
 	you := widgets.NewForm()
 	you.AddRow("Nickname", nickRow)
 	you.AddRow("Avatar colour", colorBox)
-	you.AddRow("Presence", presenceBox)
 	you.AddRow("Accept files under (KiB)", auto)
 	noAccount := widgets.NewLabel("There is no account to sign in to. A nickname and a colour are the whole of your identity here, and anyone on the network can claim any of both.")
 	noAccount.Wrap = true
@@ -125,7 +114,7 @@ func (s *session) showSettings(tab int) {
 	security.AddFlex(securityView, 1)
 
 	tabs := widgets.NewTabView(
-		widgets.Tab{Title: "You", Content: widgets.NewPad(10, you)},
+		widgets.Tab{Title: "Me", Content: widgets.NewPad(10, you)},
 		widgets.Tab{Title: "Notifications", Content: widgets.NewPad(10, notices)},
 		widgets.Tab{Title: "Appearance", Content: widgets.NewPad(10, appearance)},
 		widgets.Tab{Title: "Security", Content: widgets.NewPad(10, security)},
@@ -142,9 +131,6 @@ func (s *session) showSettings(tab int) {
 		next.Nick = strings.TrimSpace(nick.Text)
 		if i := colorBox.Selected; i >= 0 && i < len(colors) {
 			next.Color = colors[i]
-		}
-		if i := presenceBox.Selected; i >= 0 && i < len(presences) {
-			next.Presence = presences[i]
 		}
 		if kib, err := strconv.ParseInt(strings.TrimSpace(auto.Text), 10, 64); err == nil && kib >= 0 {
 			next.AutoAcceptFiles = kib * 1024
@@ -178,7 +164,7 @@ func (s *session) showSettings(tab int) {
 		widgets.NewButton("Save", save))
 	overlay = widgets.NewOverlay(card)
 	overlay.Modal = true
-	if tab == tabYou {
+	if tab == tabMe {
 		overlay.InitialFocus = nick
 	} else {
 		overlay.InitialFocus = tabs.Bar()
