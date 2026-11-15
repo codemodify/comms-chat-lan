@@ -1,6 +1,8 @@
 package chatui
 
 import (
+	"os"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -41,6 +43,47 @@ func SetThemeFile(path string) { themeFile = path }
 // ThemeFile is the GUI's theme file:
 // ~/.config/comms-chat-lan/comms-chat-lan-client-gui-theme.json.
 func ThemeFile() string { return chat.ConfigFile("comms-chat-lan-client-gui-theme.json") }
+
+// StartTheme is the theme the window starts with: the one its file keeps
+// (a pack of its own, or none: the shared theme, look.json), else Breeze
+// light, the owner's light default for every app (2026-11-15), whatever
+// look.json says.
+func StartTheme(path string) style.ThemeOverride {
+	if path != "" {
+		if _, err := os.Stat(path); err == nil {
+			if kept, err := style.LoadThemeOverride(path); err == nil {
+				return kept
+			}
+		}
+	}
+	return style.ThemeOverride{Pack: lightPack()}
+}
+
+// lightPack is the default theme: Breeze light ("breeze6") wherever
+// Breeze is linked (every system, through desktop-ui-themes-all), else the
+// system's own light look, else any light pack; "" when there is none.
+func lightPack() string {
+	candidates := []string{"breeze6"}
+	switch runtime.GOOS {
+	case "windows":
+		candidates = append(candidates, "fluent", "win10")
+	case "darwin":
+		candidates = append(candidates, "tahoe", "bigsur")
+	default:
+		candidates = append(candidates, "adwaita", "breeze")
+	}
+	for _, name := range candidates {
+		if pack, ok := style.LoadTheme(name); ok && pack.Palette == style.ThemeLight {
+			return pack.Name
+		}
+	}
+	for _, pack := range style.ListThemes() {
+		if pack.Palette == style.ThemeLight {
+			return pack.Name
+		}
+	}
+	return ""
+}
 
 // showSettings opens Settings at page tab.
 func (s *session) showSettings(tab int) {
@@ -95,7 +138,7 @@ func (s *session) showSettings(tab int) {
 	// Appearance: the program's own theme over the shared one (goframework
 	// R218, desktop-ui-widgets/owntheme). It applies at once.
 	look := owntheme.New(s.app, themeFile, "comms-chat-lan")
-	lookNote := widgets.NewLabel("A theme picked here is this window's alone and applies at once; Save is not needed for it.")
+	lookNote := widgets.NewLabel("A theme picked here is this window's alone and applies at once; Save is not needed for it. Until one is picked, comms-chat-lan is in Breeze light.")
 	lookNote.Tone = widgets.ToneMuted
 	lookNote.Wrap = true
 	appearance := widgets.NewColumn(lookNote, look.Component()).WithGap(8)

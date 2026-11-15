@@ -96,18 +96,19 @@ function randomNick(): string {
 	return pick(nickAdjectives) + "-" + pick(nickNouns);
 }
 
-// The page's own theme (Settings > Appearance): "system" follows the
-// browser's light or dark, "light" and "dark" are data-theme on <html>.
+// The page's own theme (Settings > Appearance): "light" (the default: the
+// owner's light default for every app, 2026-11-15) and "dark" are
+// data-theme on <html>, "system" follows the browser's light or dark.
 // Kept in this browser (localStorage, which may be refused: then the page
-// follows the system and keeps nothing).
+// is light and keeps nothing).
 const themeKey = "comms-chat-lan-client-wui.theme";
 
 function savedTheme(): string {
 	try {
 		const kept = localStorage.getItem(themeKey);
-		return kept === "light" || kept === "dark" ? kept : "system";
+		return kept === "system" || kept === "dark" ? kept : "light";
 	} catch {
-		return "system";
+		return "light";
 	}
 }
 
@@ -119,7 +120,7 @@ function applyTheme(theme: string): void {
 function setTheme(theme: string): void {
 	applyTheme(theme);
 	try {
-		if (theme === "light" || theme === "dark") localStorage.setItem(themeKey, theme);
+		if (theme === "system" || theme === "dark") localStorage.setItem(themeKey, theme);
 		else localStorage.removeItem(themeKey);
 	} catch {
 		/* kept for this visit only */

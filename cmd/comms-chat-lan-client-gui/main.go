@@ -8,9 +8,10 @@
 //	COMMS_CHAT_LAN_SOCK=/tmp/chat.sock comms-chat-lan-client-gui
 //	GOFRAMEWORK_DESKTOP_UI_THEME=win95 comms-chat-lan-client-gui   # any desktop-ui theme pack
 //
-// The theme is the one every desktop-ui app shares, unless Settings ›
-// Appearance picked one for comms-chat-lan alone
-// (~/.config/comms-chat-lan/comms-chat-lan-client-gui-theme.json).
+// The theme is Breeze light (the owner's light default for every app,
+// 2026-11-15), whatever look.json says, until Settings › Appearance keeps
+// a theme for comms-chat-lan alone, or the shared one (look.json), in
+// ~/.config/comms-chat-lan/comms-chat-lan-client-gui-theme.json.
 //
 // Built on goframework.io's desktop-ui.
 package main
@@ -75,10 +76,9 @@ func main() {
 	}
 	themeFile := chatui.ThemeFile()
 	chatui.SetThemeFile(themeFile)
-	own, err := style.LoadThemeOverride(themeFile)
-	if err != nil {
-		log.Printf("comms-chat-lan-client-gui: %s: %v (the shared theme is used)", themeFile, err)
-	}
+	// Breeze light until Settings › Appearance keeps a pick (or the
+	// shared theme) in the file.
+	own := chatui.StartTheme(themeFile)
 	for _, name := range []string{style.LoadAppearance().Name, own.Pack} {
 		if note := style.MissingThemeNote(name); note != "" {
 			log.Print("comms-chat-lan-client-gui: " + note)

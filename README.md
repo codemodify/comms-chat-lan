@@ -121,14 +121,15 @@ No menus and no status bar, in all three (the owner, 2026-11-14):
   server's key changed), the keys, about. The terminal's Settings opens
   Who is here, Files, Fingerprints, Status and Keys and commands as
   buttons; the page's has a Files page.
-* **The appearance is each front end's own.** The window follows the
-  theme every desktop-ui app shares (look.json) unless Settings ›
-  Appearance picks one for comms-chat-lan alone (goframework's
+* **The appearance is each front end's own.** The window is Breeze light
+  (the owner's light default for every app, 2026-11-15), whatever
+  look.json says, until Settings › Appearance picks one for comms-chat-lan
+  alone, or "Use the shared theme" (look.json) (goframework's
   desktop-ui-widgets/owntheme, the same system as comms-mail's), kept in
   `~/.config/comms-chat-lan/comms-chat-lan-client-gui-theme.json`; the
-  terminal offers the terminal's own colours, Dark and Light
+  terminal offers the terminal's own colours (its default), Dark and Light
   (`~/.config/comms-chat-lan/comms-chat-lan-client-tui.json`); the page
-  System, Light and Dark, kept by the browser.
+  Light (its default), System and Dark, kept by the browser.
 * **Buttons are icons** with a tip and a name for screen readers: join a
   room and who is here (title bar; the page's conversation list), leave,
   block and unblock (the conversation's header), attach and send, accept

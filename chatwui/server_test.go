@@ -636,3 +636,23 @@ func TestThePageShowsTheKeys(t *testing.T) {
 		t.Error("the page still says nothing is encrypted")
 	}
 }
+
+// The page is light by default (the owner's light default for every app,
+// 2026-11-15): <html> starts light, and the bundle reads light where this
+// browser keeps nothing; System and Dark are kept when chosen.
+func TestThePageIsLightByDefault(t *testing.T) {
+	index, err := frontend.Files.ReadFile("index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(index), `<html lang="en" data-theme="light">`) {
+		t.Error("<html> does not start light")
+	}
+	script, err := frontend.Files.ReadFile("app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(script), `"system"||`) || !strings.Contains(string(script), `:"light"`) {
+		t.Error("the bundle's theme does not default to light")
+	}
+}
