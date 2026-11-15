@@ -320,46 +320,21 @@ func TestNotifyAndBlockFromTheTerminal(t *testing.T) {
 	}
 }
 
-// TestPresenceIsACommandNotCtrlP: Ctrl+P is no key of the terminal's (the
-// 2026-11-13 round); /presence names one (online, away, busy) or, bare,
-// moves to the next. Ctrl+P between two of them changes nothing: had it
-// cycled, the bare /presence after it would land elsewhere.
-func TestPresenceIsACommandNotCtrlP(t *testing.T) {
-	u, cli, driver := newTestUI(t)
-	if strings.Contains(helpText, "Ctrl+P") {
-		t.Error("the help still lists Ctrl+P")
+// No presence (the owner, 2026-11-14): no /presence and nothing in the
+// help; and Ctrl+P is no key of the terminal's (the 2026-11-13 round).
+func TestThereIsNoPresence(t *testing.T) {
+	u, _, _ := newTestUI(t)
+	if strings.Contains(helpText, "Ctrl+P") || strings.Contains(helpText, "presence") {
+		t.Error("the help still lists Ctrl+P or presence")
 	}
-	if !strings.Contains(helpText, "/presence") {
-		t.Error("the help does not list /presence")
-	}
-	presence := func(want chat.Presence) func() bool {
-		return func() bool {
-			id, err := cli.Identity()
-			return err == nil && id.Presence == want
-		}
-	}
-	driver.Start(u.Root())
-	driver.App.Do(u.Start)
-	driver.Wait(shows(driver, "Ctrl+G keys and commands"))
-	driver.Wait(u.composer.Focused)
-
-	driver.Type("/presence away")
-	driver.Press("enter")
-	driver.Wait(presence(chat.PresenceAway))
-	driver.Press("ctrl+p")
-	driver.Type("/presence")
-	driver.Press("enter")
-	driver.Wait(presence(chat.PresenceBusy))
-	driver.Type("/presence lunch")
-	driver.Press("enter")
-	driver.Wait(shows(driver, "usage: /presence"))
-	if id, err := cli.Identity(); err != nil || id.Presence != chat.PresenceBusy {
-		t.Errorf("a wrong /presence changed it: %q %v", id.Presence, err)
+	u.submit("/presence away")
+	if got := u.transcriptText(); !strings.Contains(got, "no such command: /presence") {
+		t.Fatalf("/presence said:\n%s", got)
 	}
 }
 
 // No status bar and no menu: the top bar ends in a Settings button, whose
-// dialog changes the nickname and the presence through clientd and keeps
+// dialog changes the nickname through clientd and keeps
 // the terminal's own theme in its file, applied at once.
 func TestSettingsFromTheTopBar(t *testing.T) {
 	u, cli, driver := newTestUI(t)

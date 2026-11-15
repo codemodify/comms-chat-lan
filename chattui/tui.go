@@ -254,6 +254,13 @@ func (u *UI) onEvent(ev chat.Event) {
 	}
 }
 
+// othersHere is how many other people are connected to the server now.
+func (u *UI) othersHere() int {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.online
+}
+
 func removePeer(list []chat.PeerID, id chat.PeerID) []chat.PeerID {
 	out := make([]chat.PeerID, 0, len(list))
 	for _, p := range list {
@@ -276,42 +283,6 @@ func (u *UI) moveSelection(delta int) {
 	i := (u.list.Selected() + delta + n) % n
 	u.list.SetSelected(i)
 	u.selectIndex(i)
-}
-
-// setPresence is /presence: the one named (online, away or busy), or with
-// no name the next one in that order. It has no key of its own (Ctrl+P
-// went in the 2026-11-13 round): the command is the way to it.
-func (u *UI) setPresence(arg string) {
-	order := []chat.Presence{chat.PresenceOnline, chat.PresenceAway, chat.PresenceBusy}
-	u.mu.Lock()
-	cur := u.self.Presence
-	u.mu.Unlock()
-	next := order[0]
-	for i, p := range order {
-		if p == cur {
-			next = order[(i+1)%len(order)]
-		}
-	}
-	if arg != "" {
-		next = ""
-		for _, p := range order {
-			if string(p) == strings.ToLower(arg) {
-				next = p
-			}
-		}
-		if next == "" {
-			u.warn("usage: /presence [online | away | busy]")
-			return
-		}
-	}
-	if id, err := u.client.SetPresence(next); err == nil {
-		u.mu.Lock()
-		u.self = id
-		u.mu.Unlock()
-		u.drawStatus()
-	} else {
-		u.fail(err)
-	}
 }
 
 // ------------------------------------------------------------- the commands
@@ -384,8 +355,6 @@ func (u *UI) submit(text string) {
 		u.self = out
 		u.mu.Unlock()
 		u.drawStatus()
-	case "/presence":
-		u.setPresence(arg)
 	case "/who":
 		u.showPeers()
 	case "/send":
@@ -396,6 +365,10 @@ func (u *UI) submit(text string) {
 		conv := u.currentConv()
 		if conv == "" || conv.IsRoom() {
 			u.warn("files go to one peer, not to a room")
+			return
+		}
+		if u.othersHere() == 0 {
+			u.warn("nobody else is connected to the server, so there is no one to send a file to")
 			return
 		}
 		go func() {
@@ -578,7 +551,6 @@ Commands
   /join <room>      join a room and open it
   /leave [room]     leave a room (the current one by default)
   /nick <name>      change the name the LAN sees
-  /presence [p]     online, away or busy (the next one, bare)
   /who              the roster: who is here, and how
   /send <path>      offer a file to the peer in this conversation
   /accept [name]    accept the waiting file offer
@@ -618,7 +590,7 @@ func (u *UI) showPeers() {
 			mark = "x"
 		}
 		fmt.Fprintf(&b, "%s %-24s  %-8s %-21s %s\n",
-			mark, p.DisplayName(), p.Presence.Valid(), p.Addr, strings.Join(p.Rooms, " "))
+			mark, p.DisplayName(), map[bool]string{true: "here", false: "not here"}[p.Connected], p.Addr, strings.Join(p.Rooms, " "))
 	}
 	b.WriteString("\nx = blocked here: the server still relays them, this machine drops them.")
 	u.showText("Who is here", b.String())
@@ -722,7 +694,7 @@ func (u *UI) reloadConvs() {
 	online := 0
 	for _, p := range peers {
 		names[p.ID] = p.DisplayName()
-		if p.Presence.Valid() != chat.PresenceOffline {
+		if p.Connected {
 			online++
 		}
 	}
@@ -752,7 +724,8 @@ func (u *UI) reloadConvs() {
 	u.list.Invalidate()
 }
 
-// paintConv draws a row of the conversation list: the presence or the
+// paintConv draws a row of the conversation list: whether the peer is
+// connected (a green dot, else a muted one), or the
 // room's mark, the name, the unread count, and the last line said, muted,
 // in what room is left.
 func (u *UI) paintConv(painter *ui.Painter, i int, style ui.Style) {
@@ -768,15 +741,9 @@ func (u *UI) paintConv(painter *ui.Painter, i int, style ui.Style) {
 	mark, markStyle := "#", withGround(theme.Accent, style)
 	if c.Room == "" {
 		mark = "•"
-		switch c.Presence.Valid() {
-		case chat.PresenceOnline:
+		markStyle = withGround(theme.Muted, style)
+		if c.Connected {
 			markStyle = withGround(theme.Success, style)
-		case chat.PresenceAway:
-			markStyle = withGround(theme.Warning, style)
-		case chat.PresenceBusy:
-			markStyle = withGround(theme.Error, style)
-		default:
-			markStyle = withGround(theme.Muted, style)
 		}
 	}
 	x += painter.Text(x, 0, mark+" ", markStyle)
@@ -964,7 +931,7 @@ func (u *UI) drawHeadline() {
 		line += fmt.Sprintf("   %d here", view.Conv.Members)
 	} else if len(view.Peers) == 1 {
 		p := view.Peers[0]
-		line += "   " + string(p.Presence.Valid())
+		line += "   " + map[bool]string{true: "here", false: "not here"}[p.Connected]
 		if p.Addr != "" {
 			line += "   " + p.Addr
 		}
@@ -995,16 +962,9 @@ func (u *UI) drawHeadline() {
 func (u *UI) drawStatus() {
 	u.mu.Lock()
 	self, up, st, reason := u.self, u.up, u.status, u.reason
-	names, online := len(u.peerName), u.online
 	u.mu.Unlock()
-	line := " " + chat.JoinedAs(self.Nick, st, up)
-	if up && st.Connected {
-		line += "  ·  " + string(self.Presence.Valid())
-	}
-	if names > 0 {
-		line += fmt.Sprintf("  ·  %d here of %d known", online, names)
-	}
-	u.joined.SetText(line)
+	// "nick @ server-ip" and nothing else, as the window's title bar.
+	u.joined.SetText(" " + chat.JoinedAs(self.Nick, st, up))
 	text := ""
 	switch {
 	case !up:

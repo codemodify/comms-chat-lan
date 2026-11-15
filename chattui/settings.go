@@ -152,10 +152,6 @@ func (u *UI) showSettings() {
 	nick := widgets.NewTextField("your name on this network")
 	_ = nick.SetValue(self.Nick)
 	form.AddField("nick", "Nickname", nick)
-	presences := []chat.Presence{chat.PresenceOnline, chat.PresenceAway, chat.PresenceBusy}
-	presence := widgets.NewSelectField("online", "away", "busy")
-	_ = presence.SetValue(string(self.Presence.Valid()))
-	form.AddField("presence", "Presence", presence)
 	notify := widgets.NewSelectField(notifyChoices...)
 	_ = notify.SetValue(notifyChoices[notifyChoice(prefs)])
 	form.AddField("notify", "Notifications", notify)
@@ -197,9 +193,6 @@ func (u *UI) showSettings() {
 		dialog.Close()
 		next := self
 		next.Nick = strings.TrimSpace(nick.Text())
-		if i := presence.Index(); i >= 0 && i < len(presences) {
-			next.Presence = presences[i]
-		}
 		if _, err := u.client.SetNotifyPrefs(notifyFrom(notify.Index(), prefs)); err != nil {
 			u.fail(err)
 			return
