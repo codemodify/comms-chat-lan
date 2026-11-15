@@ -40,6 +40,12 @@ type Store struct {
 	dir   string
 	self  Identity
 	peers map[PeerID]Peer
+	// nickOverride is [EnvNick] (clientd's --nick) for this run: what self
+	// says and the LAN sees, never written. savedNick is the nickname
+	// identity.json keeps meanwhile. A nickname set while the override is
+	// in force (Settings) ends it, and is kept.
+	nickOverride string
+	savedNick    string
 
 	msgs map[ConversationID][]Message
 	// seen dedupes: the same message can arrive twice when a peer resends
@@ -75,6 +81,7 @@ func NewStore(dir string) (*Store, error) {
 	}
 	if dir == "" {
 		s.self = normalizeIdentity(Identity{})
+		s.overrideNick()
 		return s, nil
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "history"), 0o700); err != nil {
@@ -82,6 +89,7 @@ func NewStore(dir string) (*Store, error) {
 	}
 	id, idErr := LoadIdentityFrom(dir)
 	s.self = id
+	s.overrideNick()
 	// Each part loads whatever the others' state: a roster or preferences
 	// file that does not read must not hide the history (before, the first
 	// such error stopped the loading, and the daemon served without it).
@@ -110,6 +118,15 @@ func setAside(path string) string {
 		return path
 	}
 	return filepath.Base(aside)
+}
+
+// overrideNick puts [EnvNick] in place of the nickname for this run.
+func (s *Store) overrideNick() {
+	s.savedNick = s.self.Nick
+	if n := ClipRunes(strings.TrimSpace(os.Getenv(EnvNick)), 32); n != "" {
+		s.nickOverride = n
+		s.self.Nick = n
+	}
 }
 
 // NewMemoryStore is a Store that writes nothing. Tests and the headless GUI
@@ -141,12 +158,24 @@ func (s *Store) SetSelf(id Identity) (Identity, error) {
 	}
 	s.self = normalizeIdentity(id)
 	out := s.self
+	// The run's override is not written: identity.json keeps the nickname
+	// it had, unless this call changed the nickname, which ends the
+	// override.
+	keep := out
+	if s.nickOverride != "" {
+		if out.Nick == s.nickOverride {
+			keep.Nick = s.savedNick
+		} else {
+			s.nickOverride = ""
+		}
+	}
+	s.savedNick = keep.Nick
 	dir := s.dir
 	s.mu.Unlock()
 	if dir == "" {
 		return out, nil
 	}
-	return out, SaveIdentityTo(dir, out)
+	return out, SaveIdentityTo(dir, keep)
 }
 
 // NotifyPrefs is the shared notification setting.

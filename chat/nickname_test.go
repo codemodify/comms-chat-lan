@@ -1,0 +1,148 @@
+package chat
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"testing"
+)
+
+func TestTheNicknameWordsAreClean(t *testing.T) {
+	word := regexp.MustCompile(`^[a-z]+$`)
+	for name, list := range map[string][]string{"adjectives": nickAdjectives, "nouns": nickNouns} {
+		if len(list) < 64 {
+			t.Errorf("%s: %d words, want at least 64", name, len(list))
+		}
+		seen := map[string]bool{}
+		for _, w := range list {
+			if !word.MatchString(w) {
+				t.Errorf("%s: %q is not lower case ASCII letters", name, w)
+			}
+			if seen[w] {
+				t.Errorf("%s: %q twice", name, w)
+			}
+			seen[w] = true
+		}
+	}
+	nick := regexp.MustCompile(`^[a-z]+-[a-z]+$`)
+	for range 200 {
+		if n := RandomNick(); !nick.MatchString(n) || len(n) > 32 {
+			t.Fatalf("RandomNick() = %q", n)
+		}
+	}
+}
+
+func readIdentityFile(t *testing.T, dir string) Identity {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, "identity.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id Identity
+	if err := json.Unmarshal(b, &id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestANewIdentityGetsARandomNicknameAndKeepsIt(t *testing.T) {
+	t.Setenv(EnvNick, "")
+	dir := t.TempDir()
+	s, err := NewStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := s.Self().Nick
+	if !regexp.MustCompile(`^[a-z]+-[a-z]+$`).MatchString(first) {
+		t.Fatalf("a new identity's nickname is %q", first)
+	}
+	if got := readIdentityFile(t, dir).Nick; got != first {
+		t.Fatalf("identity.json keeps %q, the store says %q", got, first)
+	}
+	again, err := NewStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := again.Self().Nick; got != first {
+		t.Fatalf("the second start picked again: %q, was %q", got, first)
+	}
+}
+
+func TestAnOldIdentityKeepsItsNickname(t *testing.T) {
+	t.Setenv(EnvNick, "")
+	dir := t.TempDir()
+	old := `{"id":"00112233445566778899aabbccddeeff","nick":"sam@box","color":"#2f6fd0"}`
+	if err := os.WriteFile(filepath.Join(dir, "identity.json"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Self().Nick; got != "sam@box" {
+		t.Fatalf("an identity made before the random names became %q", got)
+	}
+}
+
+func TestTheRunsNicknameIsNeverWritten(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(EnvNick, "")
+	s, err := NewStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := s.Self().Nick
+
+	t.Setenv(EnvNick, "ana")
+	s, err = NewStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Self().Nick; got != "ana" {
+		t.Fatalf("--nick ana gives %q", got)
+	}
+	// Another change (a colour, a room joined) saves the identity: the
+	// file keeps the nickname it had.
+	id := s.Self()
+	id.Color = "#c0392b"
+	if _, err := s.SetSelf(id); err != nil {
+		t.Fatal(err)
+	}
+	if got := readIdentityFile(t, dir); got.Nick != kept || got.Color != "#c0392b" {
+		t.Fatalf("identity.json has %q %s, want %q #c0392b", got.Nick, got.Color, kept)
+	}
+	if got := s.Self().Nick; got != "ana" {
+		t.Fatalf("the run's nickname became %q", got)
+	}
+	// A nickname set in Settings while --nick is in force is kept.
+	id = s.Self()
+	id.Nick = "jolly-teapot"
+	if _, err := s.SetSelf(id); err != nil {
+		t.Fatal(err)
+	}
+	if got := readIdentityFile(t, dir).Nick; got != "jolly-teapot" {
+		t.Fatalf("the nickname set in Settings was not kept: %q", got)
+	}
+	id = s.Self()
+	id.Color = "#2f6fd0"
+	if _, err := s.SetSelf(id); err != nil {
+		t.Fatal(err)
+	}
+	if got := readIdentityFile(t, dir).Nick; got != "jolly-teapot" {
+		t.Fatalf("after Settings' nickname, a later save wrote %q", got)
+	}
+}
+
+func TestJoinedAsIsTheNicknameAtTheServersAddress(t *testing.T) {
+	up := DaemonStatus{Server: "jolly-lantern (192.168.1.20:47770)", ServerIP: "192.168.1.20", Connected: true}
+	if got := JoinedAs("wobbly-otter", up, true); got != "wobbly-otter @ 192.168.1.20" {
+		t.Fatalf("connected: %q", got)
+	}
+	if got := JoinedAs("wobbly-otter", DaemonStatus{}, true); got != "wobbly-otter · looking for a server…" {
+		t.Fatalf("no server: %q", got)
+	}
+	if got := JoinedAs("wobbly-otter", up, false); got != "wobbly-otter · clientd is not answering" {
+		t.Fatalf("clientd down: %q", got)
+	}
+}

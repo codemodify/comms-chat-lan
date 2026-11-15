@@ -78,6 +78,10 @@ func TestTheFirstServerMetIsPinnedAndItsKeyShown(t *testing.T) {
 	if st.KeyChange != nil {
 		t.Fatalf("a key change on a first contact: %+v", st.KeyChange)
 	}
+	// The address the connection reached, for "nick @ 127.0.0.1".
+	if st.ServerIP != "127.0.0.1" || !st.Connected {
+		t.Fatalf("Status: server IP %q (connected %v), want 127.0.0.1", st.ServerIP, st.Connected)
+	}
 	// Kept: the key and the pins are in the data folder, the key 0600.
 	if info, err := os.Stat(filepath.Join(alice.dir, chatwire.KeyFile)); err != nil || (info.Mode().Perm()&0o077 != 0 && !isWindows()) {
 		t.Fatalf("the key file: %v %v", info, err)

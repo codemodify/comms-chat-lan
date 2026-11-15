@@ -316,6 +316,11 @@ type DaemonStatus struct {
 	// Server is the address of the comms-chat-lan-server this daemon is
 	// enrolled with, or the last one it tried.
 	Server string `json:"server"`
+	// ServerIP is the IP address the connection to that server reached,
+	// "192.168.1.20", while it is up (chatapi 1.2.0); "" when it is not.
+	// The front ends show it beside the nickname: "wobbly-otter @
+	// 192.168.1.20" (JoinedAs).
+	ServerIP string `json:"serverIP,omitempty"`
 	// Connected says whether that connection is up right now. When it is
 	// false the front ends are looking at the cache, and say so.
 	Connected bool `json:"connected"`

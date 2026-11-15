@@ -13,7 +13,6 @@ import (
 
 	"goframework.io/vfs"
 	disk "goframework.io/vfs-source-disk"
-	userx "goframework.io/xtend-user"
 )
 
 // Environment variables. Everything the app needs can be overridden, which
@@ -90,6 +89,20 @@ func RuntimeFile(socket, name string) string {
 
 var identityMu sync.Mutex
 
+// ConfigFile is name in the app's settings folder,
+// ~/.config/comms-chat-lan on every system (vfs-source-disk's
+// UserPlaces): where a front end keeps a setting of its own (the GUI's and
+// the terminal's theme).
+func ConfigFile(name string) string {
+	if places, err := disk.UserPlaces("comms-chat-lan"); err == nil && places.Config != "" {
+		return filepath.Join(places.Config, name)
+	}
+	if dir, err := os.UserConfigDir(); err == nil {
+		return filepath.Join(dir, "comms-chat-lan", name)
+	}
+	return name
+}
+
 // identityPath is <dir>/identity.json. It is a function of the store's
 // directory rather than of [DataDir], so a second instance pointed at a
 // directory of its own — a test, the screenshot tool, a daemon started
@@ -104,8 +117,12 @@ func LoadIdentity() (Identity, error) { return LoadIdentityFrom(DataDir()) }
 func SaveIdentity(id Identity) error { return SaveIdentityTo(DataDir(), id) }
 
 // LoadIdentityFrom reads dir/identity.json, creating one on first run: a
-// fresh random ID, the login name as a nickname and a colour derived from
-// the ID so the same peer is the same colour on every machine.
+// fresh random ID, a random nickname ([RandomNick], "wobbly-otter") and a
+// colour derived from the ID so the same peer is the same colour on every
+// machine. An identity.json made before the random nicknames keeps the
+// nickname it has (the login name and host, then). [EnvNick] is not
+// applied here: the store applies it for the run (NewStore), and never
+// writes it.
 func LoadIdentityFrom(dir string) (Identity, error) {
 	identityMu.Lock()
 	defer identityMu.Unlock()
@@ -124,7 +141,7 @@ func LoadIdentityFrom(dir string) (Identity, error) {
 		return Identity{}, err
 	}
 
-	fresh := normalizeIdentity(Identity{ID: NewPeerID(), Nick: defaultNick()})
+	fresh := normalizeIdentity(Identity{ID: NewPeerID(), Nick: RandomNick()})
 	if err := saveIdentityLocked(dir, fresh); err != nil {
 		// A read-only home should not stop the app: run with an identity
 		// that lives only for this process and say so.
@@ -156,10 +173,7 @@ func normalizeIdentity(id Identity) Identity {
 		id.ID = NewPeerID()
 	}
 	if strings.TrimSpace(id.Nick) == "" {
-		id.Nick = defaultNick()
-	}
-	if n := strings.TrimSpace(os.Getenv(EnvNick)); n != "" {
-		id.Nick = n
+		id.Nick = RandomNick()
 	}
 	id.Nick = ClipRunes(strings.TrimSpace(id.Nick), 32)
 	if !ValidColor(id.Color) {
@@ -189,19 +203,6 @@ func CanonRooms(in []string) []string {
 		return nil
 	}
 	return out
-}
-
-func defaultNick() string {
-	if u, err := userx.Current(); err == nil {
-		// The login name; Windows' DOMAIN\name without its domain.
-		if n := strings.TrimSpace(u.Name[strings.LastIndex(u.Name, "\\")+1:]); n != "" {
-			if host, err := os.Hostname(); err == nil && host != "" {
-				return n + "@" + strings.TrimSuffix(host, ".local")
-			}
-			return n
-		}
-	}
-	return "someone"
 }
 
 // NewPeerID mints a fresh random peer ID.

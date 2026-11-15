@@ -180,7 +180,7 @@ func (s *service) Status(context.Context) (chat.DaemonStatus, error) {
 	}
 	return chat.DaemonStatus{
 		Version: Version, Socket: s.socket, Self: self.Peer(),
-		Server: server, Connected: d.Connected(), Discovery: d.Discovery(),
+		Server: server, ServerIP: d.ServerIP(), Connected: d.Connected(), Discovery: d.Discovery(),
 		Cursor: d.Cursor(), Peers: len(peers), Online: online,
 		Started: d.Started(), DataDir: store.Dir(), Clients: len(s.clients.Clients()),
 		Fingerprint: grouped(d.Fingerprint()), ServerKey: grouped(d.ServerKey()),

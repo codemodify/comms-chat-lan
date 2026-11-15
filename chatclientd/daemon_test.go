@@ -240,8 +240,8 @@ func TestTheCacheIsReadableWhileTheServerIsUnreachable(t *testing.T) {
 		t.Fatal(err)
 	}
 	// And it says so, rather than letting the window imply otherwise.
-	if st.Connected {
-		t.Fatal("Status still claims the server is there")
+	if st.Connected || st.ServerIP != "" {
+		t.Fatalf("Status still claims the server is there (server IP %q)", st.ServerIP)
 	}
 }
 

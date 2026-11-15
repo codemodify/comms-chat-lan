@@ -130,6 +130,22 @@ func (d *Daemon) serverTarget() (addr, key string) {
 	return d.heard, d.heardKey
 }
 
+// remoteIP is the IP of a connection's far end, without its port or a
+// zone; "" when it has none.
+func remoteIP(a net.Addr) string {
+	if t, ok := a.(*net.TCPAddr); ok && t.IP != nil {
+		return t.IP.String()
+	}
+	if a == nil {
+		return ""
+	}
+	host, _, err := net.SplitHostPort(a.String())
+	if err != nil {
+		return ""
+	}
+	return host
+}
+
 // normalizeAddr accepts "host", "host:port" and an empty string. A bare
 // host gets the default port: somebody typing -server kestrel should not
 // have to know one.
@@ -202,6 +218,7 @@ func (d *Daemon) session(ctx context.Context, addr, announced string) error {
 	d.serverID = welcome.Server
 	d.srvName = chat.ClipRunes(welcome.ServerName, 48)
 	d.server = addr
+	d.serverIP = remoteIP(raw.RemoteAddr())
 	d.serverKey = key.Fingerprint
 	d.conn = c
 	d.connected = true
@@ -221,6 +238,7 @@ func (d *Daemon) session(ctx context.Context, addr, announced string) error {
 	d.mu.Lock()
 	d.conn = nil
 	d.connected = false
+	d.serverIP = ""
 	d.serverKey = pinned.Fingerprint{}
 	d.mu.Unlock()
 	d.saveCursor()

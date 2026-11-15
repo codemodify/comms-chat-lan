@@ -22,3 +22,20 @@ func WhereTo(st DaemonStatus, daemonUp bool) string {
 		return "looking for a server…"
 	}
 }
+
+// JoinedAs is what the front ends show where the person sees they have
+// joined: the nickname at the IP address of the server this daemon is
+// connected to, "wobbly-otter @ 192.168.1.20"; with no connection, the
+// nickname and WhereTo ("wobbly-otter · looking for a server…"). The
+// address is the one the connection reached (DaemonStatus.ServerIP), not a
+// name the server gave itself. It is this machine's line: other people
+// see the nickname alone.
+func JoinedAs(nick string, st DaemonStatus, daemonUp bool) string {
+	if nick == "" {
+		nick = "…"
+	}
+	if daemonUp && st.Connected && st.ServerIP != "" {
+		return nick + " @ " + st.ServerIP
+	}
+	return nick + " · " + WhereTo(st, daemonUp)
+}

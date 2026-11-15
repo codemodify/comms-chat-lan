@@ -36,6 +36,7 @@ export interface DaemonStatus {
 	socket: string;
 	self: Peer;
 	server: string;
+	serverIP?: string;
 	connected: boolean;
 	discovery: string;
 	cursor: number;
@@ -167,7 +168,7 @@ export interface Typing {
 }
 
 export const ChatAPI = "github.com/codemodify/comms-chat-lan/chatapi.Chat";
-export const ChatVersion = "1.1.0";
+export const ChatVersion = "1.2.0";
 
 export interface Chat {
 	AcceptFile(input: string, options?: CallOptions): Promise<void>;
