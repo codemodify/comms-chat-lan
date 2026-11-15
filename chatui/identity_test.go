@@ -5,65 +5,33 @@ import (
 	"testing"
 
 	"github.com/codemodify/comms-chat-lan/chat"
-	"goframework.io/desktop-ui/a11y"
 	"goframework.io/desktop-ui/style"
-	"goframework.io/desktop-ui/widget"
 )
 
-// findIdentityBar is deliberately a Walk rather than a field read: Walk
-// skips components that are not visible, which is how the strip was
-// missing from the window the first time — a Base that is never Init'd
-// paints nothing and says nothing, without an error anywhere.
-func findIdentityBar(t *testing.T, root widget.Component) *identityBar {
-	t.Helper()
-	var found *identityBar
-	widget.Walk(root, func(c widget.Component) {
-		if ib, ok := c.(*identityBar); ok {
-			found = ib
-		}
-	})
-	if found == nil {
-		t.Fatal("the window does not show who you are")
-	}
-	return found
-}
-
+// Who you are is the title bar's line and the window's title; nothing
+// big and button-like sits above the conversations (the identity strip
+// went on 2026-11-14, the owner), and the caption has no window-menu
+// button.
 func TestTheWindowSaysWhoYouAre(t *testing.T) {
-	_, w, cli := openWindow(t, style.DarkLook())
+	a, w, cli := openWindow(t, style.DarkLook())
 	id, err := cli.Identity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	bar := findIdentityBar(t, w.Content())
-	if bar.nick != id.Nick {
-		t.Errorf("the strip says %q, the daemon says %q", bar.nick, id.Nick)
+	s := sessionOf(t, w)
+	if !strings.HasPrefix(s.joinedText, id.Nick) {
+		t.Errorf("the title bar says %q, the daemon says %q", s.joinedText, id.Nick)
 	}
-	if bar.color != id.Color {
-		t.Errorf("the avatar is %q, the identity is %q", bar.color, id.Color)
-	}
-	if bar.LocalBounds().Dy() <= 0 {
-		t.Error("the strip has no height")
-	}
-	// And the window itself is named after them: two of these side by side
-	// are one task-bar entry each.
 	if title := w.Title(); !strings.Contains(title, id.Nick) {
 		t.Errorf("window title %q does not name %q", title, id.Nick)
 	}
-}
-
-func TestTheIdentityStripReadsAsOneThingToAReader(t *testing.T) {
-	_, w, _ := openWindow(t, style.DarkLook())
-	bar := findIdentityBar(t, w.Content())
-	var n a11y.Node
-	bar.Describe(&n)
-	if !strings.HasPrefix(n.Name, "You: ") {
-		t.Errorf("a reader hears %q, which does not say it is you", n.Name)
+	// The conversation list is the first thing in its column.
+	left := s.list.Parent()
+	if left == nil || len(left.Children()) == 0 || left.Children()[0] != s.list {
+		t.Error("something sits above the conversation list")
 	}
-	if n.Description == "" {
-		t.Error("a reader is not told where the messages are going")
-	}
-	if !n.Actions.Has(a11y.ActionDefault) {
-		t.Error("a reader cannot open preferences from it")
+	if !a.Appearance().HideWindowMenu {
+		t.Error("the caption keeps its window-menu button")
 	}
 }
 
@@ -80,9 +48,9 @@ func TestWhereToIsShortAndNeverEmpty(t *testing.T) {
 			if got == "" {
 				t.Fatalf("%#v up=%v: no answer at all", st, up)
 			}
-			// It sits in a sidebar somebody can drag narrow.
+			// It sits in the title bar, which a narrow window cuts short.
 			if len([]rune(got)) > 32 {
-				t.Errorf("%q is too long for the strip it goes in", got)
+				t.Errorf("%q is too long for the title bar", got)
 			}
 		}
 	}

@@ -20,25 +20,31 @@ import (
 // under it, there only while something is wrong.
 
 func (s *session) buildTitleBar() {
-	s.joinBtn = widgets.NewIconButton(style.IconPlus, "Join a room (Ctrl+N)", s.promptJoinRoom)
-	s.whoBtn = widgets.NewIconButton(style.IconUser, "Who is here", s.showPeers)
+	s.joinBtn = widgets.NewIconButton(style.IconPlus, "Join a room: type its name (Ctrl+N)", s.promptJoinRoom)
+	s.whoBtn = widgets.NewIconButton(style.IconUser, "Who is here: everyone on this server, their presence, address and rooms", s.showPeers)
 	s.settingsBtn = widgets.NewIconButton(style.IconSettings, "Settings", func() { s.showSettings(tabYou) })
-	s.joined = widgets.NewLabel("starting up")
-	s.joined.Truncate = widgets.TruncateEnd
-	s.joined.SetAccessibleName("Joined as")
 	start := widgets.NewRow(s.joinBtn, s.whoBtn).WithGap(4).WithAlign(layout.AlignCenter)
-	center := widgets.NewRow(s.joined).WithAlign(layout.AlignCenter)
-	center.AddFlex(widgets.NewSpacer(), 1)
-	s.head = widgets.NewHeaderBar([]widget.Component{start}, center, []widget.Component{s.settingsBtn})
+	// The joined line is the window's title, which the header bar paints
+	// in its free space as the look paints a caption's title (its ink on
+	// Windows 95's blue band as on Adwaita's grey); the free space still
+	// moves the window.
+	s.head = widgets.NewHeaderBar([]widget.Component{start}, nil, []widget.Component{s.settingsBtn})
+	s.head.ShowTitle = true
 }
 
-// drawTitle says who joined where, and how many are here.
+// drawTitle says who joined where, and how many are here: the window's
+// title, painted in the title bar (and the task bar's entry: two of these
+// side by side are told apart).
 func (s *session) drawTitle(joined, people string) {
 	text := joined + "  ·  " + people
-	if s.joined.Text != text {
-		s.joined.SetText(text)
+	if s.joinedText != text {
+		s.joinedText = text
+		if s.win != nil {
+			s.win.SetTitle(text)
+			s.head.Invalidate()
+		}
 	}
-	tip := "Who is here: " + people
+	tip := "Who is here: everyone on this server, their presence, address and rooms (" + people + ")"
 	if s.whoBtn.Tip != tip {
 		s.whoBtn.Tip = tip
 		s.whoBtn.SetAccessibleDescription(people)

@@ -320,8 +320,8 @@ func TestTheTitleBarSaysWhoJoinedWhere(t *testing.T) {
 	s.mu.Unlock()
 	s.drawStatus()
 	a.PumpOnce()
-	if !strings.HasPrefix(s.joined.Text, "wobbly-otter @ 192.168.1.20") {
-		t.Fatalf("the title bar says %q", s.joined.Text)
+	if !strings.HasPrefix(s.joinedText, "wobbly-otter @ 192.168.1.20") {
+		t.Fatalf("the title bar says %q", s.joinedText)
 	}
 	if !strings.HasPrefix(w.Title(), "wobbly-otter @ 192.168.1.20") {
 		t.Fatalf("the window's title is %q", w.Title())

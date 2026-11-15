@@ -47,12 +47,11 @@ type session struct {
 	keyText   *widgets.Label
 	acceptBtn *widgets.IconButton
 	declineBt *widgets.IconButton
-	me        *identityBar
 	// The title bar (titlebar.go): Join and Who at its start, the joined
 	// line in its middle, Settings at its end, just before the caption
 	// buttons; the problem strip under it while something is wrong.
 	head        *widgets.HeaderBar
-	joined      *widgets.Label
+	joinedText  string // the joined line, the window's title (drawTitle)
 	joinBtn     *widgets.IconButton
 	whoBtn      *widgets.IconButton
 	settingsBtn *widgets.IconButton
@@ -74,7 +73,7 @@ type session struct {
 	transfers map[chat.TransferID]chat.Transfer
 	daemonUp  bool
 	note      string
-	// server and connected are what the identity strip and the title say
+	// server and connected are what the title bar says
 	// about where this window's messages are going.
 	server    string
 	serverIP  string
@@ -84,9 +83,6 @@ type session struct {
 	ownKey    string
 	serverKey string
 	keyChange *chat.KeyChange
-	// titled is the last title pushed to the window, so a redraw that
-	// changes nothing does not talk to the compositor.
-	titled string
 	// pending is work that arrived from the daemon while no event loop
 	// was pumping. See post.
 	pending []func()
@@ -102,6 +98,10 @@ type session struct {
 // resolved (and whatever GOFRAMEWORK_DESKTOP_UI_THEME asked for): nothing here paints a
 // colour of its own except the peer avatars, which come from the palette.
 func Open(a *ui.Application, win *ui.Window, cli *chatclient.Client) widget.Component {
+	// No window-menu button in the caption of a frame desktop-ui draws
+	// (the owner, 2026-11-14), whatever look.json says; the menu is still
+	// a right click on the caption.
+	a.SetHideWindowMenu(true)
 	s := &session{
 		app: a, win: win, cli: cli,
 		peers:     map[chat.PeerID]chat.Peer{},
@@ -227,9 +227,10 @@ func (s *session) build() {
 	right.Add(widgets.NewSeparator())
 	right.Add(composerRow)
 
-	// Whose window this is, above the conversations. See identityBar.
-	s.me = newIdentityBar(func() { s.showSettings(tabYou) })
-	left := widgets.NewColumn(s.me, widgets.NewSeparator()).WithGap(0)
+	// The conversations alone: whose window this is, and where it joined,
+	// is the title bar's line (the identity strip that sat above the list
+	// went on 2026-11-14, the owner; Settings is the title bar's gear).
+	left := widgets.NewColumn().WithGap(0)
 	left.AddFlex(s.list, 1)
 
 	split := widgets.NewSplitter(widgets.SplitColumns, left, right)
@@ -509,10 +510,9 @@ func (s *session) typingNames(conv chat.ConversationID) string {
 }
 
 // drawStatus puts what the status bar used to say where it belongs now
-// (the window has no status bar since 2026-11-14, the owner): the
-// identity strip and the title bar's joined line say who and where, the
-// Who button's tip how many are here, and the problem strip whatever is
-// wrong, while it is.
+// (the window has no status bar since 2026-11-14, the owner): the title
+// bar's line says who, where, the presence and how many are here, and the
+// problem strip whatever is wrong, while it is.
 func (s *session) drawStatus() {
 	s.mu.Lock()
 	self, up, note := s.self, s.daemonUp, s.note
@@ -527,23 +527,14 @@ func (s *session) drawStatus() {
 	s.mu.Unlock()
 
 	st := chat.DaemonStatus{Server: server, Connected: connected, ServerIP: serverIP}
-	// Presence matters while others can see it: connected.
-	where := chat.WhereTo(st, up)
-	if up && connected {
-		where = string(self.Presence.Valid()) + " · " + where
-	}
-	s.me.set(self, where)
 	joined := chat.JoinedAs(self.Nick, st, up)
-	// The window title carries the joined line too: two of these side by
-	// side are one entry each in the task bar, and "Chat" twice tells you
-	// nothing.
-	if title := joined + " — comms-chat-lan"; s.win != nil && title != s.titled {
-		s.titled = title
-		s.win.SetTitle(title)
-	}
 	people := fmt.Sprintf("%d here of %d known", online, total)
 	if total == 0 {
 		people = "nobody else here yet"
+	}
+	// Presence matters while others can see it: connected.
+	if up && connected {
+		people = string(self.Presence.Valid()) + "  ·  " + people
 	}
 	s.drawTitle(joined, people)
 	s.drawProblem(problemText(up, connected, server, note, s.keyChangeShown()))

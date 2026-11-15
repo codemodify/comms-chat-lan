@@ -70,8 +70,8 @@ func (s *session) showPeers() {
 }
 
 // keysText is Settings › Keyboard. Settings has no key (Ctrl+P went in
-// the 2026-11-13 round; the gear in the title bar and the identity strip
-// open it), and the window has no menu since 2026-11-14.
+// the 2026-11-13 round; the gear in the title bar opens it), and the
+// window has no menu since 2026-11-14.
 var keysText = strings.TrimSpace(`
 Ctrl+N        join a room
 Ctrl+O        send a file to the peer in this conversation
