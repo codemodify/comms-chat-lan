@@ -31,7 +31,7 @@ import (
 //go:generate go run goframework.io/app-plugin/stub -typescript ../chatwui/web/src/chatapi.ts -client app-client-typescript -events Chat=ChatEvents Chat
 
 // Version is the API's version.
-const Version = "1.2.0"
+const Version = "2.0.0"
 
 // Chat is offered by comms-chat-lan-clientd to its front ends.
 type Chat interface {
@@ -40,11 +40,9 @@ type Chat interface {
 	Status(ctx context.Context) (chat.DaemonStatus, error)
 	// Identity is who we are on the LAN.
 	Identity(ctx context.Context) (chat.Identity, error)
-	// SetIdentity changes the nickname, colour, presence or auto-accept
+	// SetIdentity changes the nickname, colour or auto-accept
 	// limit; the peer ID never changes and is ignored.
 	SetIdentity(ctx context.Context, identity chat.Identity) (chat.Identity, error)
-	// SetPresence advertises online, away or busy.
-	SetPresence(ctx context.Context, presence chat.Presence) (chat.Identity, error)
 	// Peers is the roster.
 	Peers(ctx context.Context) ([]chat.Peer, error)
 	// Block sets or clears a peer's block flag.

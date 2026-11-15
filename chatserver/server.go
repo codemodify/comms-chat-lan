@@ -394,6 +394,7 @@ func (s *Server) handleConn(ctx context.Context, raw net.Conn) {
 	// which says exactly how much protection that is.
 	peer := chatwire.PeerFromHello(hello, raw.RemoteAddr().String())
 	s.Store.PutPeer(peer)
+	s.Store.SetConnected(peer.ID, true)
 	s.setRooms(peer.ID, chat.CanonRooms(hello.Rooms))
 
 	// The welcome goes out before anything else, written straight to the
@@ -430,7 +431,7 @@ func (s *Server) handleConn(ctx context.Context, raw net.Conn) {
 		c.close()
 		s.failTransfersOf(c.peer, "the other end disconnected")
 		if s.connsOf(c.peer) == 0 {
-			s.Store.SetPresence(c.peer, chat.PresenceOffline)
+			s.Store.SetConnected(c.peer, false)
 			s.broadcastPeer(c.peer)
 		}
 	}()
@@ -682,9 +683,7 @@ func (s *Server) setRooms(id chat.PeerID, rooms []string) {
 func (s *Server) roster() []chat.Peer {
 	peers := s.Store.Peers()
 	for i := range peers {
-		if s.connsOf(peers[i].ID) == 0 {
-			peers[i].Presence = chat.PresenceOffline
-		}
+		peers[i].Connected = s.connsOf(peers[i].ID) > 0
 	}
 	return peers
 }

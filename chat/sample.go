@@ -27,13 +27,15 @@ func SeedSample(s *Store) {
 	s.PutPeer(Peer{
 		ID: nadia, Nick: "nadia", Color: ColorForID(nadia), Host: "kestrel",
 		Addr: "192.168.1.24:47772", Rooms: []string{"general"},
-		Presence: PresenceOnline, LastSeen: time.Now(),
+		LastSeen: time.Now(),
 	})
 	s.PutPeer(Peer{
 		ID: theo, Nick: "theo", Color: ColorForID(theo), Host: "workshop",
 		Addr: "192.168.1.31:47772", Rooms: []string{"general"},
-		Presence: PresenceAway, LastSeen: time.Now().Add(-4 * time.Minute),
+		LastSeen: time.Now().Add(-4 * time.Minute),
 	})
+	s.SetConnected(nadia, true)
+	s.SetConnected(theo, true)
 
 	now := time.Now()
 	room := RoomConv("general")

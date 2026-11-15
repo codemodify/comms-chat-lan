@@ -372,6 +372,9 @@ func (d *Daemon) onRoster(f chatwire.Frame) {
 		if d.Store.PutPeer(p) {
 			changed = true
 		}
+		if d.Store.SetConnected(p.ID, p.Connected) {
+			changed = true
+		}
 	}
 	if f.Peer != nil {
 		put(*f.Peer)
@@ -393,7 +396,7 @@ func (d *Daemon) onRoster(f chatwire.Frame) {
 // lie a status bar must not tell.
 func (d *Daemon) markEveryoneOffline() {
 	for _, p := range d.Store.Peers() {
-		d.Store.SetPresence(p.ID, chat.PresenceOffline)
+		d.Store.SetConnected(p.ID, false)
 	}
 }
 

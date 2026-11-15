@@ -668,3 +668,55 @@ func isUIPackage(pkg string) bool {
 	}
 	return false
 }
+
+// A transfer that fails on the receiving side mid-way (a disk that fills:
+// the write fails) removes the partial file and tells the sender, who
+// stops: nothing waits, nothing is left half-written.
+func TestAFailedWriteEndsTheTransferAtBothEnds(t *testing.T) {
+	home := tempHome(t)
+	downloads := filepath.Join(home, "downloads")
+	t.Setenv(chat.EnvDownloads, downloads)
+	addr, stopServer := startServer(t)
+	defer stopServer()
+	alice := startClient(t, addr, filepath.Join(home, "alice"), "alice")
+	bob := startClient(t, addr, filepath.Join(home, "bob"), "bob")
+	bobID := bob.Store.Self().ID
+	waitUntil(t, "alice to see bob", func() bool { _, ok := alice.Store.Peer(bobID); return ok })
+
+	// Many chunks, so the transfer is still running when the file fails.
+	src := filepath.Join(home, "big.bin")
+	if err := os.WriteFile(src, make([]byte, 64<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := alice.cli.OfferFile(chat.DirectConv(bobID), src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "bob to see the offer", func() bool {
+		got, ok := bob.Transfer(tr.ID)
+		return ok && got.State == chat.TransferIncoming
+	})
+	if err := bob.cli.AcceptFile(tr.ID); err != nil {
+		t.Fatal(err)
+	}
+	// The receiving file closed under the transfer: its next write fails,
+	// as a full disk's does.
+	waitUntil(t, "bob's file to open", func() bool { return bob.xfers.file(tr.ID) != nil })
+	_ = bob.xfers.file(tr.ID).Close()
+
+	waitUntil(t, "bob to fail it", func() bool {
+		got, _ := bob.Transfer(tr.ID)
+		return got.State == chat.TransferFailed || got.State == chat.TransferDone
+	})
+	got, _ := bob.Transfer(tr.ID)
+	if got.State != chat.TransferFailed {
+		t.Skipf("the transfer finished before the file could be closed (%s)", got.State)
+	}
+	if entries, _ := os.ReadDir(downloads); len(entries) != 0 {
+		t.Fatalf("a failed transfer left %d files in the download directory", len(entries))
+	}
+	waitUntil(t, "alice to stop", func() bool {
+		got, _ := alice.Transfer(tr.ID)
+		return got.State != chat.TransferRunning && got.State != chat.TransferOffered
+	})
+}

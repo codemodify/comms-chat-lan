@@ -208,7 +208,7 @@ func (s *Store) Peers() []Peer {
 	}
 	s.mu.RUnlock()
 	sort.Slice(out, func(i, j int) bool {
-		oi, oj := out[i].Presence != PresenceOffline, out[j].Presence != PresenceOffline
+		oi, oj := out[i].Connected, out[j].Connected
 		if oi != oj {
 			return oi
 		}
@@ -230,8 +230,9 @@ func (s *Store) Peer(id PeerID) (Peer, bool) {
 
 // PutPeer merges what we have just learned about a peer into the roster.
 // Fields the caller left empty keep the value they already had, so a
-// presence update from the wire does not erase an address learned from
-// the beacon. It reports whether anything actually changed.
+// profile update from the wire does not erase an address learned from
+// the beacon. Whether they are connected is not merged: SetConnected says
+// it, from what the server sees. It reports whether anything changed.
 func (s *Store) PutPeer(p Peer) bool {
 	if p.ID == "" {
 		return false
@@ -258,9 +259,6 @@ func (s *Store) PutPeer(p Peer) bool {
 	if p.Rooms != nil {
 		merged.Rooms = CanonRooms(p.Rooms)
 	}
-	if p.Presence != "" {
-		merged.Presence = p.Presence.Valid()
-	}
 	if !p.LastSeen.IsZero() {
 		merged.LastSeen = p.LastSeen
 	}
@@ -281,7 +279,7 @@ func (s *Store) PutPeer(p Peer) bool {
 // waking every front end for nothing.
 func samePeer(a, b Peer) bool {
 	if a.Nick != b.Nick || a.Color != b.Color || a.Host != b.Host || a.Addr != b.Addr ||
-		a.Presence != b.Presence || a.Blocked != b.Blocked {
+		a.Connected != b.Connected || a.Blocked != b.Blocked {
 		return false
 	}
 	if len(a.Rooms) != len(b.Rooms) {
@@ -295,9 +293,22 @@ func samePeer(a, b Peer) bool {
 	return true
 }
 
-// SetPresence records a peer's presence and reports whether it changed.
-func (s *Store) SetPresence(id PeerID, pr Presence) bool {
-	return s.PutPeer(Peer{ID: id, Presence: pr, LastSeen: time.Now()})
+// SetConnected records whether a peer is connected to the server now
+// (known, else nothing is done) and reports whether it changed.
+func (s *Store) SetConnected(id PeerID, on bool) bool {
+	s.mu.Lock()
+	p, ok := s.peers[id]
+	if !ok || p.Connected == on {
+		s.mu.Unlock()
+		return false
+	}
+	p.Connected = on
+	if on {
+		p.LastSeen = time.Now()
+	}
+	s.peers[id] = p
+	s.mu.Unlock()
+	return true
 }
 
 // BlockPeer sets or clears a peer's block flag.
@@ -334,7 +345,7 @@ func (s *Store) Rooms() []Conversation {
 	joined := append([]string(nil), s.self.Rooms...)
 	members := map[string]int{}
 	for _, p := range s.peers {
-		if p.Presence == PresenceOffline || p.Blocked {
+		if !p.Connected || p.Blocked {
 			continue
 		}
 		for _, r := range p.Rooms {
@@ -708,7 +719,7 @@ func (s *Store) Conversations() []Conversation {
 		conv := DirectConv(p.ID)
 		c := Conversation{
 			ID: conv, Title: p.DisplayName(), Peer: p.ID,
-			Unread: s.unread[conv], Presence: p.Presence.Valid(), Color: p.Color,
+			Unread: s.unread[conv], Connected: p.Connected, Color: p.Color,
 		}
 		if list := s.msgs[conv]; len(list) > 0 {
 			last := list[len(list)-1]
@@ -716,7 +727,7 @@ func (s *Store) Conversations() []Conversation {
 		}
 		// A peer we have never spoken to and that is not here right now is
 		// not a conversation, it is a memory. Keep it out of the list.
-		if c.Last == "" && p.Presence == PresenceOffline {
+		if c.Last == "" && !p.Connected {
 			continue
 		}
 		out = append(out, c)
@@ -769,7 +780,7 @@ func (s *Store) Conversation(id ConversationID) (Conversation, bool) {
 	}
 	pid := PeerID(strings.TrimPrefix(string(id), "peer:"))
 	if p, ok := s.Peer(pid); ok {
-		return Conversation{ID: id, Title: p.DisplayName(), Peer: pid, Color: p.Color, Presence: p.Presence}, true
+		return Conversation{ID: id, Title: p.DisplayName(), Peer: pid, Color: p.Color, Connected: p.Connected}, true
 	}
 	return Conversation{}, false
 }
@@ -1040,9 +1051,9 @@ func (s *Store) saveRoster() error {
 	s.mu.RLock()
 	out := make([]Peer, 0, len(s.peers))
 	for _, p := range s.peers {
-		// Presence and address are facts about right now; a roster read
-		// back tomorrow must not claim everyone is online.
-		p.Presence, p.Addr = PresenceOffline, ""
+		// Being connected and the address are facts about right now; a
+		// roster read back tomorrow must not claim everyone is here.
+		p.Connected, p.Addr = false, ""
 		out = append(out, p)
 	}
 	s.mu.RUnlock()
@@ -1067,7 +1078,7 @@ func (s *Store) loadRoster() error {
 		if p.ID == "" {
 			continue
 		}
-		p.Presence = PresenceOffline
+		p.Connected = false
 		p.Addr = ""
 		if !ValidColor(p.Color) {
 			p.Color = ColorForID(p.ID)

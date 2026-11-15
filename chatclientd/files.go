@@ -54,9 +54,6 @@ func (d *Daemon) Offer(conv chat.ConversationID, path string) (chat.Transfer, er
 	if st.IsDir() {
 		return chat.Transfer{}, fmt.Errorf("chat: %s is a directory", path)
 	}
-	if st.Size() > chat.MaxTransferBytes {
-		return chat.Transfer{}, fmt.Errorf("chat: %s is %d bytes, over the %d limit", filepath.Base(path), st.Size(), chat.MaxTransferBytes)
-	}
 	if d.xfers.active(peer) >= chat.MaxOpenTransfers {
 		return chat.Transfer{}, fmt.Errorf("chat: too many transfers already open with %s", chat.ShortID(peer))
 	}
@@ -98,7 +95,7 @@ func (d *Daemon) Offer(conv chat.ConversationID, path string) (chat.Transfer, er
 // offer arrives separately, relayed like any other, so the offer is in
 // the history in the same order as everything else.
 func (d *Daemon) onOffer(f chatwire.Frame) {
-	if f.Transfer == "" || f.From == "" || f.Size < 0 || f.Size > chat.MaxTransferBytes {
+	if f.Transfer == "" || f.From == "" || f.Size < 0 {
 		return
 	}
 	if d.Store.Blocked(f.From) {
@@ -343,13 +340,31 @@ func (d *Daemon) onDone(f chatwire.Frame) {
 	d.systemMessage(tr.Conv, "saved "+tr.Name+" to "+done.Path)
 }
 
+// failTransfer ends a transfer that went wrong on this side (a disk
+// full, a file that cannot be read, a link that dropped, a checksum that
+// does not match): the partial file of an incoming one is removed, and
+// the other end is told through the server, so a sender stops sending
+// and a receiver drops what it has, rather than either waiting.
 func (d *Daemon) failTransfer(id chat.TransferID, why string) (chat.Transfer, error) {
 	if fh := d.xfers.takeFile(id); fh != nil {
 		_ = fh.Close()
 	}
-	tr, ok := d.xfers.update(id, func(t *chat.Transfer) { t.State, t.Error = chat.TransferFailed, why })
+	before, _ := d.xfers.get(id)
+	tr, ok := d.xfers.update(id, func(t *chat.Transfer) {
+		t.State, t.Error = chat.TransferFailed, why
+		if t.Incoming && t.Path != "" {
+			_ = os.Remove(t.Path)
+			t.Path = ""
+		}
+	})
 	if !ok {
 		return chat.Transfer{}, fmt.Errorf("chat: no such transfer %s", id)
+	}
+	switch before.State {
+	case chat.TransferRunning, chat.TransferOffered, chat.TransferIncoming:
+		// Best effort: with the link down, the server has already ended
+		// it for both.
+		d.write(chatwire.Frame{Type: chatwire.FrameDecline, Transfer: id, To: tr.Peer, Reason: chat.ClipRunes(why, 120)})
 	}
 	d.emitTransfer(tr)
 	d.setStateForTransfer(id, chat.StateFailed)

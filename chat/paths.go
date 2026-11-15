@@ -120,7 +120,8 @@ func SaveIdentity(id Identity) error { return SaveIdentityTo(DataDir(), id) }
 // fresh random ID, a random nickname ([RandomNick], "wobbly-otter") and a
 // colour derived from the ID so the same peer is the same colour on every
 // machine. An identity.json made before the random nicknames keeps the
-// nickname it has (the login name and host, then). [EnvNick] is not
+// nickname it has, unless that is the one the old code made by itself
+// (isOldDefaultNick), which is replaced by a random one. [EnvNick] is not
 // applied here: the store applies it for the run (NewStore), and never
 // writes it.
 func LoadIdentityFrom(dir string) (Identity, error) {
@@ -135,6 +136,16 @@ func LoadIdentityFrom(dir string) (Identity, error) {
 			return Identity{}, fmt.Errorf("chat: %s: %w", path, err)
 		}
 		if id.ID != "" {
+			if isOldDefaultNick(id.Nick) {
+				// Made automatically before 2026-11-14 from the login and
+				// host names: a random one instead, kept (nickname.go).
+				id.Nick = RandomNick()
+				id = normalizeIdentity(id)
+				if err := saveIdentityLocked(dir, id); err != nil {
+					return id, fmt.Errorf("chat: the new nickname is not persisted: %w", err)
+				}
+				return id, nil
+			}
 			return normalizeIdentity(id), nil
 		}
 	} else if !os.IsNotExist(err) {
@@ -178,10 +189,6 @@ func normalizeIdentity(id Identity) Identity {
 	id.Nick = ClipRunes(strings.TrimSpace(id.Nick), 32)
 	if !ValidColor(id.Color) {
 		id.Color = ColorForID(id.ID)
-	}
-	id.Presence = id.Presence.Valid()
-	if id.Presence == PresenceOffline {
-		id.Presence = PresenceOnline
 	}
 	id.Rooms = CanonRooms(id.Rooms)
 	return id

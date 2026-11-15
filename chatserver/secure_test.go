@@ -51,7 +51,7 @@ func dialWith(addr string, key *pinned.Identity) (net.Conn, error) {
 func hello(t *testing.T, srv *testServer, conn net.Conn, id chat.PeerID) (chatwire.Frame, error) {
 	t.Helper()
 	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-	self := chat.Identity{ID: id, Nick: "x", Presence: chat.PresenceOnline}
+	self := chat.Identity{ID: id, Nick: "x"}
 	if err := chatwire.WriteFrame(conn, chatwire.HelloFrame(self, "box", 0, srv.ID())); err != nil {
 		return chatwire.Frame{}, err
 	}

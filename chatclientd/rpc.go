@@ -168,7 +168,7 @@ func (s *service) Status(context.Context) (chat.DaemonStatus, error) {
 	peers := store.Peers()
 	online := 0
 	for _, p := range peers {
-		if p.Presence != chat.PresenceOffline {
+		if p.Connected {
 			online++
 		}
 	}
@@ -209,15 +209,6 @@ func (s *service) SetIdentity(_ context.Context, id chat.Identity) (chat.Identit
 		return out, err
 	}
 	s.daemon.Readvertise()
-	s.publish(chat.Event{Kind: chat.EventPeers})
-	return out, nil
-}
-
-func (s *service) SetPresence(_ context.Context, p chat.Presence) (chat.Identity, error) {
-	out, err := s.daemon.SetPresence(p)
-	if err != nil {
-		return out, err
-	}
 	s.publish(chat.Event{Kind: chat.EventPeers})
 	return out, nil
 }

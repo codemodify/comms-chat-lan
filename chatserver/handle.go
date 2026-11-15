@@ -16,9 +16,8 @@ func (s *Server) handle(c *clientConn, f chatwire.Frame) {
 	case chatwire.FrameMsg:
 		s.onMessage(c, f)
 
-	case chatwire.FramePresence:
-		pr := f.Presence.Valid()
-		if s.Store.PutPeer(chat.Peer{ID: c.peer, Presence: pr, LastSeen: time.Now()}) {
+	case chatwire.FrameProfile:
+		if s.Store.PutPeer(chat.Peer{ID: c.peer, Nick: chat.ClipRunes(f.Nick, 32), Color: f.Color, LastSeen: time.Now()}) {
 			s.broadcastPeer(c.peer)
 		}
 
@@ -202,18 +201,16 @@ func (s *Server) onLeave(c *clientConn, f chatwire.Frame) {
 	s.broadcastPeer(c.peer)
 }
 
-// broadcastPeer tells everybody about one changed roster entry. Presence
-// is what the server can see — whether that identity has a connection —
-// rather than what it last claimed, so somebody whose laptop lost power
-// is offline without having said so.
+// broadcastPeer tells everybody about one changed roster entry. Whether
+// they are connected is what the server can see — whether that identity
+// has a connection — so somebody whose laptop lost power is not here
+// without having said so.
 func (s *Server) broadcastPeer(id chat.PeerID) {
 	p, ok := s.Store.Peer(id)
 	if !ok {
 		return
 	}
-	if s.connsOf(id) == 0 {
-		p.Presence = chat.PresenceOffline
-	}
+	p.Connected = s.connsOf(id) > 0
 	f := chatwire.Frame{Type: chatwire.FrameRoster, Peer: &p}
 	for _, conn := range s.everyConn() {
 		conn.send(f)

@@ -35,7 +35,7 @@ func FuzzServerSession(f *testing.F) {
 	f.Add(wire(chatwire.Frame{Type: chatwire.FrameOffer, Transfer: "t1", To: other, Name: "../../etc/passwd", Size: 1 << 40},
 		chatwire.Frame{Type: chatwire.FrameChunk, Transfer: "t1", Offset: -5, Data: []byte("abc")}, chatwire.Frame{Type: chatwire.FrameDone, Transfer: "t1"}))
 	f.Add(wire(chatwire.Frame{Type: chatwire.FrameAccept, Transfer: "nope"}, chatwire.Frame{Type: chatwire.FrameDecline, Transfer: "nope"},
-		chatwire.Frame{Type: chatwire.FramePresence, Presence: "nonsense"}, chatwire.Frame{Type: chatwire.FrameLeave, Room: ""}))
+		chatwire.Frame{Type: chatwire.FrameProfile, Nick: "", Color: "nonsense"}, chatwire.Frame{Type: chatwire.FrameLeave, Room: ""}))
 	f.Add(wire(chatwire.Frame{Type: chatwire.FrameHello, Version: 2, From: other}, chatwire.Frame{Type: chatwire.FramePing}, chatwire.Frame{Type: chatwire.FrameBye}))
 	f.Add(wire(chatwire.Frame{Type: chatwire.FrameRoster, Peers: []chat.Peer{{ID: other}}}, chatwire.Frame{Type: chatwire.FrameSeq, ID: "m1", Seq: 99}))
 	f.Add([]byte{0, 0, 0, 3, 'n', 'o', '!'})
@@ -65,7 +65,7 @@ func sessionHarness(tb testing.TB) func(tb testing.TB, data []byte) {
 			return nil, err
 		}
 		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-		self := chat.Identity{ID: id, Nick: "fuzz", Presence: chat.PresenceOnline}
+		self := chat.Identity{ID: id, Nick: "fuzz"}
 		if err := chatwire.WriteFrame(conn, chatwire.HelloFrame(self, "box", 0, srv.ID())); err != nil {
 			conn.Close()
 			return nil, err

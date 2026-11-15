@@ -20,7 +20,7 @@ import (
 // end, and a fuzzer naming /dev/zero would hold it for ever (what it opens is
 // the user's own business: only the user reaches clientd).
 var fuzzedMethods = []string{
-	"Status", "Identity", "SetIdentity", "SetPresence", "Peers", "Block", "Conversations", "Conversation",
+	"Status", "Identity", "SetIdentity", "Peers", "Block", "Conversations", "Conversation",
 	"Messages", "Send", "MarkRead", "SetTyping", "Rooms", "JoinRoom", "LeaveRoom", "AcceptFile",
 	"DeclineFile", "Transfers", "NotifyPrefs", "SetNotifyPrefs",
 }

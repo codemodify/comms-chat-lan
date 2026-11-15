@@ -353,25 +353,13 @@ func (d *Daemon) setState(id chat.MessageID, st chat.MessageState) {
 	}
 }
 
-// SetPresence records what we are doing and tells the server.
-func (d *Daemon) SetPresence(p chat.Presence) (chat.Identity, error) {
-	self := d.Store.Self()
-	self.Presence = p.Valid()
-	out, err := d.Store.SetSelf(self)
-	if err != nil {
-		return out, err
-	}
-	d.write(chatwire.Frame{Type: chatwire.FramePresence, Presence: out.Presence})
-	return out, nil
-}
-
 // Readvertise tells the server about a changed nickname or colour. The
 // server has no opinion about either; it relays them to everybody else.
 func (d *Daemon) Readvertise() {
 	self := d.Store.Self()
 	d.write(chatwire.Frame{
-		Type: chatwire.FramePresence, Nick: self.Nick,
-		Color: self.Color, Presence: self.Presence.Valid(),
+		Type: chatwire.FrameProfile, Nick: self.Nick,
+		Color: self.Color,
 	})
 }
 

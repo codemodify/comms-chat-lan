@@ -42,7 +42,6 @@ func init() {
 		protocol.Method{Name: "Send", Func: Chat.Send},
 		protocol.Method{Name: "SetIdentity", Func: Chat.SetIdentity},
 		protocol.Method{Name: "SetNotifyPrefs", Func: Chat.SetNotifyPrefs},
-		protocol.Method{Name: "SetPresence", Func: Chat.SetPresence},
 		protocol.Method{Name: "SetTyping", Func: Chat.SetTyping},
 		protocol.Method{Name: "Status", Func: Chat.Status},
 		protocol.Method{Name: "Transfers", Func: Chat.Transfers},
@@ -64,12 +63,6 @@ func (thisRef chatStub) Identity(ctx context.Context) (chat.Identity, error) {
 func (thisRef chatStub) SetIdentity(ctx context.Context, in chat.Identity) (chat.Identity, error) {
 	var out chat.Identity
 	err := thisRef.caller.Invoke(ctx, chatAPI+".SetIdentity", in, &out)
-	return out, err
-}
-
-func (thisRef chatStub) SetPresence(ctx context.Context, in chat.Presence) (chat.Identity, error) {
-	var out chat.Identity
-	err := thisRef.caller.Invoke(ctx, chatAPI+".SetPresence", in, &out)
 	return out, err
 }
 

@@ -277,15 +277,10 @@ func (c *Client) Identity() (chat.Identity, error) {
 	return call(c, callTimeout, func(ctx context.Context, api chatapi.Chat) (chat.Identity, error) { return api.Identity(ctx) })
 }
 
-// SetIdentity changes the nickname, colour, presence or auto-accept limit.
+// SetIdentity changes the nickname, colour or auto-accept limit.
 // The peer ID is not changeable and is ignored.
 func (c *Client) SetIdentity(id chat.Identity) (chat.Identity, error) {
 	return call(c, callTimeout, func(ctx context.Context, api chatapi.Chat) (chat.Identity, error) { return api.SetIdentity(ctx, id) })
-}
-
-// SetPresence advertises online, away or busy.
-func (c *Client) SetPresence(p chat.Presence) (chat.Identity, error) {
-	return call(c, callTimeout, func(ctx context.Context, api chatapi.Chat) (chat.Identity, error) { return api.SetPresence(ctx, p) })
 }
 
 // Peers is the roster.

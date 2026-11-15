@@ -103,8 +103,12 @@ type Peer struct {
 	// Rooms the server has them down as having joined.
 	Rooms []string `json:"rooms,omitempty"`
 
-	Presence Presence  `json:"presence"`
-	LastSeen time.Time `json:"lastSeen,omitempty"`
+	// Connected says whether the server has a connection for them right
+	// now: "here", as against "known". It is a fact the server sees, not
+	// something a peer claims (presence, online / away / busy, went on
+	// 2026-11-14, the owner).
+	Connected bool      `json:"connected,omitempty"`
+	LastSeen  time.Time `json:"lastSeen,omitempty"`
 	// Blocked peers are filtered locally by this client's daemon: the
 	// server relays their messages, and clientd drops them on arrival.
 	Blocked bool `json:"blocked,omitempty"`
@@ -124,27 +128,6 @@ func ShortID(id PeerID) string {
 		return string(id)
 	}
 	return string(id[:8])
-}
-
-// Presence is what a peer says it is doing.
-type Presence string
-
-// The presence states. Anything else on the wire reads as PresenceOffline.
-const (
-	PresenceOnline  Presence = "online"
-	PresenceAway    Presence = "away"
-	PresenceBusy    Presence = "busy"
-	PresenceOffline Presence = "offline"
-)
-
-// Valid folds an unknown presence string to offline.
-func (p Presence) Valid() Presence {
-	switch p {
-	case PresenceOnline, PresenceAway, PresenceBusy:
-		return p
-	default:
-		return PresenceOffline
-	}
 }
 
 // MessageID is minted by the client that composes the message:
@@ -209,12 +192,13 @@ type Conversation struct {
 	// Peer is the other end of a direct conversation ("" for a room).
 	Peer PeerID `json:"peer,omitempty"`
 	// Room is the room name ("" for a direct conversation).
-	Room     string    `json:"room,omitempty"`
-	Unread   int       `json:"unread"`
-	Last     string    `json:"last,omitempty"`
-	LastAt   time.Time `json:"lastAt,omitempty"`
-	Presence Presence  `json:"presence,omitempty"`
-	Color    string    `json:"color,omitempty"`
+	Room   string    `json:"room,omitempty"`
+	Unread int       `json:"unread"`
+	Last   string    `json:"last,omitempty"`
+	LastAt time.Time `json:"lastAt,omitempty"`
+	// Connected: the peer of a direct conversation is connected now.
+	Connected bool   `json:"connected,omitempty"`
+	Color     string `json:"color,omitempty"`
 	// Members is how many people the server has in a room (0 for direct).
 	Members int `json:"members,omitempty"`
 }
@@ -273,16 +257,13 @@ type Identity struct {
 	// AutoAcceptFiles under this many bytes are saved without asking.
 	// Zero (the default) asks about every file.
 	AutoAcceptFiles int64 `json:"autoAcceptFiles,omitempty"`
-	// Presence is the state we tell the server we are in; clientd sends
-	// offline on its way out.
-	Presence Presence `json:"presence,omitempty"`
 }
 
 // Peer is the roster entry this identity implies.
 func (id Identity) Peer() Peer {
 	return Peer{
 		ID: id.ID, Nick: id.Nick, Color: id.Color,
-		Rooms: id.Rooms, Presence: id.Presence.Valid(),
+		Rooms: id.Rooms,
 	}
 }
 

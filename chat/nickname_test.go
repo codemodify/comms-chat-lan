@@ -5,7 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
+	"strings"
 	"testing"
+
+	userx "goframework.io/xtend-user"
 )
 
 func TestTheNicknameWordsAreClean(t *testing.T) {
@@ -144,5 +148,39 @@ func TestJoinedAsIsTheNicknameAtTheServersAddress(t *testing.T) {
 	}
 	if got := JoinedAs("wobbly-otter", up, false); got != "wobbly-otter · clientd is not answering" {
 		t.Fatalf("clientd down: %q", got)
+	}
+}
+
+// The nickname the old code made by itself, <login>@<host>, is replaced by
+// a random one at the next start; one the person typed is kept.
+func TestTheOldAutomaticNicknameIsReplaced(t *testing.T) {
+	t.Setenv(EnvNick, "")
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		t.Skip("no host name")
+	}
+	u, err := userx.Current()
+	if err != nil {
+		t.Skip("no login name")
+	}
+	login := u.Name[strings.LastIndex(u.Name, "\\")+1:]
+	old := login + "@" + strings.TrimSuffix(host, ".local")
+	for nick, replaced := range map[string]bool{old: true, "someone": true, "sam@box": false, login: false, "Sam the builder": false} {
+		dir := t.TempDir()
+		raw := `{"id":"00112233445566778899aabbccddeeff","nick":` + strconv.Quote(nick) + `,"color":"#2f6fd0"}`
+		if err := os.WriteFile(filepath.Join(dir, "identity.json"), []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := NewStore(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := s.Self().Nick
+		if replaced && (got == nick || !regexp.MustCompile(`^[a-z]+-[a-z]+$`).MatchString(got) || readIdentityFile(t, dir).Nick != got) {
+			t.Errorf("%q: became %q (kept %q)", nick, got, readIdentityFile(t, dir).Nick)
+		}
+		if !replaced && got != nick {
+			t.Errorf("a nickname the person chose, %q, became %q", nick, got)
+		}
 	}
 }

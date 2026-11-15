@@ -15,7 +15,7 @@ import (
 )
 
 // File transfers: the parts both daemons agree on — the identifier, the
-// limits, where an accepted file may land and what an incoming name is
+// limit on open transfers, where an accepted file may land and what an incoming name is
 // allowed to become.
 //
 // A transfer is a live thing, so the record of one lives in memory and
@@ -41,11 +41,14 @@ func NewTransferID() TransferID {
 // fill a conversation and a transfer list with them.
 const MaxOpenTransfers = 8
 
-// MaxTransferBytes is the largest file this application will carry. It is
-// not a judgement about disk space: it is the point past which "send it
-// over chat" is the wrong tool, and it stops a sender from naming an
-// arbitrary size and having it believed.
-const MaxTransferBytes = 2 << 30 // 2 GiB
+// There is no largest file (the owner, 2026-11-14: the 2 GiB cap went).
+// A file is never held whole: the sender reads it a chunk at a time
+// (chatwire.ChunkSize, 64 KiB) and writes each to the socket before the
+// next; the server holds at most outQueue frames per receiver; the
+// receiver writes each chunk to the file as it arrives. A sender still
+// cannot exceed the size it offered: the server and the receiver count.
+// A disk that fills, or a link that drops, fails the transfer at once at
+// both ends, and the receiver's partial file is removed.
 
 // DownloadDir is where accepted files land: $COMMS_CHAT_LAN_DOWNLOADS, else
 // the user's Downloads folder if it exists (vfs-source-disk's UserPlaces:

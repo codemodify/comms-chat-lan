@@ -157,7 +157,8 @@ func TestStoreSurvivesARestart(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s.PutPeer(Peer{ID: "beef", Nick: "sam", Presence: PresenceOnline, Addr: "10.0.0.5:47772"})
+	s.PutPeer(Peer{ID: "beef", Nick: "sam", Addr: "10.0.0.5:47772"})
+	s.SetConnected("beef", true)
 
 	again, err := NewStore(dir)
 	if err != nil {
@@ -181,10 +182,10 @@ func TestStoreSurvivesARestart(t *testing.T) {
 	if !ok || p.Nick != "sam" {
 		t.Fatalf("peer %#v ok=%v", p, ok)
 	}
-	// Presence and address are facts about right now: a roster read back
+	// Being connected and the address are facts about right now: a roster read back
 	// tomorrow must not claim everyone is online at yesterday's address.
-	if p.Presence != PresenceOffline || p.Addr != "" {
-		t.Fatalf("stale liveness survived: presence=%q addr=%q", p.Presence, p.Addr)
+	if p.Connected || p.Addr != "" {
+		t.Fatalf("stale liveness survived: connected=%v addr=%q", p.Connected, p.Addr)
 	}
 }
 

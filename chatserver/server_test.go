@@ -69,7 +69,7 @@ func enroll(t *testing.T, srv *testServer, nick string, id chat.PeerID, cursor u
 		t.Fatal(err)
 	}
 	c := &testClient{t: t, id: id, conn: conn}
-	self := chat.Identity{ID: id, Nick: nick, Rooms: rooms, Presence: chat.PresenceOnline}
+	self := chat.Identity{ID: id, Nick: nick, Rooms: rooms}
 	if err := chatwire.WriteFrame(conn, chatwire.HelloFrame(self, "testbox", cursor, srv.ID())); err != nil {
 		t.Fatal(err)
 	}
@@ -642,4 +642,21 @@ func isUIPackage(pkg string) bool {
 		}
 	}
 	return false
+}
+
+// No largest file (the owner, 2026-11-14): an offer of 5 GiB, over the
+// old 2 GiB cap, is relayed like any other.
+func TestAnOfferOfAnySizeIsRelayed(t *testing.T) {
+	tempHome(t)
+	srv := startServer(t)
+	a := enroll(t, srv, "alice", id('a'), 0)
+	b := enroll(t, srv, "bob", id('b'), 0)
+	a.send(chatwire.Frame{
+		Type: chatwire.FrameOffer, Transfer: "big", Conv: chat.DirectConv(id('b')),
+		Name: "disk.img", Size: 5 << 30,
+	})
+	f := b.waitFor("the offer", func(f chatwire.Frame) bool { return f.Type == chatwire.FrameOffer })
+	if f.Size != 5<<30 {
+		t.Fatalf("relayed size %d", f.Size)
+	}
 }

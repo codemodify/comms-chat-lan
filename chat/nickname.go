@@ -1,12 +1,20 @@
 package chat
 
-import "math/rand/v2"
+import (
+	"math/rand/v2"
+	"os"
+	"strings"
+
+	userx "goframework.io/xtend-user"
+)
 
 // A new identity's nickname: an adjective and an animal or a thing,
 // "wobbly-otter", picked once when identity.json is made and kept there
 // (the owner, 2026-11-14). The person changes it in Settings; clientd's
 // --nick (COMMS_CHAT_LAN_NICK) overrides it for one run without writing
-// it. An identity made before this keeps the nickname it has.
+// it. An identity made before this keeps a nickname the person chose; the
+// one the old code made by itself, "<login>@<host>", is replaced by a
+// random one at the next start (isOldDefaultNick).
 //
 // The words are ours, light-hearted on purpose and checked by a test:
 // lower case ASCII letters only, no word twice, so every name is
@@ -41,4 +49,29 @@ var nickNouns = []string{
 // 64 x 64.
 func RandomNick() string {
 	return nickAdjectives[rand.IntN(len(nickAdjectives))] + "-" + nickNouns[rand.IntN(len(nickNouns))]
+}
+
+// isOldDefaultNick reports whether nick is the one the code before
+// 2026-11-14 made by itself for a new identity on this machine and user:
+// the login name (Windows' DOMAIN\name without its domain), "@", the host
+// name without ".local"; or "someone" where there was no login name. It
+// is computed again now and compared exactly, so a nickname the person
+// typed is kept, unless they typed exactly that; and an identity made
+// under another login or host name (a renamed machine, a copied folder)
+// keeps it too.
+func isOldDefaultNick(nick string) bool {
+	nick = strings.TrimSpace(nick)
+	if nick == "someone" {
+		return true
+	}
+	u, err := userx.Current()
+	if err != nil {
+		return false
+	}
+	login := strings.TrimSpace(u.Name[strings.LastIndex(u.Name, "\\")+1:])
+	host, err := os.Hostname()
+	if login == "" || err != nil || host == "" {
+		return false
+	}
+	return nick == login+"@"+strings.TrimSuffix(host, ".local")
 }

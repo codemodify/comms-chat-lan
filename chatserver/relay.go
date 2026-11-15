@@ -51,7 +51,7 @@ func (s *Server) onOffer(c *clientConn, f chatwire.Frame) {
 			Conv: chat.DirectConv(to), From: to, Reason: reason,
 		})
 	}
-	if f.Transfer == "" || f.Size < 0 || f.Size > chat.MaxTransferBytes {
+	if f.Transfer == "" || f.Size < 0 {
 		decline("that offer is not one the server will carry")
 		return
 	}

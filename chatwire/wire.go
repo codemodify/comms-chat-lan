@@ -37,8 +37,11 @@ const (
 	// Version 1 was the peer-to-peer protocol this replaced, version 2
 	// this one in the clear. Both are gone, not deprecated: nothing in this
 	// repository speaks them. Version 3 is spoken over TLS alone, and its
-	// beacon carries the server's key.
-	ProtocolVersion = 3
+	// beacon carries the server's key. Version 4 (2026-11-14) has no
+	// presence: a roster entry says whether the peer is connected
+	// ("connected"), and a client's changed nickname or colour is a
+	// "profile" frame (it was "presence", with "pres").
+	ProtocolVersion = 4
 
 	// DefaultServerPort is where comms-chat-lan-server listens. It is
 	// fixed rather than ephemeral because a client that cannot hear the
@@ -84,9 +87,9 @@ const (
 	// FrameRoster is the whole roster (Peers) or one changed entry
 	// (Peer). Server only.
 	FrameRoster = "roster"
-	// FramePresence is a client saying what it is doing. Client only;
-	// the server relays it as a roster update.
-	FramePresence = "presence"
+	// FrameProfile is a client's changed nickname or colour. Client
+	// only; the server relays it as a roster update.
+	FrameProfile = "profile"
 	// FrameTyping is the typing indicator, advisory and never stored.
 	// Both ways: the server stamps From and fans it out.
 	FrameTyping = "typing"
@@ -184,10 +187,9 @@ type Frame struct {
 	Peers []chat.Peer `json:"peers,omitempty"`
 	Peer  *chat.Peer  `json:"peer,omitempty"`
 
-	// presence / typing / rooms
-	Presence chat.Presence `json:"pres,omitempty"`
-	Typing   bool          `json:"typing,omitempty"`
-	Room     string        `json:"room,omitempty"`
+	// typing / rooms
+	Typing bool   `json:"typing,omitempty"`
+	Room   string `json:"room,omitempty"`
 
 	// offer / accept / decline / chunk / done
 	Transfer chat.TransferID `json:"tid,omitempty"`
@@ -257,7 +259,6 @@ func HelloFrame(self chat.Identity, host string, cursor uint64, srv ServerID) Fr
 		Type: FrameHello, Version: ProtocolVersion,
 		From: self.ID, Nick: self.Nick, Color: self.Color,
 		Host: host, Rooms: self.Rooms, Cursor: cursor, Server: srv,
-		Presence: self.Presence.Valid(),
 	}
 }
 
@@ -301,11 +302,8 @@ func PeerFromHello(f Frame, addr string) chat.Peer {
 	p := chat.Peer{
 		ID: f.From, Nick: chat.ClipRunes(f.Nick, 32), Color: f.Color,
 		Host: chat.ClipRunes(f.Host, 48), Addr: addr,
-		Rooms: chat.CanonRooms(f.Rooms), Presence: f.Presence.Valid(),
+		Rooms: chat.CanonRooms(f.Rooms), Connected: true,
 		LastSeen: time.Now(),
-	}
-	if p.Presence == chat.PresenceOffline {
-		p.Presence = chat.PresenceOnline
 	}
 	if !chat.ValidColor(p.Color) {
 		p.Color = chat.ColorForID(p.ID)

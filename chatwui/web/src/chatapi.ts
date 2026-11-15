@@ -26,7 +26,7 @@ export interface Conversation {
 	unread: number;
 	last?: string;
 	lastAt?: string;
-	presence?: string;
+	connected?: boolean;
 	color?: string;
 	members?: number;
 }
@@ -73,7 +73,6 @@ export interface Identity {
 	color: string;
 	rooms?: string[] | null;
 	autoAcceptFiles?: number;
-	presence?: string;
 }
 
 export interface KeyChange {
@@ -130,7 +129,7 @@ export interface Peer {
 	host?: string;
 	addr?: string;
 	rooms?: string[] | null;
-	presence: string;
+	connected?: boolean;
 	lastSeen?: string;
 	blocked?: boolean;
 }
@@ -168,7 +167,7 @@ export interface Typing {
 }
 
 export const ChatAPI = "github.com/codemodify/comms-chat-lan/chatapi.Chat";
-export const ChatVersion = "1.2.0";
+export const ChatVersion = "2.0.0";
 
 export interface Chat {
 	AcceptFile(input: string, options?: CallOptions): Promise<void>;
@@ -189,7 +188,6 @@ export interface Chat {
 	Send(input: Outgoing, options?: CallOptions): Promise<Message>;
 	SetIdentity(input: Identity, options?: CallOptions): Promise<Identity>;
 	SetNotifyPrefs(input: NotifyPrefs, options?: CallOptions): Promise<NotifyPrefs>;
-	SetPresence(input: string, options?: CallOptions): Promise<Identity>;
 	SetTyping(input: Typing, options?: CallOptions): Promise<void>;
 	Status(options?: CallOptions): Promise<DaemonStatus>;
 	Transfers(options?: CallOptions): Promise<Transfer[] | null>;
@@ -217,7 +215,6 @@ export function newChat(caller: Caller): Chat {
 		Send: (input: Outgoing, options?: CallOptions) => caller.call(ChatAPI + ".Send", { value: input }, "value", options) as Promise<Message>,
 		SetIdentity: (input: Identity, options?: CallOptions) => caller.call(ChatAPI + ".SetIdentity", { value: input }, "value", options) as Promise<Identity>,
 		SetNotifyPrefs: (input: NotifyPrefs, options?: CallOptions) => caller.call(ChatAPI + ".SetNotifyPrefs", { value: input }, "value", options) as Promise<NotifyPrefs>,
-		SetPresence: (input: string, options?: CallOptions) => caller.call(ChatAPI + ".SetPresence", { value: input }, "value", options) as Promise<Identity>,
 		SetTyping: (input: Typing, options?: CallOptions) => caller.call(ChatAPI + ".SetTyping", { value: input }, "none", options) as Promise<void>,
 		Status: (options?: CallOptions) => caller.call(ChatAPI + ".Status", {}, "value", options) as Promise<DaemonStatus>,
 		Transfers: (options?: CallOptions) => caller.call(ChatAPI + ".Transfers", {}, "value", options) as Promise<Transfer[] | null>,
@@ -271,7 +268,6 @@ export interface ChatImplementation {
 	Send(input: Outgoing, context: HandlerContext): Promise<Message> | Message;
 	SetIdentity(input: Identity, context: HandlerContext): Promise<Identity> | Identity;
 	SetNotifyPrefs(input: NotifyPrefs, context: HandlerContext): Promise<NotifyPrefs> | NotifyPrefs;
-	SetPresence(input: string, context: HandlerContext): Promise<Identity> | Identity;
 	SetTyping(input: Typing, context: HandlerContext): Promise<void> | void;
 	Status(context: HandlerContext): Promise<DaemonStatus> | DaemonStatus;
 	Transfers(context: HandlerContext): Promise<Transfer[] | null> | Transfer[] | null;
@@ -301,7 +297,6 @@ export function implementChat(implementation: ChatImplementation): Implementatio
 			Send: { input: true, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.Send(input as Outgoing, context) },
 			SetIdentity: { input: true, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.SetIdentity(input as Identity, context) },
 			SetNotifyPrefs: { input: true, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.SetNotifyPrefs(input as NotifyPrefs, context) },
-			SetPresence: { input: true, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.SetPresence(input as string, context) },
 			SetTyping: { input: true, result: "none", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.SetTyping(input as Typing, context) },
 			Status: { input: false, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.Status(context) },
 			Transfers: { input: false, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.Transfers(context) },
