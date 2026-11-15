@@ -71,8 +71,8 @@ every system). Two front ends starting together start one. Meanwhile the
 window and the terminal say "Starting comms-chat-lan-clientd…"; when it
 cannot be started they stay open and say why ("comms-chat-lan-clientd
 not found next to this program or on PATH", or its exit status and the
-last line of its log), with Retry. The web page says the same in its
-status bar, and the web UI tries again whenever the page asks. A front
+last line of its log), with Retry. The web page says the same in a strip
+under its top bar, and the web UI tries again whenever the page asks. A front
 end given another `-socket` starts clientd on that socket; the web UI
 starts only the default clientd (no `--daemon`).
 
@@ -96,9 +96,55 @@ the same address with `--wui`).
 
 Nothing to configure. The server announces itself and the clients find it
 within a few seconds. On first run a client mints an identity — 16 random
-bytes, your login name as a nickname, an avatar colour derived from the id
-— enrols with whatever server it finds, and that is the whole of setting
-up.
+bytes, a random light-hearted nickname (an adjective and an animal or a
+thing: `wobbly-otter`, one of 64 x 64), an avatar colour derived from the
+id — enrols with whatever server it finds, and that is the whole of
+setting up. Each front end shows where you joined as your nickname at the
+address the connection reached: `wobbly-otter @ 192.168.1.20` (the window's
+title bar, the terminal's and the page's top bar); others see the
+nickname. Change it in Settings (or `/nick`); `--nick` overrides it for one
+run without writing it. An identity made before 2026-11-14 keeps the
+nickname it has (the login name and host, then).
+
+## The front ends, 2026-11-14
+
+No menus and no status bar, in all three (the owner, 2026-11-14):
+
+* **Settings** is the one way to what the menus held: a button with a
+  gear at the end of the window's title bar, just before its minimize
+  button, and at the right end of the terminal's and the page's top bar.
+  Its pages: you (nickname, with a button for another random one; avatar
+  colour; presence; files accepted without asking), notifications, the
+  appearance, security (the encryption, both keys, Compare keys when a
+  server's key changed), the keys, about. The terminal's Settings opens
+  Who is here, Files, Fingerprints, Status and Keys and commands as
+  buttons; the page's has a Files page.
+* **The appearance is each front end's own.** The window follows the
+  theme every desktop-ui app shares (look.json) unless Settings ›
+  Appearance picks one for comms-chat-lan alone (goframework's
+  desktop-ui-widgets/owntheme, the same system as comms-mail's), kept in
+  `~/.config/comms-chat-lan/comms-chat-lan-client-gui-theme.json`; the
+  terminal offers the terminal's own colours, Dark and Light
+  (`~/.config/comms-chat-lan/comms-chat-lan-client-tui.json`); the page
+  System, Light and Dark, kept by the browser.
+* **Buttons are icons** with a tip and a name for screen readers: join a
+  room and who is here (title bar; the page's conversation list), leave,
+  block and unblock (the conversation's header), attach and send, accept
+  and decline a file, compare keys, retry. The window's are desktop-ui's
+  own drawings, the page's GoFramework Glyphs (served by the web UI). The
+  terminal's Settings button is the gear alone; its other buttons carry
+  the icon and a short word, as a terminal shows no tip (the icons are
+  GoFramework Glyphs where the terminal's font has them, else their plain
+  Unicode stand-ins).
+* **What the status bar said:** who and where, and how many are here, in
+  the title bar / top bar; a problem (clientd not answering, the server
+  unreachable, with clientd's reason) in a strip under it, only while it
+  lasts; a server's changed key in its own strip; "encrypted (TLS 1.3),
+  keys pinned" in Settings › Security.
+* **Keys** are those of before: Ctrl+N, Ctrl+O, Ctrl+R, Ctrl+Q,
+  Alt+Up/Down, Page Up/Down, Escape in the window (Ctrl+G and the slash
+  commands in the terminal; the page's Alt keys and F1, which opens
+  Settings › Keyboard). Settings has no key.
 
 ```sh
 comms-chat-lan-server --name "the office"      # what it calls itself
@@ -216,13 +262,13 @@ whoever can reach the server is in.**
   another server answering in place of the one it was with, is refused
   before a byte of the conversation goes to it, and all three front ends
   say so: a warning strip with Compare Keys… in the window, a warning on
-  the status line and in the transcript (with `/fingerprints` and
+  the line under the top bar and in the transcript (with `/fingerprints` and
   `/accept-key`) in the terminal, an alert strip with Compare keys… on the
   web page. It stays refused until the person compares the fingerprints
   with the server's (comms-chat-lan-server prints its key when it starts)
   by phone or in person and accepts the new key.
 * **Fingerprints to compare.** Each front end shows this machine's key
-  and the server's (Help > Fingerprints in the window and on the page,
+  and the server's (Settings › Security in the window and on the page,
   `/fingerprints` and `/status` in the terminal), as 16 groups of four
   hexadecimal digits: the SHA-256 of the key.
 * **A client's id is its key's.** The server pins each client's key
@@ -309,16 +355,16 @@ and every input of the daemon's API (docs/architecture.md, "Testing").
 ## Sizes
 
 Stripped (`-trimpath -ldflags="-s -w"`, `CGO_ENABLED=0`), linux/amd64,
-2026-11-14 (goframework's `tools/footprint-apps.py` keeps them as a
-baseline and fails on growth):
+2026-11-14, after the menus went (goframework's `tools/footprint-apps.py`
+keeps them as a baseline and fails on growth):
 
 | program | size |
 |---|---|
-| comms-chat-lan-server | 7.14 MB (4.46 before TLS: crypto/tls and crypto/x509 are 2.68 MB of it) |
+| comms-chat-lan-server | 6.98 MB (4.46 before TLS: crypto/tls and crypto/x509 are 2.68 MB of it) |
 | comms-chat-lan-clientd | 9.14 MB |
-| comms-chat-lan-client-gui | 26.22 MB |
-| comms-chat-lan-client-tui | 6.39 MB |
-| comms-chat-lan-client-wui | 9.32 MB (the page: 66 kB of script) |
+| comms-chat-lan-client-gui | 26.53 MB |
+| comms-chat-lan-client-tui | 6.58 MB |
+| comms-chat-lan-client-wui | 9.57 MB (the page: 69 kB of script) |
 
 Start time and memory: in progress (goframework's F6 measures them).
 

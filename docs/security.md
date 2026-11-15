@@ -41,10 +41,10 @@ answering in place of the one the client was enrolled with, is refused in
 the handshake, before the hello: nothing of the conversation, not even the
 client's name, reaches it. Every front end then says so and keeps saying
 so (the window's warning strip and its Compare Keys… dialog, the
-terminal's status line, transcript, `/fingerprints` and `/accept-key`, the
+terminal's line under its top bar, transcript, `/fingerprints` and `/accept-key`, the
 web page's alert strip and dialog), showing the pinned key and the one
 presented. The person compares the presented key with the server's own
-(comms-chat-lan-server prints it when it starts; Help > Fingerprints and
+(comms-chat-lan-server prints it when it starts; Settings › Security and
 `/status` show the client's side), by phone or in person, and accepts it
 or not. Nothing accepts a key unseen: the acceptance names the key the
 front end showed, and a key changed again meanwhile is refused.

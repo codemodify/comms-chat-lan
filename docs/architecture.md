@@ -59,7 +59,7 @@ Concretely:
 * All three front ends can be open at the same time and agree with each
   other, because all are looking at the same client daemon and all hear
   the same events. Change your nickname in the terminal and the window's
-  status bar changes.
+  title bar changes.
 
 The one place a desktop is reachable from `chat` at all is
 `chat.DesktopNotifier`, a `func(title, body string)` variable. The daemons
