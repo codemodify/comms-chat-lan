@@ -19,8 +19,10 @@
       --mono: "GoFramework Code", ui-monospace, "Source Code Pro", "Adwaita Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
       color-scheme: light;
     }
+    /* the page's own theme (Settings > Appearance, kept in this browser):
+       data-theme="light" or "dark" on <html> wins over the system's */
     @media (prefers-color-scheme: dark) {
-      :root {
+      :root:not([data-theme="light"]) {
         --bg: #1e1e1e; --panel: #242424; --side: #2c2c2e; --line: #3a3a3d;
         --text: #f2f2f3; --muted: #a8a8b0; --accent: #78aeed; --on-accent: #0b1a2b;
         --hover: rgba(255,255,255,.06); --selected: #1d3a5c; --selected-text: #e3eefb;
@@ -29,13 +31,21 @@
         color-scheme: dark;
       }
     }
+    :root[data-theme="dark"] {
+      --bg: #1e1e1e; --panel: #242424; --side: #2c2c2e; --line: #3a3a3d;
+      --text: #f2f2f3; --muted: #a8a8b0; --accent: #78aeed; --on-accent: #0b1a2b;
+      --hover: rgba(255,255,255,.06); --selected: #1d3a5c; --selected-text: #e3eefb;
+      --warn-bg: #3d3011; --warn-text: #f5d58a; --danger: #ff8a80; --mine: #23303f;
+      --shadow: 0 2px 12px rgba(0,0,0,.5);
+      color-scheme: dark;
+    }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
     html, body { margin: 0; height: 100%; }
     body {
       background: var(--bg); color: var(--text);
       font: 15px/1.45 "GoFramework UI", Cantarell, system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
-      display: grid; grid-template-rows: auto auto 1fr auto; height: 100vh; overflow: hidden;
+      display: grid; grid-template-rows: auto auto auto 1fr; height: 100vh; overflow: hidden;
     }
     button, input, select, textarea { font: inherit; color: inherit; }
     button {
@@ -50,18 +60,30 @@
     .skip { position: absolute; left: -999px; top: 4px; background: var(--panel); padding: 6px 10px; z-index: 10; }
     .skip:focus { left: 8px; }
 
-    /* the bar on top: whose window this is, then the actions */
+    /* the icons: GoFramework Glyphs, the suite's icon font (served beside
+       the page's faces); a button that is an icon alone says what it does
+       in its title and its aria-label */
+    .icon { font-family: "GoFramework Glyphs"; font-style: normal; font-weight: 400; font-size: 18px; line-height: 1; display: inline-block; }
+    button.icon-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; min-height: 32px; padding: 4px 8px; }
+
+    /* the bar on top: whose window this is and where it has joined, then
+       Settings at its right end; nothing else (no menus: the owner,
+       2026-11-14) */
     header.bar {
       display: flex; align-items: center; gap: 10px; padding: 6px 12px;
-      background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap;
+      background: var(--panel); border-bottom: 1px solid var(--line);
     }
-    .me { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .me { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; }
     .me .who { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
-    .me .nick { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .me .where { font-size: 12px; color: var(--muted); white-space: nowrap; }
-    .me .where.problem { color: var(--danger); }
-    .me select { padding: 2px 4px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); }
-    nav.actions { display: flex; gap: 4px; margin-left: auto; flex-wrap: wrap; }
+    .me .joined { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .me .nick { font-weight: 700; }
+    .me .at { color: var(--muted); }
+    .me .where { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #act-settings { margin-left: auto; flex: 0 0 auto; }
+
+    /* a problem with the connection: shown only while there is one */
+    .banner { display: flex; align-items: center; gap: 8px; padding: 6px 14px; background: var(--side); color: var(--muted); border-bottom: 1px solid var(--line); }
+    .banner.problem { background: var(--warn-bg); color: var(--warn-text); font-weight: 600; }
 
     /* the session over: the notice alone, in place of the chat */
     body.ended { display: flex; align-items: center; justify-content: center; padding: 16px; }
@@ -81,7 +103,8 @@
 
     /* the conversations */
     .side { background: var(--side); border-right: 1px solid var(--line); overflow-y: auto; min-height: 0; }
-    .side h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 12px 14px 4px; }
+    .side-head { display: flex; align-items: center; gap: 4px; margin: 8px 8px 2px 14px; }
+    .side h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0; flex: 1 1 auto; }
     #convs { list-style: none; margin: 0; padding: 4px 6px 10px; }
     #convs li {
       display: grid; grid-template-columns: 1fr auto; gap: 0 8px; align-items: baseline;
@@ -127,11 +150,6 @@
       border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
     }
 
-    footer.status {
-      display: flex; gap: 18px; padding: 3px 12px; font-size: 12px; color: var(--muted);
-      background: var(--side); border-top: 1px solid var(--line); flex-wrap: wrap;
-    }
-    footer.status .problem { color: var(--danger); font-weight: 600; }
 
     dialog {
       border: 1px solid var(--line); border-radius: 12px; padding: 0; background: var(--panel); color: var(--text);
@@ -152,6 +170,16 @@
     dialog table { width: 100%; border-collapse: collapse; font-size: 14px; }
     dialog th, dialog td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
     dialog .scroll { max-height: 55vh; overflow: auto; }
+    /* Settings: one dialog, its pages behind tabs */
+    dialog.wide { width: min(720px, calc(100vw - 24px)); }
+    .tabs { display: flex; gap: 2px; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin: 6px 0 10px; }
+    .tabs [role=tab] { border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; background: transparent; padding: 6px 10px; }
+    .tabs [role=tab][aria-selected=true] { border-bottom-color: var(--accent); color: var(--accent); font-weight: 600; }
+    [role=tabpanel] { min-height: 260px; max-height: 60vh; overflow: auto; }
+    .field { display: flex; gap: 6px; align-items: center; }
+    .field input { flex: 1 1 auto; }
+    fieldset { border: 0; padding: 0; margin: 0; }
+    legend { font-weight: 600; margin-bottom: 6px; }
     hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
 
     #toast {
@@ -170,36 +198,31 @@
     <div class="me" id="me">
       <span class="avatar" id="my-avatar" aria-hidden="true">?</span>
       <div class="who">
-        <span class="nick" id="my-nick">comms-chat-lan</span>
-        <span class="where" id="my-where">connecting…</span>
+        <span class="joined" id="my-joined"><span class="nick" id="my-nick">comms-chat-lan</span><span class="at" id="my-at"> · connecting…</span></span>
+        <span class="where" id="my-where"></span>
       </div>
-      <label class="sr" for="presence">Presence</label>
-      <select id="presence" title="Your presence (Status)">
-        <option value="online">Online</option>
-        <option value="away">Away</option>
-        <option value="busy">Busy</option>
-      </select>
     </div>
-    <nav class="actions" aria-label="Chat">
-      <button type="button" class="quiet" id="act-join" title="Join a room (Alt+N)">Join room…</button>
-      <button type="button" class="quiet" id="act-file" title="Send a file to the peer in this conversation (Ctrl+O)">Send file…</button>
-      <button type="button" class="quiet" id="act-who" title="Who is here: block or unblock a peer (Alt+W)">Who is here</button>
-      <button type="button" class="quiet" id="act-files" title="Files offered and received (Alt+T)">Files</button>
-      <button type="button" class="quiet" id="act-prefs" title="Preferences: name, colour, notifications">Preferences…</button>
-      <button type="button" class="quiet" id="act-help" title="Keyboard, security and about (F1 or ?)" aria-haspopup="dialog">Help</button>
-    </nav>
+    <button type="button" class="quiet icon-btn" id="act-settings" title="Settings: you, notifications, appearance, files, security, keys, about" aria-label="Settings" aria-haspopup="dialog"><span class="icon" aria-hidden="true">&#xF0013;</span></button>
   </header>
+
+  <div id="problem-slot">
+    <div class="banner" id="problem" hidden><span id="problem-text"></span></div>
+  </div>
 
   <div id="keychange-slot">
     <div class="offer" id="keychange" role="alert" hidden>
       <span id="keychange-text"></span>
-      <button type="button" class="primary" id="keychange-compare">Compare keys…</button>
+      <button type="button" class="primary icon-btn" id="keychange-compare" title="Compare keys…" aria-label="Compare keys…"><span class="icon" aria-hidden="true">&#xF006B;</span></button>
     </div>
   </div>
 
   <main>
     <section class="side" aria-labelledby="convs-title">
-      <h2 id="convs-title">Conversations</h2>
+      <div class="side-head">
+        <h2 id="convs-title">Conversations</h2>
+        <button type="button" class="quiet icon-btn" id="act-join" title="Join a room (Alt+N)" aria-label="Join a room" aria-haspopup="dialog"><span class="icon" aria-hidden="true">&#xF002D;</span></button>
+        <button type="button" class="quiet icon-btn" id="act-who" title="Who is here: message, block or unblock a peer (Alt+W)" aria-label="Who is here" aria-haspopup="dialog"><span class="icon" aria-hidden="true">&#xF003D;</span></button>
+      </div>
       <ul id="convs" role="listbox" aria-labelledby="convs-title" tabindex="0"></ul>
       <p class="empty" id="convs-empty" hidden>Nobody else is here yet. Join a room (Alt+N), or wait for people on this network to appear.</p>
     </section>
@@ -211,48 +234,87 @@
           <p id="subtitle" aria-live="polite">Pick somebody on the left, or press Alt+N to join a room.</p>
         </div>
         <div class="tools" role="toolbar" aria-label="This conversation">
-          <button type="button" id="act-read" title="Mark as read (Ctrl+R)" hidden>Mark read</button>
-          <button type="button" id="act-block" hidden>Block</button>
-          <button type="button" id="act-leave" hidden>Leave room</button>
+          <button type="button" class="icon-btn" id="act-block" title="Block this peer (Alt+B)" aria-label="Block" hidden><span class="icon" aria-hidden="true">&#xF003A;</span></button>
+          <button type="button" class="icon-btn" id="act-leave" title="Leave this room (Alt+L)" aria-label="Leave room" hidden><span class="icon" aria-hidden="true">&#xF0000;</span></button>
         </div>
       </header>
       <ol id="messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages" tabindex="0"></ol>
       <div class="offer" id="offer" role="region" aria-label="A file offered to you" hidden>
         <span id="offer-text"></span>
-        <button type="button" class="primary" id="offer-accept">Accept</button>
-        <button type="button" id="offer-decline">Decline</button>
+        <button type="button" class="primary icon-btn" id="offer-accept" title="Accept the file" aria-label="Accept"><span class="icon" aria-hidden="true">&#xF002F;</span></button>
+        <button type="button" class="icon-btn" id="offer-decline" title="Decline the file" aria-label="Decline"><span class="icon" aria-hidden="true">&#xF0004;</span></button>
       </div>
       <form class="composer" id="composer-form">
         <label class="sr" for="composer">Message</label>
         <textarea id="composer" rows="1" placeholder="Write a message…  (Enter sends, Shift+Enter a new line)" autocomplete="off"></textarea>
-        <button type="button" id="attach" title="Send a file (Ctrl+O)">Attach…</button>
-        <button type="submit" class="primary">Send</button>
+        <button type="button" class="icon-btn" id="attach" title="Send a file to the peer in this conversation (Ctrl+O)" aria-label="Send a file"><span class="icon" aria-hidden="true">&#xF006A;</span></button>
+        <button type="submit" class="primary icon-btn" id="send" title="Send (Enter)" aria-label="Send"><span class="icon" aria-hidden="true">&#xF0069;</span></button>
       </form>
     </section>
   </main>
 
-  <footer class="status">
-    <span id="st-who"></span>
-    <span id="st-people"></span>
-    <span id="st-note">not encrypted — LAN only</span>
-  </footer>
+  <dialog id="dlg-settings" class="wide" aria-labelledby="settings-title">
+    <form method="dialog" id="settings-form">
+      <h2 id="settings-title">Settings</h2>
+      <div class="tabs" role="tablist" aria-label="Settings pages">
+        <button type="button" role="tab" id="tab-you" aria-controls="pane-you" aria-selected="true">You</button>
+        <button type="button" role="tab" id="tab-notify" aria-controls="pane-notify" aria-selected="false">Notifications</button>
+        <button type="button" role="tab" id="tab-look" aria-controls="pane-look" aria-selected="false">Appearance</button>
+        <button type="button" role="tab" id="tab-files" aria-controls="pane-files" aria-selected="false">Files</button>
+        <button type="button" role="tab" id="tab-security" aria-controls="pane-security" aria-selected="false">Security</button>
+        <button type="button" role="tab" id="tab-keys" aria-controls="pane-keys" aria-selected="false">Keyboard</button>
+        <button type="button" role="tab" id="tab-about" aria-controls="pane-about" aria-selected="false">About</button>
+      </div>
 
-  <dialog id="dlg-prefs" aria-labelledby="prefs-title">
-    <form method="dialog" id="prefs-form">
-      <h2 id="prefs-title">Preferences</h2>
-      <p class="lead">There is no account to sign in to. A nickname and a colour are the whole of your identity here, and anyone on the network can claim any of both.</p>
-      <div class="row"><label for="pf-nick">Nickname</label><input type="text" id="pf-nick" maxlength="64" placeholder="your name on this network"></div>
-      <div class="row"><label for="pf-color">Avatar colour</label><select id="pf-color"></select></div>
-      <div class="row"><label for="pf-presence">Presence</label>
-        <select id="pf-presence"><option value="online">Online</option><option value="away">Away</option><option value="busy">Busy</option></select></div>
-      <div class="row"><label for="pf-auto">Accept files under (KiB)</label><input type="number" id="pf-auto" min="0" step="1"></div>
-      <hr>
-      <label class="check"><input type="checkbox" id="pf-enabled"> Tell me about new messages</label>
-      <label class="check"><input type="checkbox" id="pf-desktop"> Put a notification on the desktop</label>
-      <label class="check"><input type="checkbox" id="pf-direct"> Only for one-to-one messages, not rooms</label>
-      <label class="check"><input type="checkbox" id="pf-mentions"> …but still when a room message names me</label>
-      <p class="lead" id="pf-browser-note"></p>
-      <button type="button" id="pf-browser" hidden>Let this browser show notifications</button>
+      <section role="tabpanel" id="pane-you" aria-labelledby="tab-you">
+        <p class="lead">There is no account to sign in to. A nickname and a colour are the whole of your identity here, and anyone on the network can claim any of both.</p>
+        <div class="row"><label for="pf-nick">Nickname</label>
+          <div class="field"><input type="text" id="pf-nick" maxlength="32" placeholder="your name on this network">
+            <button type="button" class="icon-btn" id="pf-random" title="Pick another random name" aria-label="Pick another random name"><span class="icon" aria-hidden="true">&#xF0023;</span></button></div></div>
+        <div class="row"><label for="pf-color">Avatar colour</label><select id="pf-color"></select></div>
+        <div class="row"><label for="pf-presence">Presence</label>
+          <select id="pf-presence"><option value="online">Online</option><option value="away">Away</option><option value="busy">Busy</option></select></div>
+        <div class="row"><label for="pf-auto">Accept files under (KiB)</label><input type="number" id="pf-auto" min="0" step="1"></div>
+      </section>
+
+      <section role="tabpanel" id="pane-notify" aria-labelledby="tab-notify" hidden>
+        <label class="check"><input type="checkbox" id="pf-enabled"> Tell me about new messages</label>
+        <label class="check"><input type="checkbox" id="pf-desktop"> Put a notification on the desktop</label>
+        <label class="check"><input type="checkbox" id="pf-direct"> Only for one-to-one messages, not rooms</label>
+        <label class="check"><input type="checkbox" id="pf-mentions"> …but still when a room message names me</label>
+        <p class="lead" id="pf-browser-note"></p>
+        <button type="button" id="pf-browser" hidden>Let this browser show notifications</button>
+      </section>
+
+      <section role="tabpanel" id="pane-look" aria-labelledby="tab-look" hidden>
+        <fieldset>
+          <legend>This page's theme</legend>
+          <p class="lead">Applies at once, and is kept in this browser for this page alone.</p>
+          <label class="check"><input type="radio" name="theme" value="system" id="theme-system"> System (follow the browser)</label>
+          <label class="check"><input type="radio" name="theme" value="light" id="theme-light"> Light</label>
+          <label class="check"><input type="radio" name="theme" value="dark" id="theme-dark"> Dark</label>
+        </fieldset>
+      </section>
+
+      <section role="tabpanel" id="pane-files" aria-labelledby="tab-files" hidden>
+        <p class="lead" id="files-lead"></p>
+        <div class="scroll"><table id="files-table" aria-label="Files offered and received"></table></div>
+      </section>
+
+      <section role="tabpanel" id="pane-security" aria-labelledby="tab-security" hidden>
+        <p class="lead" id="security-lead">Encrypted (TLS 1.3), keys pinned.</p>
+        <button type="button" class="primary" id="security-compare" hidden>Compare keys…</button>
+        <pre id="security-body" tabindex="0"></pre>
+      </section>
+
+      <section role="tabpanel" id="pane-keys" aria-labelledby="tab-keys" hidden>
+        <pre id="keys-body" tabindex="0"></pre>
+      </section>
+
+      <section role="tabpanel" id="pane-about" aria-labelledby="tab-about" hidden>
+        <pre id="about-body" tabindex="0"></pre>
+      </section>
+
       <div class="buttons">
         <button type="button" value="cancel" data-close>Cancel</button>
         <button type="submit" class="primary" value="save">Save</button>
@@ -295,15 +357,6 @@
     </div>
   </dialog>
 
-  <dialog id="dlg-files" aria-labelledby="files-title">
-    <div class="content">
-      <h2 id="files-title">Files</h2>
-      <p class="lead" id="files-lead"></p>
-      <div class="scroll"><table id="files-table" aria-labelledby="files-title"></table></div>
-      <div class="buttons"><button type="button" data-close>Close</button></div>
-    </div>
-  </dialog>
-
   <dialog id="dlg-text" aria-labelledby="text-title">
     <div class="content">
       <h2 id="text-title"></h2>
@@ -320,19 +373,6 @@
         <button type="button" id="key-accept">Accept the new key</button>
         <button type="button" class="primary" id="key-later" data-close>Not now</button>
       </div>
-    </div>
-  </dialog>
-
-  <dialog id="dlg-help" aria-labelledby="help-title">
-    <div class="content">
-      <h2 id="help-title">Help</h2>
-      <div class="buttons" style="justify-content:flex-start">
-        <button type="button" id="help-keys">Keyboard shortcuts</button>
-        <button type="button" id="help-security">Security and privacy</button>
-        <button type="button" id="help-fingerprints">Fingerprints</button>
-        <button type="button" id="help-about">About</button>
-      </div>
-      <div class="buttons"><button type="button" data-close>Close</button></div>
     </div>
   </dialog>
 

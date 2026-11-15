@@ -43,6 +43,8 @@ import (
 	"net/url"
 	"strings"
 
+	"goframework.io/graphics-fonts"
+	"goframework.io/graphics-fonts/goframeworkglyphs"
 	"goframework.io/graphics-fonts/webfonts"
 	httpserver "goframework.io/networking-http-server"
 )
@@ -143,8 +145,13 @@ func New(config Config) (server *Server, err error) {
 	mux.Handle("GET /", page)
 	// the page's typefaces, GoFramework UI and Code (goframework's
 	// graphics-fonts/webfonts): each face's WOFF2 under /fonts/, and
-	// /fonts/fonts.css, their @font-face rules, which the page links
-	faces := webfonts.Default()
+	// /fonts/fonts.css, their @font-face rules, which the page links; and
+	// GoFramework Glyphs, the suite's icons as a font, which the page's
+	// icon buttons draw (graphics-fonts/goframeworkglyphs, about 14 kB)
+	faces := append(webfonts.Default(), fonts.Face{
+		Family: goframeworkglyphs.Family, Weight: 400,
+		File: "GoFrameworkGlyphs.woff2", Data: goframeworkglyphs.WOFF2(),
+	})
 	mux.Handle("GET /fonts/", http.StripPrefix("/fonts/", webfonts.Handler(faces)))
 	mux.Handle("GET /fonts/fonts.css", webfonts.Stylesheet("/fonts/", faces))
 	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, _ *http.Request) {

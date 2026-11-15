@@ -283,8 +283,41 @@ func TestThePageIsBuilt(t *testing.T) {
 	if strings.Contains(text, "Ctrl+P") || strings.Contains(string(script), "Ctrl+P") || strings.Contains(string(script), `case"p":case"P"`) {
 		t.Error("the page still has Ctrl+P")
 	}
-	if !strings.Contains(text, `id="act-prefs"`) {
-		t.Error("the page lost its Preferences… button")
+	// No menus (the owner, 2026-11-14): no action bar, no Help dialog, no
+	// status bar; Settings is one dialog, opened by the one button at the
+	// right end of the bar on top, a gear of GoFramework Glyphs.
+	for _, gone := range []string{`<nav`, `class="actions"`, `<footer`, `class="status"`, `id="dlg-help"`, `id="dlg-prefs"`,
+		`id="dlg-files"`, `id="act-prefs"`, `id="act-help"`, `id="act-files"`, `id="act-file"`, `id="act-read"`, `id="presence"`} {
+		if strings.Contains(text, gone) {
+			t.Errorf("index.html still has %s", gone)
+		}
+	}
+	bar := text[strings.Index(text, `<header class="bar">`):]
+	bar = bar[:strings.Index(bar, "</header>")]
+	settings := `<button type="button" class="quiet icon-btn" id="act-settings"`
+	if i := strings.Index(bar, settings); i < 0 || strings.Contains(bar[i+len(settings):], "<button") ||
+		strings.TrimSpace(bar[strings.LastIndex(bar, "</button>")+len("</button>"):]) != "" {
+		t.Errorf("the bar on top does not end with the Settings button:\n%s", bar)
+	}
+	for _, needed := range []string{`id="dlg-settings"`, `role="tablist"`, `id="pane-you"`, `id="pane-notify"`, `id="pane-look"`,
+		`id="pane-files"`, `id="pane-security"`, `id="pane-keys"`, `id="pane-about"`, `id="pf-random"`,
+		`aria-label="Settings"`, `&#xF0013;</span>`, `id="problem" hidden`} {
+		if !strings.Contains(text, needed) {
+			t.Errorf("index.html lacks %s", needed)
+		}
+	}
+	// every button that is an icon alone has a name a reader says
+	for _, line := range strings.Split(text, "\n") {
+		if strings.Contains(line, "icon-btn") && strings.Contains(line, "<button") && !strings.Contains(line, "aria-label=") {
+			t.Errorf("an icon button with no aria-label: %s", strings.TrimSpace(line))
+		}
+	}
+	// the page's own theme, kept in this browser; the random names from
+	// chat/nickname.go's words; the joined line's address
+	for _, needed := range []string{`"comms-chat-lan-client-wui.theme"`, `data-theme`, `"wobbly"`, `"otter"`, `serverIP`, `" @ "`} {
+		if !strings.Contains(string(script)+text, needed) {
+			t.Errorf("the page lacks %s", needed)
+		}
 	}
 }
 
@@ -328,7 +361,8 @@ func TestThePageHasNoSignOut(t *testing.T) {
 
 // endsOnlySignedIn is endSession's start in the minified app.js: nothing
 // done when the page has ended already or sign-in is off.
-var endsOnlySignedIn = regexp.MustCompile(`function \w+\(\)\{if\(!\(\w+\|\|!\w+\)\)\{\w+=!0,`)
+// The minifier's names may hold a "$".
+var endsOnlySignedIn = regexp.MustCompile(`function [\w$]+\(\)\{if\(!\([\w$]+\|\|![\w$]+\)\)\{[\w$]+=!0,`)
 
 // A session's end closes the page's WebSocket at once (the session's
 // requests end with it), which is how the page hears of it: its
@@ -553,21 +587,21 @@ func TestThePageHearsWhyClientdIsNotThere(t *testing.T) {
 
 // The page shows the keys: a warning strip (an alert) when clientd refused
 // the server for its key, a dialog with both keys whose Accept calls
-// AcceptServerKey with the key it showed, Help's Fingerprints, and no
+// AcceptServerKey with the key it showed, Settings › Security's fingerprints, and no
 // claim that nothing is encrypted.
 func TestThePageShowsTheKeys(t *testing.T) {
 	index, _ := frontend.Files.ReadFile("index.html")
 	script, _ := frontend.Files.ReadFile("app.js")
 	text, code := string(index), string(script)
 	for _, needed := range []string{`id="keychange" role="alert" hidden`, `id="keychange-compare"`, `id="dlg-key"`,
-		`id="key-accept"`, `id="key-later"`, `id="help-fingerprints"`} {
+		`id="key-accept"`, `id="key-later"`, `id="pane-security"`, `id="security-compare"`} {
 		if !strings.Contains(text, needed) {
 			t.Errorf("index.html lacks %s", needed)
 		}
 	}
 	for _, needed := range []string{".AcceptServerKey", "keyChange", "serverKey", "fingerprint",
 		"Warning: the server's key changed.", "Warning: another server answered in place of yours.",
-		"encrypted (TLS 1.3), keys pinned"} {
+		"Encrypted (TLS 1.3), keys pinned."} {
 		if !strings.Contains(code, needed) {
 			t.Errorf("app.js lacks %q", needed)
 		}

@@ -42,7 +42,7 @@ func TestThePagesFonts(t *testing.T) {
 		body, _ := io.ReadAll(response.Body)
 		return response, string(body)
 	}
-	for _, name := range []string{"GoFrameworkUI-Regular.woff2", "GoFrameworkUI-Bold.woff2", "GoFrameworkCode-Regular.woff2"} {
+	for _, name := range []string{"GoFrameworkUI-Regular.woff2", "GoFrameworkUI-Bold.woff2", "GoFrameworkCode-Regular.woff2", "GoFrameworkGlyphs.woff2"} {
 		response, body := fetch("/fonts/" + name)
 		if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != "font/woff2" || !strings.HasPrefix(body, "wOF2") {
 			t.Errorf("/fonts/%s: %d %q", name, response.StatusCode, response.Header.Get("Content-Type"))
@@ -50,7 +50,8 @@ func TestThePagesFonts(t *testing.T) {
 	}
 	response, css := fetch("/fonts/fonts.css")
 	if response.StatusCode != http.StatusOK || !strings.HasPrefix(response.Header.Get("Content-Type"), "text/css") ||
-		!strings.Contains(css, `font-family:"GoFramework UI"`) || !strings.Contains(css, `font-family:"GoFramework Code"`) {
+		!strings.Contains(css, `font-family:"GoFramework UI"`) || !strings.Contains(css, `font-family:"GoFramework Code"`) ||
+		!strings.Contains(css, `font-family:"GoFramework Glyphs";src:url("/fonts/GoFrameworkGlyphs.woff2`) {
 		t.Errorf("/fonts/fonts.css: %d %q\n%s", response.StatusCode, response.Header.Get("Content-Type"), css)
 	}
 	var text string
@@ -63,5 +64,9 @@ func TestThePagesFonts(t *testing.T) {
 	}
 	if !strings.Contains(text, `<link rel="stylesheet" href="fonts/fonts.css">`) || !strings.Contains(text, `"GoFramework UI", `) {
 		t.Errorf("the page does not link fonts/fonts.css, or names GoFramework UI first nowhere")
+	}
+	// the icon buttons draw GoFramework Glyphs' icons: the gear of Settings
+	if !strings.Contains(text, `font-family: "GoFramework Glyphs"`) || !strings.Contains(text, `&#xF0013;`) {
+		t.Errorf("the page draws no icon in GoFramework Glyphs")
 	}
 }

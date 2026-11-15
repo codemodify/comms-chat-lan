@@ -44,6 +44,90 @@ const colours: [string, string][] = [
 	["#1f8fa8", "Teal"], ["#7a8b1f", "Olive"], ["#d0507f", "Pink"], ["#4f5f8f", "Slate"], ["#a07000", "Bronze"],
 ];
 
+// The icons: GoFramework Glyphs' characters (graphics-fonts/goframeworkglyphs),
+// drawn in the font the page's server serves beside its faces.
+const icons = {
+	check: "\u{F002F}", close: "\u{F0004}", lock: "\u{F003A}", unlock: "\u{F003B}", chat: "\u{F006E}",
+} as const;
+
+// iconButton is a button that is an icon alone: its title and its
+// accessible name say what it does.
+function iconButton(icon: string, label: string, onClick: () => void, primary = false, tip = label): HTMLButtonElement {
+	const b = document.createElement("button");
+	b.type = "button";
+	b.className = primary ? "primary icon-btn" : "icon-btn";
+	b.title = tip;
+	b.setAttribute("aria-label", label);
+	const glyph = document.createElement("span");
+	glyph.className = "icon";
+	glyph.setAttribute("aria-hidden", "true");
+	glyph.textContent = icon;
+	b.append(glyph);
+	b.addEventListener("click", onClick);
+	return b;
+}
+
+// The random nicknames: chat/nickname.go's words, the same two lists, so
+// "Pick another random name" here gives a name of the kind clientd gives a
+// new identity ("wobbly-otter").
+const nickAdjectives = [
+	"bouncy", "brave", "breezy", "bubbly", "chirpy", "clever", "cosmic", "cozy",
+	"crispy", "curious", "dapper", "dizzy", "dreamy", "fluffy", "frosty", "fuzzy",
+	"gentle", "giggly", "glossy", "groovy", "grumpy", "happy", "humble", "jazzy",
+	"jolly", "jumpy", "lucky", "mellow", "merry", "mighty", "misty", "nimble",
+	"noble", "peppy", "perky", "plucky", "polite", "quirky", "rumbly", "rusty",
+	"shiny", "silly", "sleepy", "snappy", "snazzy", "soggy", "sparkly", "speedy",
+	"spiffy", "squeaky", "steady", "sturdy", "sunny", "swift", "tidy", "tiny",
+	"toasty", "twirly", "velvet", "wiggly", "wise", "witty", "wobbly", "zippy",
+];
+const nickNouns = [
+	"acorn", "alpaca", "badger", "banjo", "beaver", "biscuit", "bison", "capybara",
+	"comet", "compass", "crayon", "crumpet", "dumpling", "flamingo", "gecko", "gopher",
+	"hamster", "hedgehog", "heron", "kazoo", "kettle", "kitten", "koala", "lantern",
+	"lemur", "llama", "marble", "marmot", "meerkat", "mitten", "moose", "muffin",
+	"narwhal", "newt", "noodle", "octopus", "otter", "owl", "pancake", "panda",
+	"parrot", "pebble", "pelican", "penguin", "pinecone", "platypus", "pretzel", "puffin",
+	"pumpkin", "raccoon", "radish", "rocket", "teacup", "teapot", "toucan", "trombone",
+	"tuba", "turnip", "turtle", "ukulele", "waffle", "walnut", "walrus", "wombat",
+];
+
+function randomNick(): string {
+	const pick = (words: string[]) => words[Math.floor(Math.random() * words.length)];
+	return pick(nickAdjectives) + "-" + pick(nickNouns);
+}
+
+// The page's own theme (Settings > Appearance): "system" follows the
+// browser's light or dark, "light" and "dark" are data-theme on <html>.
+// Kept in this browser (localStorage, which may be refused: then the page
+// follows the system and keeps nothing).
+const themeKey = "comms-chat-lan-client-wui.theme";
+
+function savedTheme(): string {
+	try {
+		const kept = localStorage.getItem(themeKey);
+		return kept === "light" || kept === "dark" ? kept : "system";
+	} catch {
+		return "system";
+	}
+}
+
+function applyTheme(theme: string): void {
+	if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+	else delete document.documentElement.dataset.theme;
+}
+
+function setTheme(theme: string): void {
+	applyTheme(theme);
+	try {
+		if (theme === "light" || theme === "dark") localStorage.setItem(themeKey, theme);
+		else localStorage.removeItem(themeKey);
+	} catch {
+		/* kept for this visit only */
+	}
+}
+
+applyTheme(savedTheme());
+
 // --- calls ---------------------------------------------------------------------
 
 // words is an error as a person reads it: clientd's own words, without the
@@ -159,6 +243,14 @@ function whereTo(): string {
 	return "looking for a server…";
 }
 
+// joinedAt is chat.JoinedAs past the nickname: " @ 192.168.1.20", the IP
+// address the daemon's connection to the server reached, once joined; else
+// " · " and where the messages go.
+function joinedAt(): string {
+	if (up && status?.connected && status.serverIP) return " @ " + status.serverIP;
+	return " · " + whereTo();
+}
+
 function deliveryNote(m: Message): string {
 	if (!m.mine) return "";
 	switch (m.state) {
@@ -263,14 +355,17 @@ async function reloadTransfers(): Promise<void> {
 
 // --- drawing -----------------------------------------------------------------------
 
+// drawMe is the bar on top: the avatar, "wobbly-otter @ 192.168.1.20"
+// (where the person sees they have joined), and under it, quietly, their
+// presence and how many people are here.
 function drawMe(): void {
 	const nick = self?.nick || "comms-chat-lan";
 	$("my-nick").textContent = nick;
+	$("my-at").textContent = joinedAt();
 	avatar($("my-avatar"), nick, self ? peerColour(self.id) : "#5e5e66");
-	const where = $("my-where");
-	where.textContent = link.text || whereTo();
-	where.classList.toggle("problem", link.problem || !up);
-	$<HTMLSelectElement>("presence").value = presenceWord(self?.presence) === "offline" ? "online" : presenceWord(self?.presence);
+	const online = peers.filter((p) => presenceWord(p.presence) !== "offline").length;
+	const people = peers.length ? `${online} here of ${peers.length} known` : "nobody else here yet";
+	$("my-where").textContent = self && up ? `${presenceWord(self.presence)} · ${people}` : "";
 	drawTitle();
 }
 
@@ -338,23 +433,23 @@ function cssID(id: string): string {
 }
 
 function drawHeader(): void {
-	const read = $("act-read"), block = $("act-block"), leave = $("act-leave");
+	const block = $("act-block"), leave = $("act-leave");
 	if (!current) {
 		$("title").textContent = "comms-chat-lan";
 		$("subtitle").textContent = convs.length
 			? "Pick somebody on the left, or press Alt+N to join a room."
 			: "Nobody is here yet: press Alt+N to join a room, or wait for people on this network.";
-		read.hidden = block.hidden = leave.hidden = true;
+		block.hidden = leave.hidden = true;
 		return;
 	}
 	const c = convs.find((each) => each.id === current);
 	$("title").textContent = c ? (c.room ? "#" + c.room : c.title) : current;
-	read.hidden = false;
 	leave.hidden = !isRoom(current);
 	const p = peerOfConv(current);
 	block.hidden = !p;
 	const blocked = !!peer(p)?.blocked;
-	block.textContent = blocked ? "Unblock" : "Block";
+	block.querySelector(".icon")!.textContent = blocked ? icons.unlock : icons.lock;
+	block.setAttribute("aria-label", blocked ? "Unblock" : "Block");
 	block.title = blocked ? "Unblock this peer: their messages and files reach you again (Alt+B)" : "Block this peer: nothing of theirs reaches you (Alt+B)";
 	block.setAttribute("aria-pressed", String(blocked));
 	void drawSubtitle();
@@ -451,8 +546,8 @@ function fileActions(t: Transfer): HTMLElement {
 	const actions = document.createElement("div");
 	actions.className = "file-actions";
 	actions.append(
-		button("Accept", () => answer(t, true), true, `Accept ${t.name}`),
-		button("Decline", () => answer(t, false), false, `Decline ${t.name}`),
+		iconButton(icons.check, `Accept ${t.name}`, () => void answer(t, true), true),
+		iconButton(icons.close, `Decline ${t.name}`, () => void answer(t, false)),
 	);
 	return actions;
 }
@@ -520,24 +615,31 @@ function drawOffer(): void {
 	if (t) $("offer-text").textContent = `${peerName(t.peer)} offers ${t.name} (${humanSize(t.size)})`;
 }
 
+// problemText is what is wrong with the connection, "" while nothing is:
+// clientd not answering (the connection's own words, or why clientd could
+// not be started), the server unreachable or not found, with the reason
+// clientd gave. A held key change has its own strip.
+function problemText(): string {
+	if (!up) return link.text || "comms-chat-lan-clientd is not answering — reconnecting…";
+	if (!status || status.connected || status.keyChange) return "";
+	const reason = note.startsWith("server: ") ? note.slice("server: ".length) : "";
+	const base = status.server && status.server !== "not found yet"
+		? "The server is unreachable — showing what this machine already has."
+		: "No server found yet — looking for one on this network…";
+	return reason ? `${base} (${reason})` : base;
+}
+
+// drawStatus draws what the status bar used to: the bar on top, the
+// problem banner (only while there is one) and the key strip.
 function drawStatus(): void {
-	const who = $("st-who"), people = $("st-people"), third = $("st-note");
-	if (!up) {
-		who.textContent = link.text || "comms-chat-lan-clientd is not answering — reconnecting…";
-		who.className = "problem";
-		people.textContent = "";
-		third.textContent = "";
-		drawKeyChange();
-		return;
-	}
-	who.className = "";
-	who.textContent = self ? `${self.nick} — ${presenceWord(self.presence)}` : "";
-	const online = peers.filter((p) => presenceWord(p.presence) !== "offline").length;
-	people.textContent = peers.length ? `${online} here of ${peers.length} known` : "nobody else here yet";
-	third.textContent = status?.keyChange ? "the server's key changed: refused until you accept it" : note || "encrypted (TLS 1.3), keys pinned";
-	third.className = status?.keyChange ? "problem" : "";
+	const text = problemText();
+	const banner = $("problem");
+	banner.hidden = !text;
+	banner.classList.toggle("problem", !!text && (up || link.problem));
+	$("problem-text").textContent = text;
 	drawMe();
 	drawKeyChange();
+	if ($<HTMLDialogElement>("dlg-settings").open && page === "security") drawSecurity();
 }
 
 // --- the keys: the server refused for its key, and both fingerprints (the GUI's
@@ -608,9 +710,15 @@ async function reloadStatus(): Promise<void> {
 	drawStatus();
 }
 
-async function showFingerprints(): Promise<void> {
-	await reloadStatus();
-	showText("Fingerprints", fingerprintsText(status));
+// drawSecurity is Settings > Security: whether the link is encrypted, the
+// fingerprints to compare, Compare keys while a key change is held, and
+// what the application does and does not do.
+function drawSecurity(): void {
+	$("security-lead").textContent = status?.keyChange
+		? "The server's key changed: refused until you accept it."
+		: status?.connected ? "Encrypted (TLS 1.3), keys pinned." : "Encrypted (TLS 1.3) when connected, keys pinned.";
+	$("security-compare").hidden = !status?.keyChange;
+	$("security-body").textContent = fingerprintsText(status) + "\n\n" + securityText;
 }
 
 let toastTimer = 0;
@@ -710,12 +818,6 @@ async function setBlocked(id: string, blocked: boolean): Promise<void> {
 	if (($("dlg-who") as HTMLDialogElement).open) await fillWho();
 }
 
-async function setPresence(presence: string): Promise<void> {
-	const out = await run("Presence was not changed", (c) => c.SetPresence(presence));
-	if (out) self = out;
-	drawStatus();
-}
-
 // --- dialogs -----------------------------------------------------------------------
 
 function open(id: string, focus?: string): HTMLDialogElement {
@@ -736,7 +838,35 @@ for (const dialog of document.querySelectorAll<HTMLDialogElement>("dialog")) {
 	});
 }
 
-function showPreferences(): void {
+// Settings: one dialog, its pages behind tabs. You, Notifications and the
+// files' size are saved with Save, as Preferences were; the theme applies
+// at once; Files, Security, Keyboard and About are read as they are.
+const pages = ["you", "notify", "look", "files", "security", "keys", "about"] as const;
+type Page = (typeof pages)[number];
+let page: Page = "you";
+
+function showPage(next: Page): void {
+	page = next;
+	for (const each of pages) {
+		const tab = $(`tab-${each}`);
+		// every tab is a stop of its own (no arrow keys: no key is added
+		// without the owner)
+		tab.setAttribute("aria-selected", String(each === next));
+		$(`pane-${each}`).hidden = each !== next;
+	}
+	switch (next) {
+		case "files": void fillFiles(); break;
+		case "security": void reloadStatus().then(drawSecurity); break;
+		case "keys": $("keys-body").textContent = keysText; break;
+		case "about": void fillAbout(); break;
+	}
+}
+
+for (const each of pages) {
+	$(`tab-${each}`).addEventListener("click", () => showPage(each));
+}
+
+function showSettings(at: Page = "you"): void {
 	$<HTMLInputElement>("pf-nick").value = self?.nick ?? "";
 	const colour = $<HTMLSelectElement>("pf-color");
 	colour.replaceChildren(
@@ -754,8 +884,23 @@ function showPreferences(): void {
 	$<HTMLInputElement>("pf-desktop").checked = !!prefs.desktop;
 	$<HTMLInputElement>("pf-direct").checked = !!prefs.directOnly;
 	$<HTMLInputElement>("pf-mentions").checked = !!prefs.mentions;
+	$<HTMLInputElement>(`theme-${savedTheme()}`).checked = true;
 	drawBrowserNotifications();
-	open("dlg-prefs", "pf-nick");
+	open("dlg-settings");
+	showPage(at);
+	$(at === "you" ? "pf-nick" : `tab-${at}`).focus();
+}
+
+$("pf-random").addEventListener("click", () => {
+	const field = $<HTMLInputElement>("pf-nick");
+	field.value = randomNick();
+	field.focus();
+});
+
+for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="theme"]')) {
+	radio.addEventListener("change", () => {
+		if (radio.checked) setTheme(radio.value);
+	});
 }
 
 function drawBrowserNotifications(): void {
@@ -782,7 +927,7 @@ $("pf-browser").addEventListener("click", async () => {
 	drawBrowserNotifications();
 });
 
-$("prefs-form").addEventListener("submit", async (event) => {
+$("settings-form").addEventListener("submit", async (event) => {
 	const submitter = (event as SubmitEvent).submitter as HTMLButtonElement | null;
 	if (submitter?.value !== "save" || !self) return;
 	const next: Identity = { ...self, nick: $<HTMLInputElement>("pf-nick").value.trim(), color: $<HTMLSelectElement>("pf-color").value };
@@ -793,7 +938,7 @@ $("prefs-form").addEventListener("submit", async (event) => {
 		enabled: $<HTMLInputElement>("pf-enabled").checked, desktop: $<HTMLInputElement>("pf-desktop").checked,
 		directOnly: $<HTMLInputElement>("pf-direct").checked, mentions: $<HTMLInputElement>("pf-mentions").checked,
 	};
-	const saved = await run("Preferences were not saved", async (c) => {
+	const saved = await run("Settings were not saved", async (c) => {
 		prefs = await c.SetNotifyPrefs(nextPrefs);
 		return c.SetIdentity(next);
 	});
@@ -872,9 +1017,9 @@ async function fillWho(): Promise<void> {
 		}
 		const actions = document.createElement("td");
 		actions.append(
-			button("Message", () => { $<HTMLDialogElement>("dlg-who").close(); select("peer:" + p.id); }, false, `Message ${displayName(p)}`),
+			iconButton(icons.chat, `Message ${displayName(p)}`, () => { $<HTMLDialogElement>("dlg-who").close(); select("peer:" + p.id); }),
 			document.createTextNode(" "),
-			button(p.blocked ? "Unblock" : "Block", () => void setBlocked(p.id, !p.blocked), false, `${p.blocked ? "Unblock" : "Block"} ${displayName(p)}`),
+			iconButton(p.blocked ? icons.unlock : icons.lock, `${p.blocked ? "Unblock" : "Block"} ${displayName(p)}`, () => void setBlocked(p.id, !p.blocked)),
 		);
 		row.append(actions);
 		return row;
@@ -918,25 +1063,20 @@ async function fillFiles(): Promise<void> {
 		const actions = document.createElement("td");
 		if (t.state === "incoming") {
 			actions.append(
-				button("Accept", async () => { await answer(t, true); await fillFiles(); }, true, `Accept ${t.name}`),
+				iconButton(icons.check, `Accept ${t.name}`, async () => { await answer(t, true); await fillFiles(); }, true),
 				document.createTextNode(" "),
-				button("Decline", async () => { await answer(t, false); await fillFiles(); }, false, `Decline ${t.name}`),
+				iconButton(icons.close, `Decline ${t.name}`, async () => { await answer(t, false); await fillFiles(); }),
 			);
 		} else if (t.state === "offered" || t.state === "running") {
-			actions.append(button("Cancel", async () => {
+			actions.append(iconButton(icons.close, `Cancel ${t.name}`, async () => {
 				await run("The transfer was not cancelled", (c) => c.DeclineFile({ transfer: t.id, reason: "cancelled" }));
 				await fillFiles();
-			}, false, `Cancel ${t.name}`));
+			}));
 		}
 		row.append(actions);
 		return row;
 	});
 	table.replaceChildren(head, ...rows);
-}
-
-async function showFiles(): Promise<void> {
-	open("dlg-files");
-	await fillFiles();
 }
 
 function showText(title: string, body: string): void {
@@ -948,20 +1088,22 @@ function showText(title: string, body: string): void {
 const keysText = `Enter         send (Shift+Enter: a new line)
 Alt+N         join a room (Ctrl+N is the browser's own)
 Ctrl+O        send a file to the peer in this conversation
-Ctrl+R        mark this conversation read
+Ctrl+R        mark this conversation read (opening one marks it read)
 Alt+Up/Down   previous / next conversation
 Alt+W         who is here: message, block or unblock a peer
 Alt+B         block or unblock the peer in this conversation
-Alt+T         files offered and received
+Alt+T         Settings, at Files: files offered and received
 Alt+L         leave this room
 Page Up/Down  scroll the conversation
 Escape        put the cursor back in the message box
-F1 or ?       this list (? outside the message box)
+F1 or ?       Settings, at Keyboard: this list (? outside the message box)
 Tab           move between the buttons, the conversations and the messages;
               in the conversations, Up/Down/Home/End choose one
 
-Every one of these is a button as well: nothing on this page can only be
-reached with the mouse, and nothing only with a key.`;
+The buttons on the page do the same: join and who is here over the
+conversations, block and leave over a conversation, attach and send by the
+message box, and Settings at the top right. Nothing on this page can only
+be reached with the mouse.`;
 
 const securityText = `This is a LAN application, and it is honest about what that means.
 
@@ -980,8 +1122,8 @@ What it does do:
     (TLS 1.3). Each end has a key of its own, kept in its data folder;
     each pins the other's the first time they meet. A server that comes
     back with another key, or another server in its place, is refused
-    and this page says so, until you compare the keys (Help >
-    Fingerprints) and accept the new one. A client's id is its key's:
+    and this page says so, until you compare the keys (Settings >
+    Security) and accept the new one. A client's id is its key's:
     another key cannot speak as it.
 
   • Nothing leaves this machine until you send it, and then it goes to
@@ -1003,19 +1145,20 @@ What it does do:
 Treat it like a conversation in the office: private from the network, not
 from whoever runs the server.`;
 
-async function showAbout(): Promise<void> {
+async function fillAbout(): Promise<void> {
 	let body = "comms-chat-lan\n\nLAN chat with one server and no accounts.\nThe web UI, built on goframework.io — https://goframework.io\n";
 	try {
 		if (chat) {
 			const st = await chat.Status();
 			body += `\ndaemon      ${st.version}\nserver      ${st.server} (${st.connected ? "connected" : "not connected — showing what this machine already has"})\n` +
+					(st.serverIP ? `server IP   ${st.serverIP}\n` : "") +
 				`discovery   ${st.discovery}\nstorage     ${st.dataDir || "memory (nothing is written to disk)"}\nyour id     ${st.self.id}\nUIs open    ${st.clients}\n` +
 				`your key    ${st.fingerprint || "not loaded yet"}\nserver key  ${st.serverKey || "no server met yet"}\n`;
 		}
 	} catch {
 		/* said without the daemon's part */
 	}
-	showText("About", body);
+	$("about-body").textContent = body;
 }
 
 // --- events --------------------------------------------------------------------------
@@ -1053,7 +1196,7 @@ function onEvent(ev: Event): void {
 			if (ev.transfer) transfers.set(ev.transfer.id, ev.transfer);
 			drawOffer();
 			drawMessages(false);
-			if (($("dlg-files") as HTMLDialogElement).open) void fillFiles();
+			if ($<HTMLDialogElement>("dlg-settings").open && page === "files") void fillFiles();
 			break;
 		case "chat.notify":
 			notify(ev.title ?? "comms-chat-lan", ev.body ?? "", ev.conv ?? "");
@@ -1094,7 +1237,7 @@ function altLetter(code: string): boolean {
 	switch (code) {
 		case "KeyN": showJoin(); return true;
 		case "KeyW": void showWho(); return true;
-		case "KeyT": void showFiles(); return true;
+		case "KeyT": showSettings("files"); return true;
 		case "KeyB": {
 			const p = peerOfConv(current);
 			if (p) void setBlocked(p, !peer(p)?.blocked);
@@ -1133,10 +1276,10 @@ document.addEventListener("keydown", (event) => {
 			case "Escape": $("composer").focus(); break;
 			case "PageUp": $("messages").scrollBy({ top: -$("messages").clientHeight * 0.8 }); break;
 			case "PageDown": $("messages").scrollBy({ top: $("messages").clientHeight * 0.8 }); break;
-			case "F1": showText("Keyboard", keysText); break;
+			case "F1": showSettings("keys"); break;
 			case "?":
 				if (inText(event.target)) handled = false;
-				else showText("Keyboard", keysText);
+				else showSettings("keys");
 				break;
 			default: handled = false;
 		}
@@ -1210,20 +1353,13 @@ function leaveRoom(): void {
 	}, { once: true });
 }
 
+$("act-settings").addEventListener("click", () => showSettings());
 $("act-join").addEventListener("click", showJoin);
-$("act-file").addEventListener("click", showOffer);
 $("attach").addEventListener("click", showOffer);
 $("act-who").addEventListener("click", () => void showWho());
-$("act-files").addEventListener("click", () => void showFiles());
-$("act-prefs").addEventListener("click", showPreferences);
-$("act-help").addEventListener("click", () => open("dlg-help", "help-keys"));
-$("help-keys").addEventListener("click", () => showText("Keyboard", keysText));
-$("help-security").addEventListener("click", () => showText("Security and privacy", securityText));
-$("help-fingerprints").addEventListener("click", () => void showFingerprints());
 $("keychange-compare").addEventListener("click", showKeyChange);
+$("security-compare").addEventListener("click", showKeyChange);
 $("key-accept").addEventListener("click", () => void acceptKey());
-$("help-about").addEventListener("click", () => void showAbout());
-$("act-read").addEventListener("click", () => void markRead(current).then(() => reloadConvs()));
 $("act-leave").addEventListener("click", leaveRoom);
 $("act-block").addEventListener("click", () => {
 	const p = peerOfConv(current);
@@ -1231,7 +1367,6 @@ $("act-block").addEventListener("click", () => {
 });
 $("offer-accept").addEventListener("click", () => { const t = pendingOffer(); if (t) void answer(t, true); });
 $("offer-decline").addEventListener("click", () => { const t = pendingOffer(); if (t) void answer(t, false); });
-$<HTMLSelectElement>("presence").addEventListener("change", (event) => void setPresence((event.target as HTMLSelectElement).value));
 
 // --- the connection ----------------------------------------------------------------------
 
@@ -1299,8 +1434,7 @@ function endSession(): void {
 		if (child instanceof HTMLElement && child.id !== "session-ended" && child.tagName !== "SCRIPT") child.hidden = true;
 	}
 	link = { text: "session ended", problem: true };
-	$("my-where").textContent = link.text;
-	$("st-who").textContent = link.text;
+	$("my-at").textContent = " · " + link.text;
 	document.body.classList.add("ended");
 	$("session-ended").hidden = false;
 	document.title = "Session ended — comms-chat-lan";
