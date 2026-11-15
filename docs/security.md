@@ -51,7 +51,7 @@ front end showed, and a key changed again meanwhile is refused.
 
 Plaintext peers are refused: a client or server of an older build, or
 anything else speaking in the clear, fails the handshake (protocol
-version 3; versions 1 and 2 are gone).
+version 4; versions 1 to 3 are gone).
 
 What it does not protect: **the first contact.** Trust on first use
 trusts the first key it meets. Someone already in the middle the first
@@ -153,7 +153,8 @@ When it does:
 * an existing file is never overwritten — a clash becomes `photo-01.png` (the suite's numbered name, goframework vfs.AutoName).
 * more bytes than the offer claimed are refused, by the server on the way
   through and by the receiver on arrival, so a "small" file cannot fill a
-  disk; a file over 2 GiB is refused outright.
+  disk. There is no largest file (since 2026-11-14): a transfer that fails
+  on the way (a full disk) ends at both ends, its partial file removed.
 
 There is a test for each of those sentences.
 

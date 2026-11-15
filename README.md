@@ -103,8 +103,10 @@ setting up. Each front end shows where you joined as your nickname at the
 address the connection reached: `wobbly-otter @ 192.168.1.20` (the window's
 title bar, the terminal's and the page's top bar); others see the
 nickname. Change it in Settings (or `/nick`); `--nick` overrides it for one
-run without writing it. An identity made before 2026-11-14 keeps the
-nickname it has (the login name and host, then).
+run without writing it. An identity made before 2026-11-14 keeps a
+nickname you chose; the one the old code made by itself (`<login>@<host>`)
+is replaced by a random one at the next start: it is recognised by being
+exactly what that code would make on this machine for this user now.
 
 ## The front ends, 2026-11-14
 
@@ -113,8 +115,8 @@ No menus and no status bar, in all three (the owner, 2026-11-14):
 * **Settings** is the one way to what the menus held: a button with a
   gear at the end of the window's title bar, just before its minimize
   button, and at the right end of the terminal's and the page's top bar.
-  Its pages: you (nickname, with a button for another random one; avatar
-  colour; presence; files accepted without asking), notifications, the
+  Its pages: me (nickname, with a button for another random one; avatar
+  colour; files accepted without asking), notifications, the
   appearance, security (the encryption, both keys, Compare keys when a
   server's key changed), the keys, about. The terminal's Settings opens
   Who is here, Files, Fingerprints, Status and Keys and commands as
@@ -174,7 +176,8 @@ Full list: [docs/architecture.md](docs/architecture.md).
 
 * **One-to-one and rooms.** A room is a name. Anyone who joins a room of
   the same name is in it with you; there is nobody to ask.
-* **Presence.** Who is here, who is away, who is typing.
+* **Who is here.** Who is connected to the server now, and who is typing.
+  There is no presence (online / away / busy: gone on 2026-11-14).
 * **Messages wait.** A message to somebody who is asleep is on the server
   when they wake up, and arrives without anybody resending anything.
 * **Rooms have history.** Join `#general` today and read what was said in
@@ -183,12 +186,16 @@ Full list: [docs/architecture.md](docs/architecture.md).
   file under `~/.data/comms-chat-lan/`, on your own machine as
   well as the server's. Grep it with the tools you already have — and
   read it when the server is off.
-* **Files and images**, offered and accepted or declined, relayed through
-  the server. Nothing is written to your disk until you say yes.
+* **Files and images** of any size, offered and accepted or declined,
+  relayed through the server a chunk at a time (nothing holds a whole
+  file). Nothing is written to your disk until you say yes; a transfer
+  that fails (a full disk, a dropped link) ends at both ends and leaves no
+  partial file. The attach button is greyed while nobody else is
+  connected.
 * **Notifications**, a tray icon, and a window that is keyboard-reachable
   throughout and correct in every desktop-ui theme pack.
 * **The same in a browser**: rooms and people, messages, files, block and
-  unblock, presence, notification preferences; the keyboard throughout
+  unblock, notification preferences; the keyboard throughout
   (F1 lists the keys), a screen reader told what arrives, light and dark
   as your system says.
 
@@ -360,9 +367,9 @@ keeps them as a baseline and fails on growth):
 
 | program | size |
 |---|---|
-| comms-chat-lan-server | 6.98 MB (4.46 before TLS: crypto/tls and crypto/x509 are 2.68 MB of it) |
+| comms-chat-lan-server | 7.15 MB (4.46 before TLS: crypto/tls and crypto/x509 are 2.68 MB of it) |
 | comms-chat-lan-clientd | 9.14 MB |
-| comms-chat-lan-client-gui | 26.53 MB |
+| comms-chat-lan-client-gui | 26.50 MB |
 | comms-chat-lan-client-tui | 6.58 MB |
 | comms-chat-lan-client-wui | 9.57 MB (the page: 69 kB of script) |
 

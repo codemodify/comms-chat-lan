@@ -24,7 +24,7 @@ The shape of the whole thing in one paragraph: there is one server. Every
 client daemon holds one connection to it. The server assigns every message
 a sequence number, stores it, and relays it to everyone entitled to see
 it; a client that was not connected asks for what it missed by naming the
-last sequence number it saw. Everything else — presence, typing, rooms,
+last sequence number it saw. Everything else — who is connected, typing, rooms,
 files — travels over that same connection.
 
 ---
@@ -69,10 +69,10 @@ left to discover.
 
 One UDP packet to **239.192.77.77:47771** — the IPv4 organisation-local
 scope (RFC 2365), routed inside a site and never off it — with TTL 1. The
-packet is the magic `CHATLAN/3 ` followed by one compact JSON object:
+packet is the magic `CHATLAN/4 ` followed by one compact JSON object:
 
 ```
-CHATLAN/3 {"v":3,"id":"<32 hex>","name":"the office","host":"kestrel","port":47772,"key":"<64 hex>"}
+CHATLAN/4 {"v":4,"id":"<32 hex>","name":"the office","host":"kestrel","port":47772,"key":"<64 hex>"}
 ```
 
 | field | meaning |
@@ -171,12 +171,12 @@ The client sends `hello` and the server answers `welcome`. There is no
 third step.
 
 ```json
-{"t":"hello","v":3,"from":"<32 hex>","nick":"sam","color":"#2f6fd0",
- "host":"box","rooms":["general"],"pres":"online","cur":812,"srv":"<32 hex>"}
+{"t":"hello","v":4,"from":"<32 hex>","nick":"sam","color":"#2f6fd0",
+ "host":"box","rooms":["general"],"cur":812,"srv":"<32 hex>"}
 ```
 
 ```json
-{"t":"welcome","v":3,"srv":"<32 hex>","srvname":"the office","host":"kestrel",
+{"t":"welcome","v":4,"srv":"<32 hex>","srvname":"the office","host":"kestrel",
  "cur":840,"reset":false,"now":"2026-09-23T10:14:00Z","peer":{...}}
 ```
 
@@ -242,7 +242,7 @@ Client → server:
 |---|---|
 | `hello` | enrolment and cursor, above |
 | `msg` | one composed message: `id`, `conv`, `body`, `sent`, and a file reference if it announces one |
-| `presence` | `pres`, and a changed `nick` or `color` |
+| `profile` | a changed `nick` or `color` (protocol 4; in 3 it was `presence`, with `pres`) |
 | `typing` | `conv`, `typing` |
 | `join` / `leave` | `room` |
 | `offer` `accept` `decline` `chunk` `done` | file transfer, below |
@@ -333,8 +333,8 @@ behaviour for a server that has genuinely forgotten, and it is why
 A desktop and a laptop sharing an `identity.json` are both that person.
 The server keeps a list of connections per identity, and everything that
 goes to a person goes to all of them, including the echo of what either
-one sends and the `seq` for it. Presence is whether any of them is
-connected. The last one to enrol asserts the room list.
+one sends and the `seq` for it. The person is connected while any of
+them is. The last one to enrol asserts the room list.
 
 Nothing stops a *stranger* enrolling under somebody else's id either. That
 is the same sentence as "enrolment is open", and [security.md](security.md)
@@ -362,16 +362,17 @@ worse than one that never arrives. They expire after six seconds without
 a refresh, on the receiving client, so somebody who starts typing and
 walks away does not type for ever.
 
-### Presence
+### Who is connected
 
-What a client says it is doing — online, away, busy — relayed to everybody
-as a roster update. What the server *reports* is what it can see: an
-identity with no connection is offline whatever it last claimed, so
-somebody whose laptop lost power is offline without having said so.
+There is no presence (online / away / busy went with protocol 4, the
+owner, 2026-11-14). A roster entry says `connected`: what the server can
+see, whether that identity has a connection now, so somebody whose laptop
+lost power is not here without having said so. A client claims nothing
+about it.
 
-When a client loses the link it marks its whole cached roster offline. It
-cannot see anybody, and a status bar that implied otherwise would be
-telling the one lie it must not tell.
+When a client loses the link it marks its whole cached roster not
+connected. It cannot see anybody, and a front end that implied otherwise
+would be telling the one lie it must not tell.
 
 ### File transfer
 
@@ -404,7 +405,15 @@ sender                server                receiver
   see it again once the last chunk is passed on.
 * The receiver chooses the path, inside its own download directory, from
   a sanitised base name. The sender and the server have no say in it.
-* At most 8 transfers open per person; at most 2 GiB per file.
+* At most 8 transfers open per person; a file of any size (the 2 GiB cap
+  went on 2026-11-14). No file is held whole anywhere: the sender reads
+  and writes one 64 KiB chunk at a time, the server queues at most 64
+  frames per receiving connection (so about 6 MiB at worst, base64 and
+  framing included) and stalls the sender's reading behind it, and the
+  receiver writes each chunk to the file as it arrives. A write that fails
+  (a full disk), a read that fails or a link that drops ends the transfer
+  at both ends at once (a `decline` with the reason), and the receiver's
+  partial file is removed.
 * The SHA-256 is recomputed on arrival and a file that does not match is
   deleted. **That catches a truncated or corrupted transfer, including a
   relay that lost its place. It is not a security check** — anyone who can

@@ -74,8 +74,8 @@ The server answers "who keeps the conversation". The client daemon
 answers three other questions, and they are the reason it did not
 disappear when the server arrived:
 
-* **Presence without a window.** A chat application has to be running to
-  be present. If the process that holds the connection is the window,
+* **Being here without a window.** A chat application has to be running
+  to be connected. If the process that holds the connection is the window,
   then closing the window means going offline.
 * **Responsiveness.** Every front-end call is answered from local disk.
   Opening a window does not wait for a round trip to the server, and a
@@ -138,7 +138,7 @@ types. Specified in [protocol.md](protocol.md).
 
 | file | what it holds |
 |---|---|
-| `daemon.go` | the cache, composing, presence, rooms, typing, notification |
+| `daemon.go` | the cache, composing, rooms, typing, notification |
 | `link.go` | finding the server, enrolling, resuming, staying connected |
 | `files.go` | the client's half of file transfer |
 | `cursor.go` | how far through the server's sequence this machine has got |
