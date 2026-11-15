@@ -12,6 +12,46 @@ left.
 To resume, open `~/go/src/github.com/codemodify/comms-chat-lan` and say:
 *"Read handover.md and carry on with the next step it lists."*
 
+## 2026-11-15: the smoke tests, the pre-try gate (the owner's decision)
+
+**After every change run `go test ./e2e/`** (about 8 s). **Before
+telling anyone the app is ready to try, run the full gate:**
+`python3 ~/go/src/goframework.io/tools/pretry.py comms-chat-lan` (the
+race suite, the build as the try folder's build.sh does it, the VM
+smoke; results in ./pretry-<date>/; the tool's docstring is the manual).
+The smoke doubles as the regression test: a new feature or a fixed bug
+gets its step.
+
+- `e2e/smoke_test.go` (TestSmoke, host, no display, loopback only): a
+  server and two people (ana, bob), each with folders and a clientd of
+  their own (`--server`, `--no-discovery`, `--nick`, their own socket and
+  ports); both TUIs in pseudo-terminals (`e2e/tty_test.go`, terminal-pty
+  and terminaltest, the same helper as office-calculator's; goframework
+  R236 asks apptest for it). 16 named steps: the joined line, /join,
+  /send in a room refused, the second person, a room of two, messages
+  both ways, bob's conversation with ana (Alt+Down), a small file offered
+  with /send and taken with /accept into ana's Downloads (byte for byte),
+  the web UI's page and /sign-in off, the GUI's `-headless` frame, bob
+  gone and ana's /send saying nobody else is connected, Ctrl+C.
+- `e2e/smoke/smoke.json` and `e2e/smoke/vm.py` (desk, sway headless at
+  1366x768): ana with the GUI (driven through AT-SPI by its names:
+  "Join a room…", "Message", "Accept the file", "Settings", "Who is
+  here…", the attach button's state), the TUI in a real terminal and her
+  page in Chromium; bob with his page and his TUI. 25 steps: attach
+  greyed while alone and on once bob is there (window and page), a room
+  joined from the window and from the page, messages window → page,
+  page → page and window (read by a screen reader), terminal → page, a
+  file from bob's page accepted in ana's window and found in her
+  Downloads, Settings and Who is here within the screen, attach greyed
+  again when bob leaves, no console error in the pages.
+- Seen in passing: in a fresh home the GUI draws in the framework's
+  shared default (Classic 95 Light; vm/gui-ana-*.png), not Breeze light,
+  which office-calculator wears by the owner's 2026-11-15 rule ("the
+  owner's light default for every app"). For the owner to say whether
+  chat-lan should follow; not changed.
+- Times (2026-11-15): go test -race ./... about 33 s, build 5 s, the VM
+  part about 55-60 s with desk's start and stop; about 100 s in all.
+
 ## the project in one paragraph
 
 A LAN chat in Go: one-to-one and rooms, presence and typing, messages

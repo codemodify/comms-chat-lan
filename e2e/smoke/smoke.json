@@ -1,0 +1,14 @@
+{
+  "app": "comms-chat-lan",
+  "programs": [
+    {"name": "comms-chat-lan-server", "dir": ".", "package": "./cmd/comms-chat-lan-server"},
+    {"name": "comms-chat-lan-clientd", "dir": ".", "package": "./cmd/comms-chat-lan-clientd"},
+    {"name": "comms-chat-lan-client-gui", "dir": ".", "package": "./cmd/comms-chat-lan-client-gui"},
+    {"name": "comms-chat-lan-client-tui", "dir": ".", "package": "./cmd/comms-chat-lan-client-tui"},
+    {"name": "comms-chat-lan-client-wui", "dir": ".", "package": "./cmd/comms-chat-lan-client-wui"}
+  ],
+  "tests": [
+    {"dir": ".", "go": "-race ./..."}
+  ],
+  "vm": {"timeout": 600, "screen": [1366, 768]}
+}

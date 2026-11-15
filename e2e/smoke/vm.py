@@ -1,0 +1,221 @@
+"""comms-chat-lan's smoke in the desktop VM, run by goframework's
+tools/pretry.py (its docstring says what `s` gives): a server and two
+people on the loopback interface (--server, --no-discovery: no beacon),
+each with a home and a clientd of their own. ana uses the desktop UI, the
+terminal UI and the web page; bob his web page and his terminal UI. What
+one person does is checked where the other reads it. Every GUI picture
+checks the window fits the screen and keeps its first size.
+
+    python3 ~/go/src/goframework.io/tools/pretry.py comms-chat-lan
+"""
+
+import json
+
+SERVER = "127.0.0.1:47772"
+ANA_PAGE, BOB_PAGE = "http://127.0.0.1:47775/", "http://127.0.0.1:47785/"
+ATTACH = "Send a file to the peer in this conversation (Ctrl+O)"
+
+
+def attach_enabled(gui):
+    found = gui.find(ATTACH)
+    return bool(found) and "sensitive" in found[0]["states"]
+
+
+def click_node(gui, name, exact=True, role=None):
+    """A click in the middle of the object named name, where the window draws it."""
+    found = gui.find(name, role, exact)
+    if not found:
+        raise AssertionError(f"no {name!r} in the window")
+    x, y, w, h = found[0]["box"]
+    gui.click(x + w // 2, y + h // 2)
+
+
+def select_item(s, gui, name):
+    """Picks the conversation list's item named name as a person does: its
+    action (a screen reader's way), else the keyboard (Alt+Up and Alt+Down,
+    the next and previous conversation), else a click where it is drawn."""
+    def selected():
+        found = gui.find(name, "list item", exact=False)
+        return bool(found) and "selected" in found[0]["states"]
+
+    # the list as it stands for half a second: an item picked while the
+    # list is drawn again (a new message, an offer) can be lost
+    seen = []
+
+    def steady():
+        seen.append([(n["name"], n["box"]) for n in gui.tree() if n["role"] == "list item"])
+        return len(seen) >= 3 and seen[-1] == seen[-2] == seen[-3]
+    s.wait("the list steady", steady, timeout=8, every=0.25)
+
+    def attempt(how, do):
+        try:
+            do()
+            s.wait(f"{name!r} selected", selected, timeout=2)
+            return True
+        except AssertionError as error:
+            s.note(f"{gui.name}: {name!r} {how}: {error}")
+            return False
+    if attempt("by a click", lambda: click_node(gui, name, exact=False, role="list item")):
+        return
+    if attempt("by its action", lambda: gui.press(name, "list item", exact=False)):
+        return
+    for key in ["Up"] * 4 + ["Down"] * 8:
+        gui.key(key, mods=["alt"])
+        if s.wait("a moment", lambda: True) and selected():
+            return
+    raise AssertionError(f"{name!r} not selected: {[(n['name'], n['states']) for n in gui.tree() if n['role'] == 'list item'][:6]}")
+
+
+def page_join(page, room):
+    page.click("#act-join")
+    page.wait("the join dialog", "document.querySelector('#dlg-join')?.open === true")
+    page.eval(f"document.querySelector('#join-name').value = {json.dumps(room)}; document.querySelector('#join-form').requestSubmit(); true")
+
+
+def page_select(page, title):
+    page.wait(f"{title!r} in the list", f"[...document.querySelectorAll('#convs li')].some(li => li.querySelector('.title')?.textContent.includes({json.dumps(title)}))")
+    page.eval(f"[...document.querySelectorAll('#convs li')].find(li => li.querySelector('.title')?.textContent.includes({json.dumps(title)})).click(); true")
+    page.wait(f"{title!r} open", f"document.querySelector('#title')?.textContent.includes({json.dumps(title)})")
+
+
+def page_write(page, text):
+    page.eval("document.querySelector('#composer').focus(); true")
+    page.type(text)
+    page.key("Enter")
+
+
+def smoke(s):
+    server_home, ana, bob = s.home("server", runtime=True), s.home("ana"), s.home("bob", runtime=True)
+    gui = tui = bob_tui = ana_page = bob_page = None
+    bob_clientd = None
+    client = ["--server", SERVER, "--no-discovery"]
+
+    with s.step("server starts in an empty home", critical=True):
+        s.program("server", "comms-chat-lan-server", ["--no-discovery", "--name", "smoke"], home=server_home)
+        s.wait_port(47772)
+    with s.step("ana's clientd connects to the server", critical=True):
+        s.program("clientd-ana", "comms-chat-lan-clientd", client + ["--nick", "ana"], home=ana)
+        s.wait_port(47774)
+    with s.step("GUI: ana's window opens, its title says who joined where", critical=True):
+        gui = s.gui("gui-ana", "comms-chat-lan-client-gui", home=ana)
+        s.wait("the joined line", lambda: "ana @ 127.0.0.1" in gui.window()["caption"], seen=lambda: gui.window()["caption"])
+        gui.dump("main")
+        gui.shot("main")
+    with s.step("TUI: ana's terminal UI opens, its top bar says who joined where"):
+        tui = s.terminal("tui-ana", ["comms-chat-lan-client-tui"], home=ana)
+        s.wait("the joined line", lambda: "ana @ 127.0.0.1" in tui.screen_text(), timeout=15, seen=lambda: tui.screen_text()[:300])
+        tui.shot("main")
+    with s.step("web: ana's page opens, sign-in off, its top bar says who joined where"):
+        s.program("wui-ana", "comms-chat-lan-client-wui", home=ana)
+        s.wait_port(47775)
+        ana_page = s.browser().open(ANA_PAGE, 1200, 800, name="wui-ana")
+        ana_page.wait("the joined line", "document.querySelector('#my-joined')?.textContent.includes('ana @ 127.0.0.1')", timeout=15)
+        ana_page.shot("main")
+    with s.step("alone on the server: attach is greyed (window and page)"):
+        s.wait("the window's attach greyed", lambda: gui.find(ATTACH) and not attach_enabled(gui), timeout=8)
+        ana_page.wait("the page's attach disabled", "document.querySelector('#attach')?.disabled === true")
+        gui.shot("alone")
+
+    with s.step("bob's clientd connects", critical=True):
+        bob_clientd = s.program("clientd-bob", "comms-chat-lan-clientd",
+                                client + ["--nick", "bob", "--web", "ws://127.0.0.1:47784/clients", "--wui", "127.0.0.1:47785"], home=bob)
+        s.wait_port(47784)
+    with s.step("web: bob's page opens"):
+        s.program("wui-bob", "comms-chat-lan-client-wui", ["--listen", "127.0.0.1:47785", "--daemon", "ws://127.0.0.1:47784/clients"], home=bob)
+        s.wait_port(47785)
+        bob_page = s.browser().open(BOB_PAGE, 1200, 800, name="wui-bob")
+        bob_page.wait("the joined line", "document.querySelector('#my-joined')?.textContent.includes('bob @ 127.0.0.1')", timeout=15)
+    with s.step("TUI: bob's terminal UI opens on his clientd"):
+        bob_tui = s.terminal("tui-bob", ["comms-chat-lan-client-tui", "--socket", str(bob.runtime / "comms-chat-lan-clientd.sock")], home=bob)
+        s.wait("the joined line", lambda: "bob @ 127.0.0.1" in bob_tui.screen_text(), timeout=15, seen=lambda: bob_tui.screen_text()[:300])
+    with s.step("someone else on the server: attach is on (window and page)"):
+        s.wait("the window's attach on", lambda: attach_enabled(gui), timeout=8)
+        ana_page.wait("the page's attach on", "document.querySelector('#attach')?.disabled === false")
+
+    with s.step("GUI: ana joins a room (Ctrl+N, its name, Return)"):
+        gui.key("n", mods=["ctrl"])
+        s.wait("the room name field", lambda: gui.find("Room name"), timeout=8)
+        gui.type("lobby")
+        gui.key("Return")
+        ana_page.wait("the room in ana's page", "[...document.querySelectorAll('#convs li')].some(li => li.textContent.includes('lobby'))")
+        gui.shot("joined")
+    with s.step("web: bob joins the same room; it has two people"):
+        page_join(bob_page, "lobby")
+        bob_page.wait("the room open", "document.querySelector('#title')?.textContent.includes('lobby')")
+        bob_page.wait("two in the room", "document.querySelector('#room-count')?.textContent.includes('2')")
+        bob_page.shot("room")
+    with s.step("GUI: ana writes in the room, bob's page shows it"):
+        click_node(gui, "Message")
+        gui.type("hello from ana's window")
+        gui.key("Return")
+        bob_page.wait("ana's message", "document.querySelector('#messages')?.textContent.includes(\"hello from ana's window\")")
+        gui.shot("sent")
+    with s.step("web: bob answers, ana's page shows it"):
+        page_write(bob_page, "hi ana, bob here")
+        page_select(ana_page, "lobby")
+        ana_page.wait("bob's answer", "document.querySelector('#messages')?.textContent.includes('hi ana, bob here')")
+        bob_page.shot("answered")
+    with s.step("GUI: the window shows bob's answer (a screen reader reads it)"):
+        s.wait("bob's answer in the window", lambda: any("hi ana, bob here" in t for t in gui.texts()), timeout=8)
+        gui.shot("answered")
+    with s.step("TUI: ana's terminal joins the room, reads it, writes in it"):
+        tui.type("/join lobby")
+        tui.key("Return")
+        s.wait("the room's messages", lambda: "hi ana, bob here" in tui.screen_text(), timeout=10, seen=lambda: tui.screen_text()[-400:])
+        tui.type("and from ana's terminal")
+        tui.key("Return")
+        bob_page.wait("the terminal's message", "document.querySelector('#messages')?.textContent.includes(\"and from ana's terminal\")")
+        tui.shot("room")
+    with s.step("TUI: bob's terminal reads the room"):
+        bob_tui.type("/join lobby")
+        bob_tui.key("Return")
+        s.wait("the room's messages", lambda: "and from ana's terminal" in bob_tui.screen_text(), timeout=10)
+        bob_tui.shot("room")
+
+    with s.step("web: bob offers ana a small file from his conversation with her"):
+        note = bob.folder / "note.txt"
+        note.write_text("a small file from bob\n")
+        page_select(bob_page, "ana")
+        bob_page.wait("attach on", "document.querySelector('#attach')?.disabled === false")
+        bob_page.click("#attach")
+        bob_page.wait("the file dialog", "document.querySelector('#dlg-file')?.open === true")
+        bob_page.eval(f"document.querySelector('#file-path').value = {json.dumps(str(note))}; document.querySelector('#file-form').requestSubmit(); true")
+        bob_page.shot("offered")
+    with s.step("GUI: ana opens bob's conversation and accepts the file; it lands in her Downloads"):
+        s.wait("the offer in bob's line of the list", lambda: gui.find("bob   (", "list item", exact=False), timeout=10)
+        select_item(s, gui, "bob")
+        s.wait("the offer", lambda: gui.find("Accept the file") and "showing" in gui.find("Accept the file")[0]["states"], timeout=10)
+        gui.shot("offer")
+        gui.press("Accept the file")
+        landed = ana.folder / "Downloads" / "note.txt"
+        s.wait("the file in ana's Downloads", lambda: landed.exists() and landed.read_text() == "a small file from bob\n", timeout=10)
+    with s.step("GUI: Settings opens within the screen"):
+        gui.press("Settings")
+        s.wait("Settings shown", lambda: len(gui.windows()) > 1 or gui.find("Nickname"), timeout=8)
+        gui.dump("settings")
+        gui.shot("settings", window="all")
+        gui.key("Escape")
+        s.wait("Settings closed", lambda: len(gui.windows()) == 1 and not gui.find("Nickname"), timeout=8)
+    with s.step("GUI: Who is here lists both people within the screen"):
+        gui.press("Who is here", exact=False)
+        s.wait("both in the list", lambda: gui.find("bob", exact=False) and gui.find("ana", exact=False), timeout=8)
+        gui.shot("who", window="all")
+        gui.key("Escape")
+        s.wait("closed", lambda: len(gui.windows()) == 1, timeout=8)
+
+    with s.step("bob leaves: in his conversation, ana's attach is greyed again"):
+        bob_page.check_errors("bob's page, before he leaves")
+        bob_tui.key("c", mods=["ctrl"])
+        bob_clientd.stop()
+        s.wait("the window's attach greyed", lambda: not attach_enabled(gui), timeout=15)
+        ana_page.wait("the page's attach disabled", "document.querySelector('#attach')?.disabled === true", timeout=15)
+        gui.shot("bob-gone")
+    with s.step("TUI: Ctrl+C quits ana's terminal UI"):
+        tui.key("c", mods=["ctrl"])
+        s.wait("ended", lambda: not tui.alive() or not tui.windows(), timeout=10)
+    with s.step("GUI: closing the window ends it, clientd serves on"):
+        s.session.msg(f"[pid={gui.pid}] kill")
+        s.wait("the GUI ended", lambda: not gui.alive(), timeout=10)
+        ana_page.wait("the page still has the room", "[...document.querySelectorAll('#convs li')].some(li => li.textContent.includes('lobby'))")
+    with s.step("web: no console error or uncaught exception in ana's page all along"):
+        ana_page.check_errors("ana's page")
