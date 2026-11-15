@@ -319,6 +319,32 @@ func TestThePageIsBuilt(t *testing.T) {
 			t.Errorf("the page lacks %s", needed)
 		}
 	}
+	// Round 3 (the owner, 2026-11-14): no presence anywhere on the page;
+	// Settings' first page is "Me"; Attach is disabled, saying why, while
+	// nobody else is connected; a room's count and Leave sit on its title
+	// line; the bar on top carries the joined line alone, no counts.
+	for _, gone := range []string{"presence", "Presence", "SetPresence", `id="pf-presence"`, `id="my-where"`, "here of", "nobody else here yet", ">You<"} {
+		if strings.Contains(string(script)+text, gone) {
+			t.Errorf("the page still has %q", gone)
+		}
+	}
+	if !strings.Contains(text, `aria-selected="true">Me</button>`) {
+		t.Error("Settings' first tab is not Me")
+	}
+	if !strings.Contains(string(script), "Nobody else is connected to the server, so there is no one to send a file to") ||
+		!strings.Contains(string(script), "aria-description") {
+		t.Error("Attach is not disabled, with its reason, while nobody else is connected")
+	}
+	row := text[strings.Index(text, `<div class="title-row">`):]
+	row = row[:strings.Index(row, "</div>")]
+	for _, needed := range []string{`id="title"`, `id="room-count"`, `id="act-leave"`} {
+		if !strings.Contains(row, needed) {
+			t.Errorf("the conversation's title line lacks %s:\n%s", needed, row)
+		}
+	}
+	if strings.Contains(bar, "here") || strings.Contains(bar, "known") {
+		t.Errorf("the bar on top counts people:\n%s", bar)
+	}
 }
 
 // The page has no Sign out (the owner, 2026-11-14: in either mode; a

@@ -209,23 +209,28 @@ function humanSize(n: number): string {
 	return n + " B";
 }
 
-function presenceWord(p: string | undefined): string {
-	switch (p) {
-		case "online": return "online";
-		case "away": return "away";
-		case "busy": return "busy";
-		default: return "offline";
-	}
+// hereWord says whether a peer is connected to the server now: "here" as
+// against known (online / away / busy went on 2026-11-14).
+function hereWord(connected: boolean | undefined): string {
+	return connected ? "here" : "not here";
 }
 
-// presenceMark is the GUI's: a mark, never a colour alone.
-function presenceMark(p: string | undefined): string {
-	switch (p) {
-		case "online": return "•";
-		case "away": return "◦";
-		case "busy": return "⊘";
-		default: return "";
-	}
+// anyoneHere: another peer is connected to the server, so a file has
+// somewhere to go.
+function anyoneHere(): boolean {
+	return peers.some((p) => p.connected && p.id !== self?.id);
+}
+
+const nobodyForFiles = "Nobody else is connected to the server, so there is no one to send a file to";
+
+// drawAttach disables Attach while nobody else is connected, and says why.
+function drawAttach(): void {
+	const attach = $<HTMLButtonElement>("attach");
+	const ok = anyoneHere();
+	attach.disabled = !ok;
+	attach.title = ok ? "Send a file to the peer in this conversation (Ctrl+O)" : nobodyForFiles;
+	if (ok) attach.removeAttribute("aria-description");
+	else attach.setAttribute("aria-description", nobodyForFiles);
 }
 
 function time(at: string): string {
@@ -355,18 +360,16 @@ async function reloadTransfers(): Promise<void> {
 
 // --- drawing -----------------------------------------------------------------------
 
-// drawMe is the bar on top: the avatar, "wobbly-otter @ 192.168.1.20"
-// (where the person sees they have joined), and under it, quietly, their
-// presence and how many people are here.
+// drawMe is the bar on top: the avatar and "wobbly-otter @ 192.168.1.20"
+// (where the person sees they have joined), nothing more (the owner,
+// 2026-11-14: no counts there).
 function drawMe(): void {
 	const nick = self?.nick || "comms-chat-lan";
 	$("my-nick").textContent = nick;
 	$("my-at").textContent = joinedAt();
 	avatar($("my-avatar"), nick, self ? peerColour(self.id) : "#5e5e66");
-	const online = peers.filter((p) => presenceWord(p.presence) !== "offline").length;
-	const people = peers.length ? `${online} here of ${peers.length} known` : "nobody else here yet";
-	$("my-where").textContent = self && up ? `${presenceWord(self.presence)} · ${people}` : "";
 	drawTitle();
+	drawAttach();
 }
 
 // drawTitle names the tab after whose window it is, and the unread count:
@@ -379,13 +382,12 @@ function drawTitle(): void {
 
 function convTitle(c: Conversation): string {
 	if (c.room) return "# " + c.room;
-	const mark = presenceMark(c.presence);
-	return mark ? `${mark} ${c.title}` : c.title;
+	return c.connected ? `• ${c.title}` : c.title;
 }
 
 function convSubtitle(c: Conversation): string {
 	if (c.room) return c.members ? `${c.members} here${c.last ? " · " + c.last : ""}` : c.last ?? "";
-	const parts = [presenceWord(c.presence)];
+	const parts = [hereWord(c.connected)];
 	if (c.last) parts.push(c.last);
 	return parts.join(" · ");
 }
@@ -433,8 +435,11 @@ function cssID(id: string): string {
 }
 
 function drawHeader(): void {
-	const block = $("act-block"), leave = $("act-leave");
+	const block = $("act-block"), leave = $("act-leave"), count = $("room-count");
+	drawAttach();
 	if (!current) {
+		count.hidden = true;
+		$("subtitle").hidden = false;
 		$("title").textContent = "comms-chat-lan";
 		$("subtitle").textContent = convs.length
 			? "Pick somebody on the left, or press Alt+N to join a room."
@@ -445,6 +450,10 @@ function drawHeader(): void {
 	const c = convs.find((each) => each.id === current);
 	$("title").textContent = c ? (c.room ? "#" + c.room : c.title) : current;
 	leave.hidden = !isRoom(current);
+	// A room's line is its name, how many are in it and Leave, with no
+	// details line under it (the owner, 2026-11-14).
+	count.hidden = !c?.room;
+	count.textContent = c?.room ? `${c.members ?? 0} ${c.members === 1 ? "member" : "members"}` : "";
 	const p = peerOfConv(current);
 	block.hidden = !p;
 	const blocked = !!peer(p)?.blocked;
@@ -464,12 +473,12 @@ async function drawSubtitle(): Promise<void> {
 		if (conv !== current) return;
 		const shown = view.peers ?? [];
 		if (isRoom(conv)) {
-			parts.push(`${view.conv.members ?? shown.length} here`);
-			const names = shown.map((p) => displayName(p, p.id)).sort();
-			if (names.length) parts.push(names.join(", "));
+			const count = $("room-count");
+			const n = view.conv.members ?? shown.length;
+			count.textContent = `${n} ${n === 1 ? "member" : "members"}`;
 		} else if (shown.length === 1) {
 			const p = shown[0];
-			parts.push(presenceWord(p.presence));
+			parts.push(hereWord(p.connected));
 			if (p.addr) parts.push(p.addr);
 			if (p.blocked) parts.push("blocked");
 		}
@@ -479,6 +488,8 @@ async function drawSubtitle(): Promise<void> {
 	const who = [...(typing.get(conv) ?? [])].map(peerName).sort();
 	if (who.length) parts.push(`${who.join(", ")} ${who.length > 1 ? "are" : "is"} typing…`);
 	$("subtitle").textContent = parts.join("  ·  ");
+	// A room has no details line; only its typing note, while there is one.
+	$("subtitle").hidden = isRoom(conv) && who.length === 0;
 }
 
 function drawMessages(toEnd: boolean): void {
@@ -878,7 +889,6 @@ function showSettings(at: Page = "you"): void {
 		}),
 	);
 	colour.value = colours.some(([hex]) => hex === self?.color) ? self!.color : colours[0][0];
-	$<HTMLSelectElement>("pf-presence").value = presenceWord(self?.presence) === "offline" ? "online" : presenceWord(self?.presence);
 	$<HTMLInputElement>("pf-auto").value = String(Math.floor((self?.autoAcceptFiles ?? 0) / 1024));
 	$<HTMLInputElement>("pf-enabled").checked = prefs.enabled;
 	$<HTMLInputElement>("pf-desktop").checked = !!prefs.desktop;
@@ -931,7 +941,6 @@ $("settings-form").addEventListener("submit", async (event) => {
 	const submitter = (event as SubmitEvent).submitter as HTMLButtonElement | null;
 	if (submitter?.value !== "save" || !self) return;
 	const next: Identity = { ...self, nick: $<HTMLInputElement>("pf-nick").value.trim(), color: $<HTMLSelectElement>("pf-color").value };
-	next.presence = $<HTMLSelectElement>("pf-presence").value;
 	const kib = Number.parseInt($<HTMLInputElement>("pf-auto").value, 10);
 	if (Number.isFinite(kib) && kib >= 0) next.autoAcceptFiles = kib * 1024;
 	const nextPrefs: NotifyPrefs = {
@@ -964,6 +973,10 @@ $("join-form").addEventListener("submit", async (event) => {
 });
 
 function showOffer(): void {
+	if (!anyoneHere()) {
+		toast(nobodyForFiles + ".");
+		return;
+	}
 	if (!current || isRoom(current)) {
 		showText("Files go to one person",
 			"A file is offered to a single peer, who accepts or declines it. Pick a peer on the left rather than a room.");
@@ -1001,7 +1014,7 @@ async function fillWho(): Promise<void> {
 	}
 	lead.textContent = "Blocking a peer keeps their messages and files from reaching you; they are not told.";
 	const head = document.createElement("tr");
-	for (const title of ["Name", "Presence", "Where", "Rooms", ""]) {
+	for (const title of ["Name", "Here", "Where", "Rooms", ""]) {
 		const th = document.createElement("th");
 		th.scope = "col";
 		th.textContent = title;
@@ -1009,7 +1022,7 @@ async function fillWho(): Promise<void> {
 	}
 	const rows = [...peers].sort((a, b) => displayName(a).localeCompare(displayName(b))).map((p) => {
 		const row = document.createElement("tr");
-		const cells = [displayName(p) + (p.blocked ? " (blocked)" : ""), presenceWord(p.presence), p.addr ?? "", (p.rooms ?? []).map((r) => "#" + r).join(" ")];
+		const cells = [displayName(p) + (p.blocked ? " (blocked)" : ""), hereWord(p.connected), p.addr ?? "", (p.rooms ?? []).map((r) => "#" + r).join(" ")];
 		for (const text of cells) {
 			const td = document.createElement("td");
 			td.textContent = text;

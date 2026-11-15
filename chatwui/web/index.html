@@ -78,7 +78,8 @@
     .me .joined { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .me .nick { font-weight: 700; }
     .me .at { color: var(--muted); }
-    .me .where { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .conv .title-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .conv .title-row .count { color: var(--muted); font-size: 14px; white-space: nowrap; }
     #act-settings { margin-left: auto; flex: 0 0 auto; }
 
     /* a problem with the connection: shown only while there is one */
@@ -199,10 +200,9 @@
       <span class="avatar" id="my-avatar" aria-hidden="true">?</span>
       <div class="who">
         <span class="joined" id="my-joined"><span class="nick" id="my-nick">comms-chat-lan</span><span class="at" id="my-at"> · connecting…</span></span>
-        <span class="where" id="my-where"></span>
       </div>
     </div>
-    <button type="button" class="quiet icon-btn" id="act-settings" title="Settings: you, notifications, appearance, files, security, keys, about" aria-label="Settings" aria-haspopup="dialog"><span class="icon" aria-hidden="true">&#xF0013;</span></button>
+    <button type="button" class="quiet icon-btn" id="act-settings" title="Settings: me, notifications, appearance, files, security, keys, about" aria-label="Settings" aria-haspopup="dialog"><span class="icon" aria-hidden="true">&#xF0013;</span></button>
   </header>
 
   <div id="problem-slot">
@@ -230,12 +230,15 @@
     <section class="conv" aria-labelledby="title">
       <header>
         <div class="heading">
-          <h1 id="title">comms-chat-lan</h1>
+          <div class="title-row">
+            <h1 id="title">comms-chat-lan</h1>
+            <span class="count" id="room-count" hidden></span>
+            <button type="button" class="icon-btn" id="act-leave" title="Leave this room (Alt+L)" aria-label="Leave room" hidden><span class="icon" aria-hidden="true">&#xF0000;</span></button>
+          </div>
           <p id="subtitle" aria-live="polite">Pick somebody on the left, or press Alt+N to join a room.</p>
         </div>
         <div class="tools" role="toolbar" aria-label="This conversation">
           <button type="button" class="icon-btn" id="act-block" title="Block this peer (Alt+B)" aria-label="Block" hidden><span class="icon" aria-hidden="true">&#xF003A;</span></button>
-          <button type="button" class="icon-btn" id="act-leave" title="Leave this room (Alt+L)" aria-label="Leave room" hidden><span class="icon" aria-hidden="true">&#xF0000;</span></button>
         </div>
       </header>
       <ol id="messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages" tabindex="0"></ol>
@@ -257,7 +260,7 @@
     <form method="dialog" id="settings-form">
       <h2 id="settings-title">Settings</h2>
       <div class="tabs" role="tablist" aria-label="Settings pages">
-        <button type="button" role="tab" id="tab-you" aria-controls="pane-you" aria-selected="true">You</button>
+        <button type="button" role="tab" id="tab-you" aria-controls="pane-you" aria-selected="true">Me</button>
         <button type="button" role="tab" id="tab-notify" aria-controls="pane-notify" aria-selected="false">Notifications</button>
         <button type="button" role="tab" id="tab-look" aria-controls="pane-look" aria-selected="false">Appearance</button>
         <button type="button" role="tab" id="tab-files" aria-controls="pane-files" aria-selected="false">Files</button>
@@ -272,8 +275,6 @@
           <div class="field"><input type="text" id="pf-nick" maxlength="32" placeholder="your name on this network">
             <button type="button" class="icon-btn" id="pf-random" title="Pick another random name" aria-label="Pick another random name"><span class="icon" aria-hidden="true">&#xF0023;</span></button></div></div>
         <div class="row"><label for="pf-color">Avatar colour</label><select id="pf-color"></select></div>
-        <div class="row"><label for="pf-presence">Presence</label>
-          <select id="pf-presence"><option value="online">Online</option><option value="away">Away</option><option value="busy">Busy</option></select></div>
         <div class="row"><label for="pf-auto">Accept files under (KiB)</label><input type="number" id="pf-auto" min="0" step="1"></div>
       </section>
 

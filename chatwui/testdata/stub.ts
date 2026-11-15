@@ -36,8 +36,8 @@ const view = await chat.Conversation("room:general");
 check(view.conv.title === "#general", "Conversation " + JSON.stringify(view));
 const prefs = await chat.SetNotifyPrefs({ enabled: true, directOnly: true, desktop: false, mentions: true });
 check(prefs.directOnly && !(await chat.NotifyPrefs()).desktop, "NotifyPrefs");
-const me = await chat.SetPresence("away");
-check(me.presence === "away", "SetPresence " + JSON.stringify(me));
+const me = await chat.Identity();
+check(!("presence" in me) && !!me.nick, "Identity " + JSON.stringify(me));
 try {
 	await chat.Block({ id: "nobody", blocked: true });
 	check(false, "Block of nobody answered");
