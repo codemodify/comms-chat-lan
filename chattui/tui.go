@@ -18,11 +18,13 @@ import (
 
 	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chatclient"
+	"goframework.io/graphics-fonts/goframeworkglyphs"
 	colors "goframework.io/terminal-colors"
 	ui "goframework.io/terminal-ui"
 	text "goframework.io/terminal-ui-text"
 	widgets "goframework.io/terminal-ui-widgets"
 	"goframework.io/terminal-ui-widgets/transcript"
+	_ "goframework.io/terminal-ui/glyphs" // the icons' stand-ins where the terminal's font has not got them
 	"goframework.io/terminal/cells"
 )
 
@@ -36,8 +38,17 @@ type UI struct {
 	list     *widgets.List
 	pane     *transcript.Transcript
 	composer *text.TextArea
-	status   *widgets.StatusBar
 	headline *widgets.Label
+	// The top bar (no menu bar and no status bar, the owner 2026-11-14):
+	// the joined line, the one key a new user is told about, and Settings
+	// at its right end; the problem line under it, there only while
+	// something is wrong.
+	joined         *widgets.Label
+	hint           *widgets.Label
+	settingsBtn    *widgets.Button
+	problem        *widgets.Label
+	settings       *widgets.Dialog // Settings, while it is up
+	settingsFormOf *widgets.Form
 
 	// entries is what the pane shows: the conversation, then the lines
 	// this UI wrote itself (note), which the next reload drops.
@@ -50,6 +61,9 @@ type UI struct {
 	// where is the shared "on <server>" / "offline — cached" line, so the
 	// terminal and the window say the same thing about one daemon.
 	where    string
+	status   chat.DaemonStatus // clientd's Status, last read
+	reason   string            // clientd's last word on the server ("server: …")
+	online   int               // peers online, of len(peerName) known
 	typing   map[chat.ConversationID][]chat.PeerID
 	peerName map[chat.PeerID]string
 	up       bool
@@ -113,13 +127,25 @@ func (u *UI) build() {
 	prompt := widgets.NewLabel("> ")
 	input := ui.Row(prompt, u.composer)
 
-	u.status = widgets.NewStatusBar()
+	u.joined = widgets.NewLabel("")
+	u.joined.SetTruncate(widgets.TruncateEnd)
+	u.joined.SetWidth(ui.Fill(1))
+	u.hint = widgets.NewLabel("Ctrl+G keys and commands ")
+	u.hint.SetTone(widgets.ToneMuted)
+	u.settingsBtn = widgets.NewButton("", u.showSettings)
+	u.settingsBtn.SetIcon(ui.Glyph(string(goframeworkglyphs.Gear)))
+	u.settingsBtn.SetFlat(true)
+	top := ui.Row(u.joined, u.hint, u.settingsBtn)
+	u.problem = widgets.NewLabel("")
+	u.problem.SetTone(widgets.ToneWarning)
+	u.problem.SetTruncate(widgets.TruncateEnd)
+	u.problem.SetHidden(true)
 
 	right := ui.Column(u.headline, u.pane, input)
 	right.SetWidth(ui.Fill(1))
 	body := ui.Row(u.list, right)
 	body.SetHeight(ui.Fill(1))
-	u.root = ui.Column(body, u.status)
+	u.root = ui.Column(top, u.problem, body)
 
 	// Enter sends, as the single-line composer always did; Alt+Enter
 	// starts a line (Shift+Enter where the terminal tells it apart).
@@ -211,6 +237,9 @@ func (u *UI) onEvent(ev chat.Event) {
 		})
 	case chat.EventStatus:
 		u.post(func() {
+			u.mu.Lock()
+			u.reason = ev.Text
+			u.mu.Unlock()
 			u.reloadKeys()
 			u.drawStatus()
 		})
@@ -690,13 +719,18 @@ func (u *UI) reloadConvs() {
 	}
 	peers, _ := u.client.Peers()
 	names := map[chat.PeerID]string{}
+	online := 0
 	for _, p := range peers {
 		names[p.ID] = p.DisplayName()
+		if p.Presence.Valid() != chat.PresenceOffline {
+			online++
+		}
 	}
 
 	u.mu.Lock()
 	u.convs = convs
 	u.peerName = names
+	u.online = online
 	current := u.current
 	u.mu.Unlock()
 
@@ -955,22 +989,36 @@ func (u *UI) drawHeadline() {
 	u.pane.SetBorder(true, view.Conv.Title)
 }
 
+// drawStatus says who joined where in the top bar, and what is wrong, if
+// anything, in the line under it (the status line's job before
+// 2026-11-14).
 func (u *UI) drawStatus() {
 	u.mu.Lock()
-	self, up, where := u.self, u.up, u.where
+	self, up, st, reason := u.self, u.up, u.status, u.reason
+	names, online := len(u.peerName), u.online
 	u.mu.Unlock()
-	if !up {
-		u.status.SetLeft("comms-chat-lan-clientd is not answering — reconnecting…")
-		u.status.SetRight("")
-		return
+	line := " " + chat.JoinedAs(self.Nick, st, up)
+	if up && st.Connected {
+		line += "  ·  " + string(self.Presence.Valid())
 	}
-	if u.keyChangeShown() {
-		u.status.SetLeft("WARNING: the server's key changed — refused until accepted")
-		u.status.SetRight("/fingerprints compares   /accept-key accepts")
-		return
+	if names > 0 {
+		line += fmt.Sprintf("  ·  %d here of %d known", online, names)
 	}
-	u.status.SetLeft(fmt.Sprintf("%s  %s  ·  %s", self.Nick, self.Presence.Valid(), where))
-	u.status.SetRight("Ctrl+G keys and commands   Ctrl+N join a room   Ctrl+C quit")
+	u.joined.SetText(line)
+	text := ""
+	switch {
+	case !up:
+		text = "comms-chat-lan-clientd is not answering — reconnecting…"
+	case u.keyChangeShown():
+		text = "WARNING: the server's key changed — refused until accepted.   /fingerprints compares   /accept-key accepts"
+	case !st.Connected && st.Server != "" && st.Server != "not found yet":
+		text = "The server is unreachable — showing what this machine already has."
+		if why, ok := strings.CutPrefix(reason, "server: "); ok && why != "" {
+			text += " (" + why + ")"
+		}
+	}
+	u.problem.SetText(" " + text)
+	u.problem.SetHidden(text == "")
 }
 
 // note puts one line in the transcript that came from us rather than from

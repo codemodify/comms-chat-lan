@@ -10,8 +10,8 @@
 //
 //	COMMS_CHAT_LAN_SOCK=/tmp/chat.sock comms-chat-lan-client-tui
 //
-// Ctrl+G lists every key and every command. Built on goframework.io's
-// terminal-ui.
+// Ctrl+G lists every key and every command; the button at the right end
+// of the top bar opens Settings. Built on goframework.io's terminal-ui.
 package main
 
 import (
@@ -37,7 +37,15 @@ func main() {
 		return
 	}
 
-	app := ui.New(ui.Options{Mouse: ui.MouseClicks, Title: "comms-chat-lan"})
+	// The theme picked in Settings, the terminal program's own
+	// (~/.config/comms-chat-lan/comms-chat-lan-client-tui.json).
+	prefsFile := chattui.PrefsFile()
+	chattui.SetPrefsFile(prefsFile)
+	prefs, err := chattui.LoadPrefs(prefsFile)
+	if err != nil {
+		log.Printf("comms-chat-lan-client-tui: %s: %v (the default theme is used)", prefsFile, err)
+	}
+	app := ui.New(ui.Options{Mouse: ui.MouseClicks, Title: "comms-chat-lan", Theme: chattui.ThemeNamed(prefs.Theme)})
 	// the screen at once: "Connecting…", or "Starting
 	// comms-chat-lan-clientd…" while it is started (goframework R115), then
 	// the chat; on failure the reason, on the screen, with Retry

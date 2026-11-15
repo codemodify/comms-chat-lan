@@ -9,8 +9,8 @@ import (
 )
 
 // The keys, on the terminal: /fingerprints shows this machine's key and
-// the server's; when clientd refused a server for its key the status line
-// says so for as long as it lasts, the transcript gets the whole warning
+// the server's; when clientd refused a server for its key the line under
+// the top bar says so for as long as it lasts, the transcript gets the whole warning
 // once (with the bell), and /accept-key accepts the key it showed.
 
 // reloadKeys reads Status: where the messages go, the fingerprints, and
@@ -23,6 +23,7 @@ func (u *UI) reloadKeys() {
 	u.mu.Lock()
 	before := u.keyChange
 	u.where = chat.WhereTo(st, true)
+	u.status = st
 	u.ownKey, u.serverKey, u.keyChange = st.Fingerprint, st.ServerKey, st.KeyChange
 	u.mu.Unlock()
 	change := st.KeyChange

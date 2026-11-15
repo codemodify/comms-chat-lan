@@ -3,6 +3,7 @@ package chattui
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/codemodify/comms-chat-lan/chatclientd"
 	"github.com/codemodify/comms-chat-lan/chatwire"
 	colors "goframework.io/terminal-colors"
+	widgets "goframework.io/terminal-ui-widgets"
 	"goframework.io/terminal-ui/uitest"
 	"goframework.io/terminal/terminaltest"
 )
@@ -198,6 +200,7 @@ func TestTheTerminalUIDrawsOnASimulatedTerminal(t *testing.T) {
 	driver.Start(u.Root())
 	driver.App.Do(u.Start)
 	driver.Wait(shows(driver, "standup", "Conversations", "morning", "Ctrl+G keys and commands"))
+	driver.Wait(u.composer.Focused)
 	t.Logf("the first screen:\n%s", driver.Screen())
 
 	// Typing in the composer and Enter sends.
@@ -338,6 +341,7 @@ func TestPresenceIsACommandNotCtrlP(t *testing.T) {
 	driver.Start(u.Root())
 	driver.App.Do(u.Start)
 	driver.Wait(shows(driver, "Ctrl+G keys and commands"))
+	driver.Wait(u.composer.Focused)
 
 	driver.Type("/presence away")
 	driver.Press("enter")
@@ -351,5 +355,65 @@ func TestPresenceIsACommandNotCtrlP(t *testing.T) {
 	driver.Wait(shows(driver, "usage: /presence"))
 	if id, err := cli.Identity(); err != nil || id.Presence != chat.PresenceBusy {
 		t.Errorf("a wrong /presence changed it: %q %v", id.Presence, err)
+	}
+}
+
+// No status bar and no menu: the top bar ends in a Settings button, whose
+// dialog changes the nickname and the presence through clientd and keeps
+// the terminal's own theme in its file, applied at once.
+func TestSettingsFromTheTopBar(t *testing.T) {
+	u, cli, driver := newTestUI(t)
+	path := filepath.Join(t.TempDir(), "tui.json")
+	SetPrefsFile(path)
+	t.Cleanup(func() { SetPrefsFile("") })
+	driver.Start(u.Root())
+	driver.App.Do(u.Start)
+	driver.Wait(shows(driver, "Conversations", "Ctrl+G keys and commands"))
+	if u.settingsBtn.Icon().IsZero() {
+		t.Fatal("the Settings button has no icon")
+	}
+
+	done := make(chan struct{})
+	driver.App.Do(func() {
+		u.settingsBtn.Press()
+		close(done)
+	})
+	driver.Wait(closed(done))
+	driver.Wait(shows(driver, "Settings", "Nickname", "Theme", "Who is here"))
+	t.Logf("Settings:\n%s", driver.Screen())
+
+	set := make(chan struct{})
+	driver.App.Do(func() {
+		form := u.settingsForm()
+		_ = form.Item("nick").Field().SetValue("jolly-teapot")
+		theme := form.Item("theme").Field().(*widgets.SelectField)
+		_ = theme.SetValue("Dark")
+		u.applyTheme(theme.Index())
+		form.Submit()
+		close(set)
+	})
+	driver.Wait(closed(set))
+	driver.Wait(func() bool { id, err := cli.Identity(); return err == nil && id.Nick == "jolly-teapot" })
+	if p, err := LoadPrefs(path); err != nil || p.Theme != "dark" {
+		t.Fatalf("the theme kept: %+v %v", p, err)
+	}
+	driver.Wait(shows(driver, "jolly-teapot"))
+}
+
+func TestThemeNamedFallsBackToTheTerminals(t *testing.T) {
+	if ThemeNamed("") == nil || ThemeNamed("no such") == nil || ThemeNamed("dark") == nil {
+		t.Fatal("a theme is nil")
+	}
+}
+
+// closed is a condition: ch is closed.
+func closed(ch chan struct{}) func() bool {
+	return func() bool {
+		select {
+		case <-ch:
+			return true
+		default:
+			return false
+		}
 	}
 }

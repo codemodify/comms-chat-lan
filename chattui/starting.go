@@ -4,6 +4,7 @@ import (
 	"sync"
 
 	"github.com/codemodify/comms-chat-lan/chatclient"
+	"goframework.io/graphics-fonts/goframeworkglyphs"
 	ui "goframework.io/terminal-ui"
 	widgets "goframework.io/terminal-ui-widgets"
 )
@@ -35,7 +36,7 @@ func NewStarting(app *ui.App, connect func(starting func()) (*chatclient.Client,
 	s.status = widgets.NewLabel("Connecting to comms-chat-lan-clientd…")
 	s.detail = widgets.NewLabel("")
 	s.detail.SetWrap(true)
-	s.retry = widgets.NewButton("Retry", s.Start)
+	s.retry = iconButton(goframeworkglyphs.Refresh, "Retry", s.Start)
 	s.retry.SetHidden(true)
 	s.page = ui.Column(s.status, s.detail, s.retry)
 	s.page.SetGap(1)

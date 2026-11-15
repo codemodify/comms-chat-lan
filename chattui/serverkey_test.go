@@ -59,7 +59,7 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 }
 
 // The whole of it on the terminal, against real daemons: the server comes
-// back with its ID and another key; the status line and the transcript
+// back with its ID and another key; the problem line and the transcript
 // warn, /fingerprints shows both keys, /accept-key accepts the one shown,
 // and the link comes back.
 func TestTheTerminalWarnsOfAChangedServerKeyAndAccepts(t *testing.T) {
@@ -86,6 +86,15 @@ func TestTheTerminalWarnsOfAChangedServerKeyAndAccepts(t *testing.T) {
 
 	driver := uitest.NewDriver(t, uitest.Size(120, 34))
 	u := New(driver.App, cli)
+	// The top bar says who joined where: the nickname at the address the
+	// connection reached.
+	u.reloadAll()
+	if got := u.joined.Text(); !strings.Contains(got, " @ 127.0.0.1") {
+		t.Fatalf("the top bar says %q", got)
+	}
+	if !u.problem.Hidden() {
+		t.Fatalf("a problem line while connected: %q", u.problem.Text())
+	}
 	u.submit("/fingerprints")
 	st, _ := cli.Status()
 	if st.ServerKey != srv.Fingerprint().Grouped() || st.Fingerprint == "" {
@@ -94,6 +103,11 @@ func TestTheTerminalWarnsOfAChangedServerKeyAndAccepts(t *testing.T) {
 
 	stop()
 	waitFor(t, "the client to notice", func() bool { return !connected() })
+	u.reloadKeys()
+	u.drawStatus()
+	if u.problem.Hidden() || !strings.Contains(u.problem.Text(), "unreachable") || strings.Contains(u.joined.Text(), "@ 127.0.0.1") {
+		t.Fatalf("the server gone: top bar %q, problem line %q (hidden %v)", u.joined.Text(), u.problem.Text(), u.problem.Hidden())
+	}
 	if err := os.Remove(filepath.Join(serverDir, chatwire.KeyFile)); err != nil {
 		t.Fatal(err)
 	}
@@ -107,8 +121,8 @@ func TestTheTerminalWarnsOfAChangedServerKeyAndAccepts(t *testing.T) {
 	if got := u.transcriptText(); !strings.Contains(got, "Warning: the server's key changed.") || !strings.Contains(got, srv2.Fingerprint().Grouped()[:14]) {
 		t.Fatalf("the transcript:\n%s", got)
 	}
-	if !u.keyChangeShown() {
-		t.Fatal("the status line does not warn")
+	if !u.keyChangeShown() || !strings.Contains(u.problem.Text(), "key changed") || u.problem.Hidden() {
+		t.Fatalf("the problem line does not warn: %q", u.problem.Text())
 	}
 	if connected() {
 		t.Fatal("connected to a server with a changed key")
