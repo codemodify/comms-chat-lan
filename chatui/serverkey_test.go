@@ -10,8 +10,8 @@ import (
 )
 
 // A server refused for its key puts a warning strip across the window,
-// whose dialog shows both keys; Help > Fingerprints shows this machine's
-// key; the status bar no longer says nothing is encrypted.
+// whose dialog shows both keys; Settings › Security shows this machine's
+// key.
 func TestAChangedServerKeyPutsUpAWarningStrip(t *testing.T) {
 	a, w, _ := openWindow(t, style.DarkLook())
 	s := sessionOf(t, w)
@@ -26,9 +26,6 @@ func TestAChangedServerKeyPutsUpAWarningStrip(t *testing.T) {
 	}
 	if text := chat.FingerprintsText(own, "", nil); !strings.Contains(text, own) || !strings.Contains(text, "no server met yet") {
 		t.Fatalf("Fingerprints says %q", text)
-	}
-	if third := s.status; third == nil {
-		t.Fatal("no status bar")
 	}
 
 	change := &chat.KeyChange{Server: strings.Repeat("ab", 16), Address: "127.0.0.1:47772",
@@ -48,16 +45,14 @@ func TestAChangedServerKeyPutsUpAWarningStrip(t *testing.T) {
 			t.Errorf("the dialog lacks %q", needed)
 		}
 	}
-	found := false
-	for _, m := range s.menu.Menus() {
-		for _, item := range m.Items {
-			if item.Text == "&Fingerprints" {
-				found = item.OnClick != nil && item.Shortcut == ""
-			}
-		}
+	s.showSettings(tabSecurity)
+	a.PumpOnce()
+	if s.settings == nil || s.settings.Selected() != tabSecurity {
+		t.Fatal("Settings did not open at Security")
 	}
-	if !found {
-		t.Error("Help has no Fingerprints item (without a shortcut)")
+	s.closeOverlay(nil)
+	if s.problemBar.Visible() {
+		t.Fatalf("the problem strip is up beside the key strip: %q", s.problemText.Text)
 	}
 
 	s.mu.Lock()

@@ -2,19 +2,20 @@ package chatui
 
 import (
 	"goframework.io/desktop-ui-widgets"
+	"goframework.io/desktop-ui/style"
 
 	"github.com/codemodify/comms-chat-lan/chat"
 )
 
 // The keys: this machine's fingerprint and the server's, for the person
-// to compare with the server's by other means (Help > Fingerprints), and
+// to compare with the server's by other means (Settings › Security), and
 // the strip across the window when clientd refused a server for its key,
 // which stays until the person accepts the new key or the server's own
 // comes back.
 
 func (s *session) buildKeyBar() {
 	s.keyText = widgets.NewLabel("")
-	compare := widgets.NewButton("Compare Keys…", s.showKeyChange)
+	compare := widgets.NewIconButton(style.IconKey, "Compare the keys", s.showKeyChange)
 	compare.Primary = true
 	s.keyBar = widgets.NewRow(s.keyText).WithGap(8).WithPadding(12, 6, 12, 6)
 	s.keyBar.AddFlex(widgets.NewSpacer(), 1)
@@ -30,7 +31,7 @@ func (s *session) reloadKeys() {
 		return
 	}
 	s.mu.Lock()
-	s.server, s.connected = st.Server, st.Connected
+	s.server, s.connected, s.serverIP = st.Server, st.Connected, st.ServerIP
 	s.ownKey, s.serverKey, s.keyChange = st.Fingerprint, st.ServerKey, st.KeyChange
 	s.mu.Unlock()
 	s.drawKeyBar()
@@ -89,13 +90,4 @@ func (s *session) showKeyChange() {
 	overlay.Modal = true
 	overlay.InitialFocus = later
 	s.showOverlay(overlay)
-}
-
-// showFingerprints is Help > Fingerprints: what to compare.
-func (s *session) showFingerprints() {
-	s.reloadKeys()
-	s.mu.Lock()
-	own, server, change := s.ownKey, s.serverKey, s.keyChange
-	s.mu.Unlock()
-	s.showText("Fingerprints", chat.FingerprintsText(own, server, change))
 }

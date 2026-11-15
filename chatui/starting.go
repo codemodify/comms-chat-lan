@@ -6,6 +6,7 @@ import (
 	"github.com/codemodify/comms-chat-lan/chatclient"
 	"goframework.io/desktop-ui"
 	"goframework.io/desktop-ui-widgets"
+	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
 )
 
@@ -21,7 +22,7 @@ type Starting struct {
 	connect func(starting func()) (*chatclient.Client, error)
 
 	status, detail *widgets.Label
-	retry          *widgets.Button
+	retry          *widgets.IconButton
 	root           widget.Component
 
 	mu      sync.Mutex
@@ -35,7 +36,7 @@ func Start(a *ui.Application, win *ui.Window, connect func(starting func()) (*ch
 	s := &Starting{app: a, win: win, connect: connect}
 	s.status = widgets.NewTitle("Connecting to comms-chat-lan-clientd…")
 	s.detail = widgets.NewLabel("")
-	s.retry = widgets.NewButton("Retry", s.attempt)
+	s.retry = widgets.NewIconButton(style.IconSync, "Retry", s.attempt)
 	s.retry.SetVisible(false)
 	buttons := widgets.NewRow(s.retry).WithGap(8)
 	buttons.AddFlex(widgets.NewSpacer(), 1)

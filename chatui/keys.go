@@ -11,11 +11,12 @@ import (
 // shortcutRoot wraps the whole window so keys that belong to the
 // application rather than to one widget are seen before they are lost.
 //
-// The toolkit has no "register a shortcut on this window" call: menu
-// accelerators work because the menu bar is in the live tree and the
-// window walks it looking for HandleAccelerator. Anything outside a menu —
-// Escape, a plain key when the composer does not have the focus — needs a
-// component in the tree that says so. This is it.
+// The window has no menu bar since 2026-11-14 (the owner), so the
+// shortcuts its menus carried are this component's: the window offers
+// every key to a component in its tree that takes accelerators
+// (HandleAcceleratorKey) before the focused widget, as it did the menu
+// bar's. The rest — Escape, Page Up and Down, Alt+Up and Down — come to
+// KeyPress when the focused widget lets them go.
 type shortcutRoot struct {
 	widget.Base
 	// session is the window's state. It hangs here so a headless test can
@@ -49,19 +50,46 @@ func (s *shortcutRoot) Arrange(r paint2d.Rect) {
 
 func (s *shortcutRoot) Paint(*paint2d.Context) {}
 
+// HandleAcceleratorKey runs the window's shortcuts, the ones its menus
+// had: Ctrl+N joins a room, Ctrl+O offers a file, Ctrl+R marks the
+// conversation read, Ctrl+Q quits. The window does not offer it a key
+// while a modal dialog is up.
+func (s *shortcutRoot) HandleAcceleratorKey(e widget.KeyEvent) bool {
+	if s.session == nil {
+		return false
+	}
+	return s.session.accelerator(e)
+}
+
 func (s *shortcutRoot) KeyPress(e widget.KeyEvent) bool {
 	return s.onKey != nil && s.onKey(e)
 }
 
-// handleKey is the window's own keyboard. The menu bar already owns
-// everything with a Ctrl in it; what is left is the handful of keys that
-// have to work while the cursor is in the composer, which is where it
-// lives almost all the time.
+// accelerator is a shortcut with Ctrl in it, the menus' keys before
+// 2026-11-14: they work wherever the focus is, the composer included.
+func (s *session) accelerator(e widget.KeyEvent) bool {
+	switch {
+	case e.Matches("ctrl+n"):
+		s.promptJoinRoom()
+	case e.Matches("ctrl+o"):
+		s.attach()
+	case e.Matches("ctrl+r"):
+		s.markRead(s.currentConv())
+	case e.Matches("ctrl+q"):
+		s.quit()
+	default:
+		return false
+	}
+	return true
+}
+
+// handleKey is the window's own keyboard past the shortcuts above: the
+// handful of keys that have to work while the cursor is in the composer,
+// which is where it lives almost all the time.
 func (s *session) handleKey(e widget.KeyEvent) bool {
-	// Alt+Up / Alt+Down move between conversations from anywhere. They
-	// are in the Conversation menu too, so they are discoverable, but
-	// they are handled here as well because a modal overlay or a focused
-	// list would otherwise swallow them.
+	// Alt+Up / Alt+Down move between conversations from anywhere, so the
+	// hands never leave the composer; a focused list would otherwise
+	// take them.
 	if e.Mods.Alt() {
 		switch e.Key {
 		case platform.KeyUp:

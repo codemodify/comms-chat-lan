@@ -107,7 +107,9 @@ func TestTheWindowIsAccessible(t *testing.T) {
 		}
 		return true
 	})
-	if lists < 2 || fields < 1 || menus < 1 {
+	// No menu bar (the owner, 2026-11-14): the title bar's buttons and
+	// Settings instead.
+	if lists < 2 || fields < 1 || menus != 0 {
 		t.Fatalf("lists %d, text fields %d, menu bars %d; named: %v", lists, fields, menus, named)
 	}
 	joined := strings.Join(named, "|")
@@ -261,13 +263,19 @@ func TestTheWholeWindowIsReachableFromTheKeyboard(t *testing.T) {
 	s := sessionOf(t, w)
 
 	want := map[widget.Component]string{
-		s.composer:  "the composer",
-		s.list:      "the conversation list",
-		s.script:    "the transcript",
-		s.sendBtn:   "the send button",
-		s.attachBtn: "the attach button",
+		s.composer:    "the composer",
+		s.list:        "the conversation list",
+		s.script:      "the transcript",
+		s.sendBtn:     "the send button",
+		s.attachBtn:   "the attach button",
+		s.joinBtn:     "the title bar's Join a room",
+		s.whoBtn:      "the title bar's Who is here",
+		s.settingsBtn: "the title bar's Settings",
 	}
 	for _, c := range widget.Focusables(w.Content()) {
+		delete(want, c)
+	}
+	for _, c := range widget.Focusables(s.head) {
 		delete(want, c)
 	}
 	for _, name := range want {
@@ -275,23 +283,94 @@ func TestTheWholeWindowIsReachableFromTheKeyboard(t *testing.T) {
 	}
 }
 
-func TestEveryMenuItemWithAShortcutAlsoHasALabel(t *testing.T) {
+// The buttons are icons, each named for a tip and a screen reader.
+func TestTheButtonsAreNamedIcons(t *testing.T) {
 	_, w, _ := openWindow(t, style.DarkLook())
 	s := sessionOf(t, w)
-	for _, m := range s.menu.Menus() {
-		for _, item := range m.Items {
-			if item.Separator {
-				continue
-			}
-			if strings.TrimSpace(item.Text) == "" {
-				t.Errorf("menu %q has an item with no label", m.Title)
-			}
-			if item.Shortcut != "" {
-				if _, _, ok := widgets.ParseAccel(item.Shortcut); !ok {
-					t.Errorf("%q: %q is not an accelerator the toolkit understands", item.Text, item.Shortcut)
-				}
-			}
+	for _, b := range []*widgets.IconButton{s.sendBtn, s.attachBtn, s.joinBtn, s.whoBtn, s.settingsBtn,
+		s.acceptBtn, s.declineBt, s.leaveBtn, s.blockBtn} {
+		if b.Icon == style.IconNone || strings.TrimSpace(b.Action) == "" || strings.TrimSpace(b.Tip) == "" {
+			t.Errorf("an icon button with icon %v, name %q, tip %q", b.Icon, b.Action, b.Tip)
 		}
+	}
+}
+
+// No menu: the shortcuts the menus carried still work from the composer.
+func TestTheMenusShortcutsWorkWithoutAMenu(t *testing.T) {
+	a, w, _ := openWindow(t, style.DarkLook())
+	s := sessionOf(t, w)
+	s.composer.RequestFocus()
+	a.PumpOnce()
+	w.Inject(platform.Event{Kind: platform.EventKeyDown, Key: platform.KeyN, Mods: platform.ModCtrl})
+	w.Inject(platform.Event{Kind: platform.EventKeyUp, Key: platform.KeyN, Mods: platform.ModCtrl})
+	a.PumpOnce()
+	if w.Overlay() == nil {
+		t.Fatal("Ctrl+N did not open Join a room")
+	}
+}
+
+// The title bar says who joined where: the nickname at the server's
+// address, and the window's title says it too.
+func TestTheTitleBarSaysWhoJoinedWhere(t *testing.T) {
+	a, w, _ := openWindow(t, style.DarkLook())
+	s := sessionOf(t, w)
+	s.mu.Lock()
+	s.self.Nick = "wobbly-otter"
+	s.server, s.connected, s.serverIP = "jolly-lantern (192.168.1.20:47770)", true, "192.168.1.20"
+	s.mu.Unlock()
+	s.drawStatus()
+	a.PumpOnce()
+	if !strings.HasPrefix(s.joined.Text, "wobbly-otter @ 192.168.1.20") {
+		t.Fatalf("the title bar says %q", s.joined.Text)
+	}
+	if !strings.HasPrefix(w.Title(), "wobbly-otter @ 192.168.1.20") {
+		t.Fatalf("the window's title is %q", w.Title())
+	}
+	if s.problemBar.Visible() {
+		t.Fatalf("a problem strip while connected: %q", s.problemText.Text)
+	}
+
+	// The server gone: the strip says so, with clientd's reason.
+	s.mu.Lock()
+	s.connected, s.serverIP, s.note = false, "", "server: connection refused"
+	s.mu.Unlock()
+	s.drawStatus()
+	a.PumpOnce()
+	if !s.problemBar.Visible() || !strings.Contains(s.problemText.Text, "unreachable") || !strings.Contains(s.problemText.Text, "connection refused") {
+		t.Fatalf("the strip: visible %v, %q", s.problemBar.Visible(), s.problemText.Text)
+	}
+	// clientd gone.
+	s.mu.Lock()
+	s.daemonUp = false
+	s.mu.Unlock()
+	s.drawStatus()
+	if !strings.Contains(s.problemText.Text, "not answering") {
+		t.Fatalf("the strip with clientd gone: %q", s.problemText.Text)
+	}
+}
+
+// Settings has every page the menus led to, and the theme picked there is
+// the window's own.
+func TestSettingsHasWhatTheMenusHad(t *testing.T) {
+	a, w, _ := openWindow(t, style.DarkLook())
+	s := sessionOf(t, w)
+	SetThemeFile(filepath.Join(t.TempDir(), "theme.json"))
+	t.Cleanup(func() { SetThemeFile("") })
+	s.settingsBtn.OnClick()
+	a.PumpOnce()
+	if s.settings == nil || w.Overlay() == nil {
+		t.Fatal("the Settings button opened nothing")
+	}
+	var titles []string
+	titles = append(titles, s.settings.Bar().Titles...)
+	if got := strings.Join(titles, ","); got != "You,Notifications,Appearance,Security,Keyboard,About" {
+		t.Fatalf("Settings' pages: %s", got)
+	}
+	s.closeOverlay(nil)
+	s.showSettings(tabSecurity)
+	a.PumpOnce()
+	if s.settings.Selected() != tabSecurity {
+		t.Fatalf("Settings opened at page %d, want Security", s.settings.Selected())
 	}
 }
 
@@ -356,27 +435,16 @@ func sessionOfWindow(w *ui.Window) *session {
 	return root.session
 }
 
-// Ctrl+P is no key of the window's (the 2026-11-13 round): no menu item
-// carries it, the Keyboard dialog does not list it, and Preferences… is
-// still in the Chat menu, with no accelerator.
+// Ctrl+P is no key of the window's (the 2026-11-13 round), and Settings
+// has none either (the owner approves every key): the Keyboard page does
+// not list one.
 func TestPreferencesHasNoCtrlP(t *testing.T) {
-	_, w, _ := openWindow(t, style.DarkLook())
-	s := sessionOf(t, w)
-	found := false
-	for _, m := range s.menu.Menus() {
-		for _, item := range m.Items {
-			if strings.EqualFold(strings.ReplaceAll(item.Shortcut, " ", ""), "Ctrl+P") {
-				t.Errorf("%q still has Ctrl+P", item.Text)
-			}
-			if item.Text == "&Preferences…" {
-				found = item.OnClick != nil && item.Shortcut == ""
-			}
-		}
-	}
-	if !found {
-		t.Error("the Chat menu has no Preferences… item without a shortcut")
-	}
 	if strings.Contains(keysText, "Ctrl+P") {
-		t.Error("the Keyboard dialog still lists Ctrl+P")
+		t.Error("the Keyboard page still lists Ctrl+P")
+	}
+	for _, line := range strings.Split(keysText, "\n") {
+		if strings.Contains(strings.ToLower(line), "settings") && strings.Contains(line, "Ctrl+") {
+			t.Errorf("a key for Settings: %q", line)
+		}
 	}
 }

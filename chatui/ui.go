@@ -20,7 +20,9 @@ import (
 	"github.com/codemodify/comms-chat-lan/chatclient"
 	"goframework.io/desktop-ui"
 	"goframework.io/desktop-ui-widgets"
+	"goframework.io/desktop-ui/layout"
 	"goframework.io/desktop-ui/platform"
+	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
 )
 
@@ -35,19 +37,33 @@ type session struct {
 	list      *widgets.ListView
 	script    *transcript
 	composer  *widgets.TextField
-	sendBtn   *widgets.Button
-	attachBtn *widgets.Button
+	sendBtn   *widgets.IconButton
+	attachBtn *widgets.IconButton
 	title     *widgets.Label
 	subtitle  *widgets.Label
 	offerBar  *widgets.FlexBox
 	offerText *widgets.Label
 	keyBar    *widgets.FlexBox
 	keyText   *widgets.Label
-	acceptBtn *widgets.Button
-	declineBt *widgets.Button
-	status    *widgets.StatusBar
-	menu      *widgets.MenuBar
+	acceptBtn *widgets.IconButton
+	declineBt *widgets.IconButton
 	me        *identityBar
+	// The title bar (titlebar.go): Join and Who at its start, the joined
+	// line in its middle, Settings at its end, just before the caption
+	// buttons; the problem strip under it while something is wrong.
+	head        *widgets.HeaderBar
+	joined      *widgets.Label
+	joinBtn     *widgets.IconButton
+	whoBtn      *widgets.IconButton
+	settingsBtn *widgets.IconButton
+	problemBar  *widgets.FlexBox
+	problemText *widgets.Label
+	// The conversation's own actions, in its header: Leave for a room,
+	// Block or Unblock for a peer.
+	leaveBtn *widgets.IconButton
+	blockBtn *widgets.IconButton
+	// settings is the Settings dialog's pages while it is open.
+	settings *widgets.TabView
 
 	mu        sync.Mutex
 	self      chat.Identity
@@ -61,6 +77,7 @@ type session struct {
 	// server and connected are what the identity strip and the title say
 	// about where this window's messages are going.
 	server    string
+	serverIP  string
 	connected bool
 	// ownKey and serverKey are the fingerprints Status gives, and
 	// keyChange a server refused for its key (keys.go).
@@ -153,8 +170,6 @@ func (s *session) DrainDaemonEvents() {
 // ------------------------------------------------------------ the window
 
 func (s *session) build() {
-	s.menu = widgets.NewMenuBar(s.menus()...)
-
 	s.list = widgets.NewListView(0, func(i int) string { return s.convLabel(i) }, func(i int) { s.selectIndex(i) })
 	s.list.Sidebar = true
 	// The letters in this window are shortcuts and text, never a
@@ -172,9 +187,9 @@ func (s *session) build() {
 	s.script.onActivate = s.activateMessage
 
 	s.offerText = widgets.NewLabel("")
-	s.acceptBtn = widgets.NewButton("Accept", s.acceptOffer)
+	s.acceptBtn = widgets.NewIconButton(style.IconCheck, "Accept the file", s.acceptOffer)
 	s.acceptBtn.Primary = true
-	s.declineBt = widgets.NewButton("Decline", s.declineOffer)
+	s.declineBt = widgets.NewIconButton(style.IconClose, "Decline the file", s.declineOffer)
 	s.offerBar = widgets.NewRow(s.offerText).WithGap(8).WithPadding(12, 6, 12, 6)
 	s.offerBar.AddFlex(widgets.NewSpacer(), 1)
 	s.offerBar.Add(s.acceptBtn)
@@ -187,16 +202,24 @@ func (s *session) build() {
 	s.composer.OnSubmit = func(string) { s.send() }
 	s.composer.OnInput = func(text string) { s.noteTyping(strings.TrimSpace(text) != "") }
 	s.composer.SetAccessibleName("Message")
-	s.sendBtn = widgets.NewButton("Send", s.send)
+	s.sendBtn = widgets.NewIconButton(style.IconSend, "Send the message (Return)", s.send)
 	s.sendBtn.Primary = true
-	s.attachBtn = widgets.NewButton("Attach…", s.attach)
+	s.attachBtn = widgets.NewIconButton(style.IconAttach, "Send a file to the peer in this conversation (Ctrl+O)", s.attach)
 
 	composerRow := widgets.NewRow().WithGap(8).WithPadding(12, 8, 12, 10)
 	composerRow.AddFlex(s.composer, 1)
 	composerRow.Add(s.attachBtn)
 	composerRow.Add(s.sendBtn)
 
-	header := widgets.NewColumn(s.title, s.subtitle).WithGap(2).WithPadding(12, 10, 12, 8)
+	s.leaveBtn = widgets.NewIconButton(style.IconQuit, "Leave this room", s.leaveRoom)
+	s.leaveBtn.SetVisible(false)
+	s.blockBtn = widgets.NewIconButton(style.IconLock, "Block this peer", s.toggleBlocked)
+	s.blockBtn.SetVisible(false)
+	heading := widgets.NewColumn(s.title, s.subtitle).WithGap(2)
+	header := widgets.NewRow(heading).WithGap(8).WithPadding(12, 10, 12, 8).WithAlign(layout.AlignCenter)
+	header.AddFlex(heading, 1)
+	header.Add(s.blockBtn)
+	header.Add(s.leaveBtn)
 
 	right := widgets.NewColumn(header, widgets.NewSeparator()).WithGap(0)
 	right.AddFlex(s.script, 1)
@@ -205,59 +228,35 @@ func (s *session) build() {
 	right.Add(composerRow)
 
 	// Whose window this is, above the conversations. See identityBar.
-	s.me = newIdentityBar(s.showPreferences)
+	s.me = newIdentityBar(func() { s.showSettings(tabYou) })
 	left := widgets.NewColumn(s.me, widgets.NewSeparator()).WithGap(0)
 	left.AddFlex(s.list, 1)
 
 	split := widgets.NewSplitter(widgets.SplitColumns, left, right)
 	split.Ratio = 0.26
 
-	s.status = widgets.NewStatusBar("", "", "")
+	s.buildTitleBar()
+	s.buildProblemBar()
 
-	body := widgets.NewColumn(s.menu, s.keyBar).WithGap(0)
+	body := widgets.NewColumn().WithGap(0)
+	if s.win != nil {
+		s.win.SetTitleBar(s.head)
+		// The bar is the caption under every pack, as comms-mail's is: an
+		// era that draws its own title strip would otherwise put this row
+		// under it.
+		s.win.SetCaptionStyle(style.CaptionMerged)
+	} else {
+		body.Add(s.head)
+	}
+	body.Add(s.problemBar)
+	body.Add(s.keyBar)
 	body.AddFlex(split, 1)
-	body.Add(s.status)
 
 	s.root = newShortcutRoot(s, body, s.handleKey, func(c widget.Component) {
 		// The composer is where the cursor belongs the moment the window
 		// opens: this is an application people type into.
 		s.win.SetInitialFocus(s.composer)
 	})
-}
-
-func (s *session) menus() []*widgets.Menu {
-	return []*widgets.Menu{
-		widgets.NewMenu("&Chat",
-			widgets.ItemAccel("&Join Room…", "Ctrl+N", s.promptJoinRoom),
-			widgets.ItemAccel("Send &File…", "Ctrl+O", s.attach),
-			widgets.Sep(),
-			widgets.Item("&Preferences…", s.showPreferences),
-			widgets.Sep(),
-			widgets.ItemAccel("&Quit", "Ctrl+Q", s.quit),
-		),
-		widgets.NewMenu("&Conversation",
-			widgets.ItemAccel("Mark as &Read", "Ctrl+R", func() { s.markRead(s.currentConv()) }),
-			widgets.ItemAccel("&Next Conversation", "Alt+Down", func() { s.moveSelection(1) }),
-			widgets.ItemAccel("&Previous Conversation", "Alt+Up", func() { s.moveSelection(-1) }),
-			widgets.Sep(),
-			widgets.Item("&Leave Room", s.leaveRoom),
-			widgets.Item("&Block This Peer", func() { s.setBlocked(true) }),
-			widgets.Item("&Unblock This Peer", func() { s.setBlocked(false) }),
-		),
-		widgets.NewMenu("&Status",
-			widgets.RadioItem("&Online", "presence", true, func() { s.setPresence(chat.PresenceOnline) }),
-			widgets.RadioItem("&Away", "presence", false, func() { s.setPresence(chat.PresenceAway) }),
-			widgets.RadioItem("&Busy", "presence", false, func() { s.setPresence(chat.PresenceBusy) }),
-		),
-		widgets.NewMenu("&Help",
-			widgets.Item("&Who Is Here", s.showPeers),
-			widgets.Item("&Keyboard Shortcuts", s.showKeys),
-			widgets.Item("&Security and Privacy", s.showSecurity),
-			widgets.Item("&Fingerprints", s.showFingerprints),
-			widgets.Sep(),
-			widgets.Item("&About", s.showAbout),
-		),
-	}
 }
 
 // ------------------------------------------------------------- the events
@@ -455,6 +454,7 @@ func (s *session) reloadMessages() {
 
 func (s *session) drawHeader() {
 	conv := s.currentConv()
+	s.drawConvTools(conv)
 	if conv == "" {
 		s.title.SetText("comms-chat-lan")
 		s.subtitle.SetText("Pick somebody on the left, or press Ctrl+N to join a room.")
@@ -508,10 +508,15 @@ func (s *session) typingNames(conv chat.ConversationID) string {
 	return strings.Join(names, ", ")
 }
 
+// drawStatus puts what the status bar used to say where it belongs now
+// (the window has no status bar since 2026-11-14, the owner): the
+// identity strip and the title bar's joined line say who and where, the
+// Who button's tip how many are here, and the problem strip whatever is
+// wrong, while it is.
 func (s *session) drawStatus() {
 	s.mu.Lock()
 	self, up, note := s.self, s.daemonUp, s.note
-	server, connected := s.server, s.connected
+	server, connected, serverIP := s.server, s.connected, s.serverIP
 	online := 0
 	for _, p := range s.peers {
 		if p.Presence.Valid() != chat.PresenceOffline {
@@ -521,32 +526,27 @@ func (s *session) drawStatus() {
 	total := len(s.peers)
 	s.mu.Unlock()
 
-	where := chat.WhereTo(chat.DaemonStatus{Server: server, Connected: connected}, up)
+	st := chat.DaemonStatus{Server: server, Connected: connected, ServerIP: serverIP}
+	// Presence matters while others can see it: connected.
+	where := chat.WhereTo(st, up)
+	if up && connected {
+		where = string(self.Presence.Valid()) + " · " + where
+	}
 	s.me.set(self, where)
-	// The window title carries the name too: two of these side by side are
-	// one entry each in the task bar, and "Chat" twice tells you nothing.
-	if title := self.Nick + " — comms-chat-lan"; s.win != nil && title != s.titled {
+	joined := chat.JoinedAs(self.Nick, st, up)
+	// The window title carries the joined line too: two of these side by
+	// side are one entry each in the task bar, and "Chat" twice tells you
+	// nothing.
+	if title := joined + " — comms-chat-lan"; s.win != nil && title != s.titled {
 		s.titled = title
 		s.win.SetTitle(title)
 	}
-
-	if !up {
-		s.status.SetParts("comms-chat-lan-clientd is not answering — reconnecting…", "", "")
-		return
-	}
-	who := fmt.Sprintf("%s — %s", self.Nick, self.Presence.Valid())
 	people := fmt.Sprintf("%d here of %d known", online, total)
 	if total == 0 {
 		people = "nobody else here yet"
 	}
-	third := "encrypted (TLS 1.3), keys pinned"
-	if note != "" {
-		third = note
-	}
-	if s.keyChangeShown() {
-		third = "the server's key changed: refused until you accept it"
-	}
-	s.status.SetParts(who, people, third)
+	s.drawTitle(joined, people)
+	s.drawProblem(problemText(up, connected, server, note, s.keyChangeShown()))
 }
 
 // drawOfferBar shows the accept/decline strip when a file is waiting for
@@ -781,11 +781,11 @@ func (s *session) promptJoinRoom() {
 		})
 	}
 	field.OnSubmit = func(string) { join() }
-	card := widgets.DialogCard("Join a room",
-		"Anyone on this network who joins a room of the same name is in it with you.\nThere is nobody to ask: the name is the room.",
+	lead := widgets.NewLabel("Anyone on this network who joins a room of the same name is in it with you.\nThere is nobody to ask: the name is the room.")
+	lead.Wrap = true
+	card := dialogCard("Join a room", widgets.NewColumn(lead, field).WithGap(10),
 		widgets.NewButton("Cancel", func() { s.closeOverlay(overlay) }),
 		widgets.NewButton("Join", join))
-	card.Content().Add(field)
 	overlay = widgets.NewOverlay(card)
 	overlay.Modal = true
 	overlay.InitialFocus = field
@@ -832,6 +832,16 @@ func (s *session) setBlocked(blocked bool) {
 		s.reloadConvs()
 		s.drawHeader()
 	})
+}
+
+// toggleBlocked is the header's Block / Unblock button: the open peer's
+// state turned over.
+func (s *session) toggleBlocked() {
+	peer := convPeer(s.currentConv())
+	s.mu.Lock()
+	blocked := s.peers[peer].Blocked
+	s.mu.Unlock()
+	s.setBlocked(!blocked)
 }
 
 func convPeer(c chat.ConversationID) chat.PeerID {
@@ -944,6 +954,16 @@ func (s *session) async(work func() (any, error), done func(any, error)) {
 		}
 		s.app.Post(func() { done(v, err) })
 	}()
+}
+
+// dialogCard is a dialog's card: title, body (which scrolls when the
+// window is too short for it), and the actions at its foot.
+func dialogCard(title string, body widget.Component, actions ...widget.Component) *widgets.Panel {
+	p := widgets.NewPanel(title, widgets.DialogContent(body, actions...))
+	p.Window = true
+	p.Raised = true
+	p.OnClose = func() { widget.DismissOverlay(p) }
+	return p
 }
 
 func (s *session) info(title, body string) { widgets.Info(s.root, title, body, nil) }

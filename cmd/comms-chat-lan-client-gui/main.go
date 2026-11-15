@@ -8,6 +8,10 @@
 //	COMMS_CHAT_LAN_SOCK=/tmp/chat.sock comms-chat-lan-client-gui
 //	GOFRAMEWORK_DESKTOP_UI_THEME=win95 comms-chat-lan-client-gui   # any desktop-ui theme pack
 //
+// The theme is the one every desktop-ui app shares, unless Settings ›
+// Appearance picked one for comms-chat-lan alone
+// (~/.config/comms-chat-lan/comms-chat-lan-client-gui-theme.json).
+//
 // Built on goframework.io's desktop-ui.
 package main
 
@@ -23,9 +27,9 @@ import (
 	"github.com/codemodify/comms-chat-lan/chatclientd"
 	"github.com/codemodify/comms-chat-lan/chatui"
 	ui "goframework.io/desktop-ui"
-	"goframework.io/desktop-ui/appicon"
 	_ "goframework.io/desktop-ui-platform-all" // Wayland and X11 (with the tray and notifications), Win32 or AppKit
 	_ "goframework.io/desktop-ui-themes-all"   // every look the person may have chosen
+	"goframework.io/desktop-ui/appicon"
 	"goframework.io/desktop-ui/platform"
 	"goframework.io/desktop-ui/style"
 	"goframework.io/graphics-fonts/goframeworkglyphs"
@@ -62,11 +66,25 @@ func main() {
 		socket = s
 	}
 
+	// The theme every desktop-ui app shares (look.json), or comms-chat-lan's
+	// own from Settings › Appearance (goframework R218): the application's
+	// level of the theme cascade, kept in a file of the program's own.
 	look := style.PreferredLook()
 	if *light {
 		look = style.WithTheme(look, style.ThemeLight)
 	}
-	a := ui.New(ui.Options{Look: look, Headless: *headless, WatchLook: true, AppID: "comms-chat-lan"})
+	themeFile := chatui.ThemeFile()
+	chatui.SetThemeFile(themeFile)
+	own, err := style.LoadThemeOverride(themeFile)
+	if err != nil {
+		log.Printf("comms-chat-lan-client-gui: %s: %v (the shared theme is used)", themeFile, err)
+	}
+	for _, name := range []string{style.LoadAppearance().Name, own.Pack} {
+		if note := style.MissingThemeNote(name); note != "" {
+			log.Print("comms-chat-lan-client-gui: " + note)
+		}
+	}
+	a := ui.New(ui.Options{Look: look, Theme: own, Headless: *headless, WatchLook: true, AppID: "comms-chat-lan"})
 	// the window icon: GoFramework Glyphs' speech bubble on a blue tile,
 	// the framework's own drawing (no upstream icon set, no notice)
 	a.SetIcon(appicon.GlyphRGB(goframeworkglyphs.Chat, 0x2f, 0x6f, 0xd0)...)
