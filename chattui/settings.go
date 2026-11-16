@@ -26,6 +26,9 @@ import (
 type Prefs struct {
 	// Theme is one of Themes' names; "" is the terminal's own colours.
 	Theme string `json:"theme,omitempty"`
+	// PaneHidden: the channels and users are hidden (the top bar's first
+	// button).
+	PaneHidden bool `json:"paneHidden,omitempty"`
 }
 
 // Theme is a theme the terminal offers.
@@ -180,7 +183,6 @@ func (u *UI) showSettings() {
 		}
 	}
 	panels := ui.Row(
-		iconButton(goframeworkglyphs.Users, "Who is here", open(u.showPeers)),
 		iconButton(goframeworkglyphs.Download, "Files", open(u.showTransfers)),
 		iconButton(goframeworkglyphs.Key, "Fingerprints", open(u.showFingerprints)),
 		iconButton(goframeworkglyphs.Info, "Status", open(u.showStatus)),

@@ -34,10 +34,13 @@ type UI struct {
 	app    *ui.App
 	client *chatclient.Client
 
-	root     ui.Widget
-	list     *widgets.List
-	pane     *transcript.Transcript
-	composer *text.TextArea
+	root                  ui.Widget
+	channelList, userList *widgets.List
+	nChannels             int // u.convs holds the channels, then the users
+	left                  *ui.Flex
+	paneBtn               *widgets.Button
+	pane                  *transcript.Transcript
+	composer              *text.TextArea
 	// typingLine is who is typing, over the composer, while they do (no
 	// header over the conversation: the owner, 2026-11-15).
 	typingLine *widgets.Label
@@ -114,14 +117,19 @@ func (u *UI) build() {
 	u.actions = ui.Row(u.leaveBtn, u.deleteBtn, u.blockBtn)
 	u.actions.SetGap(1)
 
-	u.list = widgets.NewList(0, u.paintConv)
-	u.list.SetBorder(true, "Conversations")
-	u.list.SetWidth(ui.Cells(listWidth))
-	u.list.OnSelect(func(i int) { u.selectIndex(i) })
-	u.list.OnActivate(func(i int) {
-		u.selectIndex(i)
-		u.composer.Focus()
-	})
+	// Channels over Users (the owner, 2026-11-15, as the window's): each
+	// list bordered with its name and scrolling on its own; the selected
+	// conversation's buttons under them.
+	u.channelList = widgets.NewList(0, func(p *ui.Painter, i int, st ui.Style) { u.paintConv(p, i, st) })
+	u.channelList.SetBorder(true, "Channels")
+	u.userList = widgets.NewList(0, func(p *ui.Painter, i int, st ui.Style) { u.paintConv(p, u.nChannels+i, st) })
+	u.userList.SetBorder(true, "Users")
+	u.channelList.OnSelect(func(i int) { u.selectIndex(i) })
+	u.userList.OnSelect(func(i int) { u.selectIndex(u.nChannels + i) })
+	u.channelList.OnActivate(func(i int) { u.selectIndex(i); u.composer.Focus() })
+	u.userList.OnActivate(func(i int) { u.selectIndex(u.nChannels + i); u.composer.Focus() })
+	u.paneBtn = iconButton(goframeworkglyphs.ArrowLeft, "Hide", func() { u.togglePane() })
+	u.paneBtn.SetFlat(true)
 
 	u.pane = transcript.New()
 	u.pane.SetBorder(true, "")
@@ -149,7 +157,7 @@ func (u *UI) build() {
 	u.settingsBtn = widgets.NewButton("", u.showSettings)
 	u.settingsBtn.SetIcon(ui.Glyph(string(goframeworkglyphs.Gear)))
 	u.settingsBtn.SetFlat(true)
-	top := ui.Row(u.joined, u.hint, u.settingsBtn)
+	top := ui.Row(u.paneBtn, u.joined, u.hint, u.settingsBtn)
 	u.problem = widgets.NewLabel("")
 	u.problem.SetTone(widgets.ToneWarning)
 	u.problem.SetTruncate(widgets.TruncateEnd)
@@ -157,9 +165,14 @@ func (u *UI) build() {
 
 	right := ui.Column(u.pane, u.typingLine, input)
 	right.SetWidth(ui.Fill(1))
-	u.list.SetHeight(ui.Fill(1))
-	left := ui.Column(u.list, u.actions)
+	u.channelList.SetHeight(ui.Fill(1))
+	u.userList.SetHeight(ui.Fill(1))
+	left := ui.Column(u.channelList, u.userList, u.actions)
 	left.SetWidth(ui.Cells(listWidth))
+	u.left = left
+	if p, _ := LoadPrefs(prefsFile); p.PaneHidden {
+		u.setPaneHidden(true, false)
+	}
 	body := ui.Row(left, right)
 	body.SetHeight(ui.Fill(1))
 	u.root = ui.Column(top, u.problem, body)
@@ -298,12 +311,20 @@ func removePeer(list []chat.PeerID, id chat.PeerID) []chat.PeerID {
 func (u *UI) moveSelection(delta int) {
 	u.mu.Lock()
 	n := len(u.convs)
+	at := -1
+	for i, c := range u.convs {
+		if c.ID == u.current {
+			at = i
+		}
+	}
 	u.mu.Unlock()
 	if n == 0 {
 		return
 	}
-	i := (u.list.Selected() + delta + n) % n
-	u.list.SetSelected(i)
+	i := 0
+	if at >= 0 {
+		i = (at + delta + n) % n
+	}
 	u.selectIndex(i)
 }
 
@@ -377,8 +398,6 @@ func (u *UI) submit(text string) {
 		u.self = out
 		u.mu.Unlock()
 		u.drawStatus()
-	case "/who":
-		u.showPeers()
 	case "/send":
 		if arg == "" {
 			u.warn("usage: /send <path to a file>")
@@ -585,7 +604,6 @@ Commands
   /leave [channel]  leave a channel (the current one by default); the others stay
   /delete [channel] delete a channel for everybody: everyone in it moves to #default
   /nick <name>      change the name the LAN sees
-  /who              the roster: who is here, and how
   /send <path>      offer a file to the peer in this conversation
   /accept [name]    accept the waiting file offer
   /decline [name]   refuse it
@@ -733,29 +751,91 @@ func (u *UI) reloadConvs() {
 		}
 	}
 
+	// Channels from clientd's conversations; Users every person known,
+	// connected first, then by name, with their conversation's unread
+	// count and last line.
+	var channels, users []chat.Conversation
+	byPeer := map[chat.PeerID]chat.Conversation{}
+	for _, c := range convs {
+		if c.Room != "" {
+			channels = append(channels, c)
+		} else {
+			byPeer[c.Peer] = c
+		}
+	}
+	for _, p := range peers {
+		c := byPeer[p.ID]
+		c.ID, c.Peer, c.Title, c.Connected = chat.DirectConv(p.ID), p.ID, p.DisplayName(), p.Connected
+		users = append(users, c)
+	}
+	sort.SliceStable(users, func(i, j int) bool {
+		if users[i].Connected != users[j].Connected {
+			return users[i].Connected
+		}
+		return users[i].Title < users[j].Title
+	})
+
 	u.mu.Lock()
-	u.convs = convs
+	u.convs = append(channels, users...)
+	u.nChannels = len(channels)
 	u.peerName = names
 	u.online = online
 	current := u.current
 	u.mu.Unlock()
 
-	// The selection is put back by conversation id rather than by index:
-	// the order changes whenever somebody speaks.
-	u.list.SetCount(len(convs))
-	selected := -1
-	for i, c := range convs {
-		if c.ID == current {
-			selected = i
-		}
-	}
-	if selected >= 0 {
-		u.list.SetSelected(selected)
-	} else if len(convs) > 0 && current == "" {
-		u.list.SetSelected(0)
+	u.channelList.SetCount(len(channels))
+	u.userList.SetCount(len(users))
+	if current == "" && len(channels) > 0 {
 		u.selectIndex(0)
 	}
-	u.list.Invalidate()
+	u.markSelected()
+}
+
+// markSelected puts each list's selection on the open conversation; the
+// other list's selection is not drawn (paintConv).
+func (u *UI) markSelected() {
+	u.mu.Lock()
+	at, n := -1, u.nChannels
+	for i, c := range u.convs {
+		if c.ID == u.current {
+			at = i
+		}
+	}
+	u.mu.Unlock()
+	switch {
+	case at >= 0 && at < n:
+		u.channelList.SetSelected(at)
+	case at >= n:
+		u.userList.SetSelected(at - n)
+	}
+	u.channelList.Invalidate()
+	u.userList.Invalidate()
+}
+
+// togglePane hides the left pane, or shows it again, and keeps it in the
+// terminal's settings file (the owner, 2026-11-15).
+// The cursor goes back to the composer, where it lives.
+func (u *UI) togglePane() {
+	u.setPaneHidden(!u.left.Hidden(), true)
+	u.composer.Focus()
+}
+
+func (u *UI) setPaneHidden(hidden, keep bool) {
+	u.left.SetHidden(hidden)
+	if hidden {
+		u.paneBtn.SetTitle("Show")
+		u.paneBtn.SetIcon(ui.Glyph(string(goframeworkglyphs.ArrowRight)))
+	} else {
+		u.paneBtn.SetTitle("Hide")
+		u.paneBtn.SetIcon(ui.Glyph(string(goframeworkglyphs.ArrowLeft)))
+	}
+	if keep {
+		p, _ := LoadPrefs(prefsFile)
+		p.PaneHidden = hidden
+		if err := SavePrefs(prefsFile, p); err != nil {
+			u.fail(err)
+		}
+	}
 }
 
 // paintConv draws a row of the conversation list: whether the peer is
@@ -769,8 +849,14 @@ func (u *UI) paintConv(painter *ui.Painter, i int, style ui.Style) {
 		return
 	}
 	c := u.convs[i]
+	open := c.ID == u.current
 	u.mu.Unlock()
 	theme := painter.Theme()
+	if !open {
+		// a list's selection is drawn on the open conversation alone: the
+		// other list's stays where it was, unlit
+		style = theme.Text
+	}
 	x := 1
 	mark, markStyle := "#", withGround(theme.Accent, style)
 	if c.Room == "" {
@@ -826,6 +912,7 @@ func (u *UI) selectIndex(i int) {
 	u.current = conv
 	u.mu.Unlock()
 
+	u.markSelected()
 	u.reloadMessages()
 	u.pane.SetSelected("")
 	u.pane.End()
@@ -843,7 +930,6 @@ func (u *UI) selectConv(id chat.ConversationID) {
 	for i, c := range u.convs {
 		if c.ID == id {
 			u.mu.Unlock()
-			u.list.SetSelected(i)
 			u.selectIndex(i)
 			return
 		}

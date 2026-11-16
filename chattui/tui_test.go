@@ -198,7 +198,7 @@ func TestTheTerminalUIDrawsOnASimulatedTerminal(t *testing.T) {
 
 	driver.Start(u.Root())
 	driver.App.Do(u.Start)
-	driver.Wait(shows(driver, "standup", "Conversations", "morning", "Ctrl+G keys and commands"))
+	driver.Wait(shows(driver, "standup", "Channels", "morning", "Ctrl+G keys and commands"))
 	driver.Wait(u.composer.Focused)
 	t.Logf("the first screen:\n%s", driver.Screen())
 
@@ -342,7 +342,7 @@ func TestSettingsFromTheTopBar(t *testing.T) {
 	t.Cleanup(func() { SetPrefsFile("") })
 	driver.Start(u.Root())
 	driver.App.Do(u.Start)
-	driver.Wait(shows(driver, "Conversations", "Ctrl+G keys and commands"))
+	driver.Wait(shows(driver, "Channels", "Ctrl+G keys and commands"))
 	if u.settingsBtn.Icon().IsZero() {
 		t.Fatal("the Settings button has no icon")
 	}
@@ -353,7 +353,7 @@ func TestSettingsFromTheTopBar(t *testing.T) {
 		close(done)
 	})
 	driver.Wait(closed(done))
-	driver.Wait(shows(driver, "Settings", "Nickname", "Theme", "Who is here"))
+	driver.Wait(shows(driver, "Settings", "Nickname", "Theme", "Fingerprints"))
 	t.Logf("Settings:\n%s", driver.Screen())
 
 	set := make(chan struct{})
@@ -447,4 +447,32 @@ func TestTheChannelsButtonsAndDelete(t *testing.T) {
 	if _, err := cli.Rooms(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Channels over Users (the owner, 2026-11-15, as the window's); the top
+// bar's first button hides the pane and it is kept; no /who.
+func TestTwoListsAndThePaneToggle(t *testing.T) {
+	u, cli, driver := newTestUI(t)
+	path := filepath.Join(t.TempDir(), "tui.json")
+	SetPrefsFile(path)
+	t.Cleanup(func() { SetPrefsFile("") })
+	driver.Start(u.Root())
+	driver.App.Do(u.Start)
+	driver.Wait(shows(driver, "Channels", "Users", "# default"))
+	done := make(chan struct{})
+	driver.App.Do(func() { u.paneBtn.Press(); close(done) })
+	driver.Wait(closed(done))
+	driver.Wait(func() bool { return !strings.Contains(driver.Screen(), "Users") })
+	if p, err := LoadPrefs(path); err != nil || !p.PaneHidden {
+		t.Fatalf("hiding the pane was not kept: %+v %v", p, err)
+	}
+	again := make(chan struct{})
+	driver.App.Do(func() { u.paneBtn.Press(); close(again) })
+	driver.Wait(closed(again))
+	driver.Wait(shows(driver, "Channels", "Users"))
+	u2 := make(chan struct{})
+	driver.App.Do(func() { u.submit("/who"); close(u2) })
+	driver.Wait(closed(u2))
+	driver.Wait(shows(driver, "no such command: /who"))
+	_ = cli
 }
