@@ -227,7 +227,7 @@ func TestSmoke(t *testing.T) {
 		bobTUI.waitFor(t, "joined line", smokeWait, "bob@"+server)
 	})
 	step(t, "bob's terminal UI: ana in his Users list, connected", func(t *testing.T) {
-		bobTUI.waitFor(t, "ana in Users", smokeWait, "• ana")
+		bobTUI.waitFor(t, "ana in Users, a filled (green) dot", smokeWait, "● ana")
 	})
 	step(t, "bob's terminal UI: /join the same room", func(t *testing.T) {
 		bobTUI.typeText(t, "/join lobby")
@@ -250,7 +250,7 @@ func TestSmoke(t *testing.T) {
 		anaTUI.save("room")
 	})
 	step(t, "the terminal's top bar names the open channel: nick@server:port/channel", func(t *testing.T) {
-		bobTUI.waitFor(t, "the title", smokeWait, "bob@"+server+"/lobby")
+		bobTUI.waitFor(t, "the title", smokeWait, "bob@"+server+"/#lobby")
 	})
 	step(t, "bob opens the conversation with ana", func(t *testing.T) {
 		for range 12 {
@@ -389,6 +389,7 @@ func TestSmoke(t *testing.T) {
 		anaTUI.typeText(t, "/send /etc/hostname")
 		anaTUI.send(t, keyEnter)
 		anaTUI.waitFor(t, "nobody to send to", smokeWait, "nobody else is connected")
+		anaTUI.waitFor(t, "bob gone, with a conversation: a hollow (gray) dot", smokeWait, "○ bob")
 		anaTUI.save("nobody")
 	})
 	step(t, "ana's terminal UI: Ctrl+C quits", func(t *testing.T) {

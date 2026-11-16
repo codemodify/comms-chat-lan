@@ -123,14 +123,14 @@ def smoke(s):
         s.wait("the title", lambda: "ana@127.0.0.1:47772" in gui.window()["caption"], seen=lambda: gui.window()["caption"])
         gui.dump("main")
         gui.shot("main")
-    with s.step("GUI: the title bar: the pane toggle at its start, New channel just before Settings, no Who is here"):
+    with s.step("GUI: the title bar's end: the pane toggle, New channel, Settings; no Who is here"):
         if gui.find("Who is here", exact=False):
             raise AssertionError("a Who is here button")
         toggle = gui.find("Hide the channels and users")[0]["box"]
         new = gui.find("New channel, or join one (Ctrl+N)")[0]["box"]
         settings = gui.find("Settings (Ctrl+,)")[0]["box"]
         width = gui.window()["client"][2]
-        if not (toggle[0] < width // 4 and width // 2 < new[0] < settings[0] and settings[0] - (new[0] + new[2]) < 24):
+        if not (width // 2 < toggle[0] < new[0] < settings[0] and new[0] - (toggle[0] + toggle[2]) < 24 and settings[0] - (new[0] + new[2]) < 24):
             raise AssertionError(f"the buttons' places: toggle {toggle}, new {new}, settings {settings}, width {width}")
     with s.step("GUI: two lists, Channels over Users"):
         channels, users = gui.find("Channels", "list"), gui.find("Users", "list")
@@ -171,12 +171,13 @@ def smoke(s):
         bob_page = s.browser().open(BOB_PAGE, 1200, 800, name="wui-bob")
         bob_page.wait("the joined line", "document.querySelector('#my-joined')?.textContent.includes('bob@127.0.0.1:47772')", timeout=15)
         bob_page.wait("#default in his list", f"!!{row_js('default')}")
-        bob_page.wait("ana in his Users, connected", "[...document.querySelectorAll('#users li .title')].some(t => t.textContent.includes('• ana'))")
+        bob_page.wait("ana in his Users, a green dot", "[...document.querySelectorAll('#users li .title')].some(t => t.textContent.includes('ana') && t.querySelector('.dot.here'))")
+        bob_page.wait("the page's title has the toggle just before Settings", "document.querySelector('#act-pane').nextElementSibling?.id === 'act-settings'")
         bob_page.wait("no header over the conversation", "!document.querySelector('.conv h1, .conv header, #title, #subtitle')")
     with s.step("TUI: bob's terminal UI opens on his clientd"):
         bob_tui = s.terminal("tui-bob", ["comms-chat-lan-client-tui", "--profile", "bob"], home=bob)
         s.wait("the title", lambda: "bob@127.0.0.1:47772" in bob_tui.screen_text(), timeout=15, seen=lambda: bob_tui.screen_text()[:300])
-        s.wait("Channels over Users, ana in them", lambda: all(w in bob_tui.screen_text() for w in ("Channels", "Users", "• ana")), timeout=10, seen=lambda: bob_tui.screen_text()[:400])
+        s.wait("Channels over Users, ana in them", lambda: all(w in bob_tui.screen_text() for w in ("Channels", "Users", "● ana")), timeout=10, seen=lambda: bob_tui.screen_text()[:400])
     with s.step("someone else on the server: attach is on (window and page)"):
         s.wait("the window's attach on", lambda: attach_enabled(gui), timeout=8)
         ana_page.wait("the page's attach on", "document.querySelector('#attach')?.disabled === false")
@@ -193,7 +194,7 @@ def smoke(s):
         s.wait("the name typed", lambda: any("lobby" in t for t in gui.texts()), timeout=8)
         gui.key("Return")
         ana_page.wait("the room in ana's page", "[...document.querySelectorAll('#channels li, #users li')].some(li => li.textContent.includes('lobby'))")
-        s.wait("the title names the channel", lambda: gui.window()["caption"].endswith("ana@127.0.0.1:47772/lobby"), timeout=8, seen=lambda: gui.window()["caption"])
+        s.wait("the title names the channel", lambda: gui.window()["caption"].endswith("ana@127.0.0.1:47772/#lobby"), timeout=8, seen=lambda: gui.window()["caption"])
         gui.shot("joined")
     with s.step("GUI: the pane hides (the conversation takes the width) and comes back"):
         gui.press("Hide the channels and users")
@@ -244,7 +245,7 @@ def smoke(s):
         bob_page.eval(f"document.querySelector('#file-path').value = {json.dumps(str(note))}; document.querySelector('#file-form').requestSubmit(); true")
         bob_page.shot("offered")
     with s.step("GUI: ana opens bob's conversation and accepts the file; it lands in her Downloads"):
-        s.wait("the offer in bob's line of the list", lambda: gui.find("bob   (", "list item", exact=False), timeout=10)
+        s.wait("the offer in bob's line of the list", lambda: gui.find(" unread", "list item", exact=False), timeout=10)
         select_item(s, gui, "bob")
         s.wait("the title names bob", lambda: gui.window()["caption"].endswith("ana@127.0.0.1:47772/bob"), timeout=8, seen=lambda: gui.window()["caption"])
         s.wait("the offer", lambda: gui.find("Accept the file") and "showing" in gui.find("Accept the file")[0]["states"], timeout=10)
@@ -296,7 +297,7 @@ def smoke(s):
         gui.key("Escape")
         s.wait("Settings closed", lambda: len(gui.windows()) == 1 and not gui.find("Nickname"), timeout=8)
     with s.step("GUI: the Users list has bob, connected, and his row's Block on hover"):
-        s.wait("bob connected in Users", lambda: gui.find("• bob", "list item", exact=False), timeout=8)
+        s.wait("bob connected in Users (a green dot)", lambda: gui.find("bob, connected", "list item", exact=False), timeout=8)
         x, y, w, h = gui.find("bob", "list item", exact=False)[0]["box"]
         s.pointer().move(gui.window()["client"][0] + x + 10, gui.window()["client"][1] + y + h // 2)
         s.wait("Block bob", lambda: gui.find("Block bob", exact=False), timeout=8)
@@ -308,6 +309,8 @@ def smoke(s):
         bob_clientd.stop()
         s.wait("the window's attach greyed", lambda: not attach_enabled(gui), timeout=15)
         ana_page.wait("the page's attach disabled", "document.querySelector('#attach')?.disabled === true", timeout=15)
+        s.wait("bob gray in ana's Users (not connected, a conversation)", lambda: gui.find("bob, not connected", "list item", exact=False), timeout=10)
+        ana_page.wait("bob's gray dot on ana's page", "[...document.querySelectorAll('#users li .title')].some(t => t.textContent.includes('bob') && t.querySelector('.dot.history'))", timeout=10)
         gui.shot("bob-gone")
     with s.step("TUI: Ctrl+C quits ana's terminal UI"):
         tui.key("c", mods=["ctrl"])
