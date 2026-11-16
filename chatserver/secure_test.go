@@ -89,7 +89,18 @@ func TestAClientsKeyIsPinnedAtItsFirstEnrolment(t *testing.T) {
 func TestAnotherKeyCannotSpeakAsAnEnrolledID(t *testing.T) {
 	tempHome(t)
 	srv := startServer(t)
-	enroll(t, srv, "alice", id('a'), 0).close()
+	// alice speaks before she leaves: one who never interacted is a
+	// stranger, forgotten with her key as she goes (forgetIfStranger), and
+	// her id is then anyone's. The impostor comes once her leaving is
+	// done, so the server has decided, whatever the timing.
+	alice := enroll(t, srv, "alice", id('a'), 0, "default")
+	alice.send(chatwire.Frame{Type: chatwire.FrameMsg, ID: "a0", Conv: chat.RoomConv("default"), Body: "hello"})
+	alice.waitForBody("hello")
+	alice.close()
+	waitUntil(t, "alice gone", func() bool { return srv.Clients() == 0 })
+	if p, ok := srv.Store.Peer(id('a')); !ok || !p.Spoke {
+		t.Fatalf("alice after she spoke and left: %+v %v", p, ok)
+	}
 
 	impostor, err := pinned.NewIdentity(string(id('a')))
 	if err != nil {
