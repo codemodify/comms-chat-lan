@@ -454,7 +454,10 @@ function rowActions(c: Conversation): HTMLElement {
 	const add = (cls: string, icon: string, label: string, act: () => void, tip = label) => {
 		const b = iconButton(icon, label, act, false, tip);
 		b.classList.add("quiet", cls);
-		b.addEventListener("click", (event) => event.stopPropagation(), { capture: true });
+		// After the button's own: stopped in the capture phase, the event
+		// never reached the button's bubble-phase listener (the DOM skips a
+		// target's bubble listeners once propagation is stopped).
+		b.addEventListener("click", (event) => event.stopPropagation());
 		box.append(b);
 	};
 	if (c.room) {
