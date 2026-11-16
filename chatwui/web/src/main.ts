@@ -257,7 +257,7 @@ function whereTo(): string {
 // where the messages go.
 function joinedAt(): string {
 	if (up && status?.connected && status.serverAddr) {
-		const where = current.startsWith("room:") ? current.slice(5)
+		const where = current.startsWith("room:") ? "#" + current.slice(5)
 			: current ? (peer(peerOfConv(current))?.nick || "") : "";
 		return "@" + status.serverAddr + (where ? "/" + where : "");
 	}
@@ -390,7 +390,16 @@ function drawTitle(): void {
 
 function convTitle(c: Conversation): string {
 	if (c.room) return "# " + c.room;
-	return c.connected ? `• ${c.title}` : c.title;
+	return c.title;
+}
+
+// userStatus is a user's mark (the owner, 2026-11-16): "here" (connected
+// now: a green dot), "history" (not, but a conversation here: a gray
+// ring), "" (neither: no dot).
+function userStatus(c: Conversation): string {
+	if (c.room) return "";
+	if (c.connected) return "here";
+	return c.last ? "history" : "";
 }
 
 function convSubtitle(c: Conversation): string {
@@ -442,6 +451,15 @@ function drawList(list: HTMLElement, rows: Conversation[]): void {
 			const title = document.createElement("span");
 			title.className = "title";
 			title.textContent = convTitle(c);
+			const status = userStatus(c);
+			if (status) {
+				const dot = document.createElement("span");
+				dot.className = "dot " + status;
+				dot.setAttribute("role", "img");
+				dot.setAttribute("aria-label", status === "here" ? "connected" : "not connected");
+				dot.title = status === "here" ? "Connected now" : "Not connected; you have a conversation";
+				title.prepend(dot);
+			}
 			item.append(title);
 			// the row's end: a channel's member count, the unread count, and
 			// the row's own buttons (on hover, and on the selected row)

@@ -745,8 +745,13 @@ func TestThePageHasChannelsAndUsersAndAPaneToggle(t *testing.T) {
 	if strings.Index(text, `id="channels"`) > strings.Index(text, `id="users"`) {
 		t.Error("Users above Channels")
 	}
-	if strings.Index(text, `id="act-pane"`) > strings.Index(text, `id="me"`) {
-		t.Error("the pane's toggle is not at the top bar's start")
+	// at the top bar's right, just before Settings (the owner, 2026-11-16)
+	if pane, settings := strings.Index(text, `id="act-pane"`), strings.Index(text, `id="act-settings"`); pane < strings.Index(text, `id="me"`) || pane > settings {
+		t.Error("the pane's toggle is not just before Settings")
+	}
+	// a user's status dots, colours for light and dark
+	if !strings.Contains(text, `.dot.here { background: var(--here); }`) || strings.Count(text, "--here:") != 3 || !strings.Contains(code, `"dot "+`) {
+		t.Error("no status dots, or no --here for every theme")
 	}
 	for _, gone := range []string{`id="convs"`, `id="act-who"`, `id="dlg-who"`, `Alt+W`} {
 		if strings.Contains(text, gone) || strings.Contains(code, gone) {

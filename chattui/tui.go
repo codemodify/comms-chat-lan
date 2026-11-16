@@ -157,7 +157,7 @@ func (u *UI) build() {
 	u.settingsBtn = widgets.NewButton("", u.showSettings)
 	u.settingsBtn.SetIcon(ui.Glyph(string(goframeworkglyphs.Gear)))
 	u.settingsBtn.SetFlat(true)
-	top := ui.Row(u.paneBtn, u.joined, u.hint, u.settingsBtn)
+	top := ui.Row(u.joined, u.hint, u.paneBtn, u.settingsBtn) // the toggle before Settings (2026-11-16)
 	u.problem = widgets.NewLabel("")
 	u.problem.SetTone(widgets.ToneWarning)
 	u.problem.SetTruncate(widgets.TruncateEnd)
@@ -860,10 +860,16 @@ func (u *UI) paintConv(painter *ui.Painter, i int, style ui.Style) {
 	x := 1
 	mark, markStyle := "#", withGround(theme.Accent, style)
 	if c.Room == "" {
-		mark = "•"
-		markStyle = withGround(theme.Muted, style)
-		if c.Connected {
-			markStyle = withGround(theme.Success, style)
+		// a user (the owner, 2026-11-16): ● green when connected now, ○
+		// gray when not but with a conversation here, nothing otherwise;
+		// the shapes differ too, for a terminal without colours
+		switch {
+		case c.Connected:
+			mark, markStyle = "●", withGround(theme.Success, style)
+		case c.Last != "":
+			mark, markStyle = "○", withGround(theme.Muted, style)
+		default:
+			mark = " "
 		}
 	}
 	x += painter.Text(x, 0, mark+" ", markStyle)
@@ -1150,7 +1156,7 @@ func (u *UI) drawStatus() {
 	// nick@server:port/where, as the window's title (the owner, 2026-11-15)
 	where := ""
 	if conv := u.currentConv(); conv.IsRoom() {
-		where = conv.Room()
+		where = "#" + conv.Room()
 	} else if peer := chat.ConvPeer(conv); peer != "" {
 		u.mu.Lock()
 		where = u.peerName[peer]
