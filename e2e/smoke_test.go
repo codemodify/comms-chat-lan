@@ -28,6 +28,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chatclient"
 	"goframework.io/app-plugin/apptest"
 )
@@ -63,7 +64,8 @@ func listening(t *testing.T, address string) {
 	}
 }
 
-// person is one person's machine: their folders, clientd and its socket.
+// person is one person: a profile of their own (--profile) in a home
+// they may share with another, its clientd and socket.
 type person struct {
 	nick     string
 	places   *apptest.Places
@@ -73,10 +75,11 @@ type person struct {
 	daemon   *apptest.Process
 }
 
-func newPerson(t *testing.T, nick string) *person {
-	made := &person{nick: nick, places: apptest.NewPlaces(t), web: apptest.Address(t), wui: apptest.Address(t)}
-	made.socket = filepath.Join(made.places.Runtime, "comms-chat-lan-clientd.sock")
-	os.MkdirAll(filepath.Join(made.places.Home, "Downloads"), 0o700)
+func newPerson(t *testing.T, nick string, places *apptest.Places) *person {
+	made := &person{nick: nick, places: places, web: apptest.Address(t), wui: apptest.Address(t)}
+	// the profile's own socket, where clientd and the UIs find it by --profile
+	made.socket = filepath.Join(places.Runtime, "comms-chat-lan-"+nick, "comms-chat-lan-clientd.sock")
+	os.MkdirAll(filepath.Join(places.Home, "Downloads"), 0o700)
 	return made
 }
 
@@ -89,12 +92,15 @@ func TestSmoke(t *testing.T) {
 	guiBinary := apptest.Build(t, "../cmd/comms-chat-lan-client-gui")
 	server := apptest.Address(t)
 	serverPlaces := apptest.NewPlaces(t)
-	ana, bob := newPerson(t, "ana"), newPerson(t, "bob")
+	// ana and bob are two profiles side by side in one home (the owner,
+	// 2026-11-15): ~/.data/comms-chat-lan/ana and .../bob
+	home := apptest.NewPlaces(t)
+	ana, bob := newPerson(t, "ana", home), newPerson(t, "bob", home)
 	var anaTUI, bobTUI *tty
 
 	startClientd := func(p *person) {
 		p.daemon = apptest.Start(top, clientdBinary, apptest.Options{Env: p.places.Environ(), Args: []string{
-			"--server", server, "--no-discovery", "--nick", p.nick, "--socket", p.socket, "--web", "ws://" + p.web + "/clients", "--wui", p.wui}})
+			"--profile", p.nick, "--server", server, "--no-discovery", "--nick", p.nick, "--web", "ws://" + p.web + "/clients", "--wui", p.wui}})
 		client, err := chatclient.DialWait(p.socket, 10*time.Second)
 		if err != nil {
 			top.Fatalf("%s's clientd: %v", p.nick, err)
@@ -125,8 +131,42 @@ func TestSmoke(t *testing.T) {
 		startClientd(ana)
 		connected(t, ana)
 	})
+	step(t, "an old install's data moves into the default profile", func(t *testing.T) {
+		old := apptest.NewPlaces(t)
+		root := filepath.Join(old.Home, ".data", "comms-chat-lan")
+		os.MkdirAll(filepath.Join(root, "history"), 0o700)
+		os.WriteFile(filepath.Join(root, "identity.json"), []byte(`{"id":"0123456789abcdef0123456789abcdef","nick":"carol"}`), 0o600)
+		os.WriteFile(filepath.Join(root, "history", "room_x.ndjson"), []byte("{}\n"), 0o600)
+		carol := apptest.Start(t, clientdBinary, apptest.Options{Env: old.Environ(), Args: []string{"--server", server, "--no-discovery", "--web", "off"}})
+		client, err := chatclient.DialWait(filepath.Join(old.Runtime, "comms-chat-lan-clientd.sock"), 10*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer client.Close()
+		if id, err := client.Identity(); err != nil || id.Nick != "carol" {
+			t.Fatalf("the identity after the move: %+v %v", id, err)
+		}
+		for _, moved := range []string{"default/identity.json", "default/history/room_x.ndjson"} {
+			if _, err := os.Stat(filepath.Join(root, moved)); err != nil {
+				t.Fatalf("%s: %v", moved, err)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(root, "identity.json")); !os.IsNotExist(err) {
+			t.Fatalf("identity.json is still at the top: %v", err)
+		}
+		carol.Stop()
+	})
+	step(t, "ana starts in #default (every new user does)", func(t *testing.T) {
+		rooms, err := ana.client.Rooms()
+		if err != nil || len(rooms) == 0 || rooms[0].Room != "default" {
+			t.Fatalf("ana's channels: %v %v", rooms, err)
+		}
+		if _, err := os.Stat(filepath.Join(home.Home, ".data", "comms-chat-lan", "ana", "identity.json")); err != nil {
+			t.Fatalf("ana's profile folder: %v", err)
+		}
+	})
 	step(t, "ana's terminal UI shows its main screen", func(t *testing.T) {
-		anaTUI = startTTY(top, "tui-ana", tuiBinary, ana.places.Environ(), "--socket", ana.socket)
+		anaTUI = startTTY(top, "tui-ana", tuiBinary, ana.places.Environ(), "--profile", "ana")
 		anaTUI.waitFor(t, "joined line", smokeWait, "ana @ 127.0.0.1")
 		anaTUI.save("main")
 	})
@@ -138,6 +178,16 @@ func TestSmoke(t *testing.T) {
 		anaTUI.save("settings")
 		anaTUI.send(t, keyEscape)
 		anaTUI.waitUntil(t, "Settings closed", smokeWait, func(screen string) bool { return !strings.Contains(screen, "Settings — Escape cancels") })
+	})
+	step(t, "ana's terminal UI: Ctrl+N asks for the Channel Name and nothing else", func(t *testing.T) {
+		anaTUI.send(t, ctrl('n'))
+		anaTUI.waitFor(t, "the prompt", smokeWait, "Channel Name")
+		if strings.Contains(anaTUI.text(), "Anyone on this network") {
+			t.Fatal("explanations in the new-channel prompt")
+		}
+		anaTUI.save("new-channel")
+		anaTUI.send(t, keyEscape)
+		anaTUI.waitUntil(t, "the prompt closed", smokeWait, func(screen string) bool { return !strings.Contains(screen, "Channel Name") })
 	})
 	step(t, "ana's terminal UI: /join a room", func(t *testing.T) {
 		anaTUI.typeText(t, "/join lobby")
@@ -165,13 +215,16 @@ func TestSmoke(t *testing.T) {
 		connected(t, bob)
 	})
 	step(t, "bob's terminal UI shows its main screen", func(t *testing.T) {
-		bobTUI = startTTY(top, "tui-bob", tuiBinary, bob.places.Environ(), "--socket", bob.socket)
+		bobTUI = startTTY(top, "tui-bob", tuiBinary, bob.places.Environ(), "--profile", "bob")
 		bobTUI.waitFor(t, "joined line", smokeWait, "bob @ 127.0.0.1")
 	})
 	step(t, "bob's terminal UI: /join the same room", func(t *testing.T) {
 		bobTUI.typeText(t, "/join lobby")
 		bobTUI.send(t, keyEnter)
-		bobTUI.waitFor(t, "the room with two people", smokeWait, "#lobby", "2 here")
+		bobTUI.waitFor(t, "the channel with two people, its buttons", smokeWait, "# lobby  2", "Leave", "Delete")
+		if strings.Contains(bobTUI.text(), "2 here") {
+			t.Fatal("a header line over the conversation")
+		}
 		bobTUI.save("room")
 	})
 	step(t, "ana writes in the room, bob reads it", func(t *testing.T) {
@@ -220,9 +273,49 @@ func TestSmoke(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 		}
 	})
+	step(t, "bob deletes #lobby: both are moved into #default", func(t *testing.T) {
+		bobTUI.typeText(t, "/delete lobby")
+		bobTUI.send(t, keyEnter)
+		bobTUI.waitFor(t, "the question", smokeWait, "Delete #lobby?", "Everyone in it moves to #default.")
+		bobTUI.save("delete")
+		bobTUI.send(t, keyTab) // from Cancel, the default, to Delete
+		bobTUI.send(t, keyEnter)
+		for _, p := range []*person{ana, bob} {
+			deadline := time.Now().Add(smokeWait)
+			for {
+				rooms, err := p.client.Rooms()
+				names := []string{}
+				for _, r := range rooms {
+					names = append(names, r.Room)
+				}
+				if err == nil && strings.Join(names, ",") == "default" {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("%s's channels after the delete: %v %v", p.nick, names, err)
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+		}
+		deadline := time.Now().Add(smokeWait)
+		for {
+			msgs, err := ana.client.Messages(chat.RoomConv("default"), 0)
+			said := false
+			for _, m := range msgs {
+				said = said || strings.Contains(m.Body, "deleted #lobby")
+			}
+			if said {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no note in ana's #default: %v %v", msgs, err)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	})
 	step(t, "ana's web UI serves its page, sign-in off", func(t *testing.T) {
 		apptest.Start(top, wuiBinary, apptest.Options{Env: ana.places.Environ(), Args: []string{
-			"--listen", ana.wui, "--daemon", "ws://" + ana.web + "/clients", "--socket", ana.socket}})
+			"--profile", "ana", "--listen", ana.wui, "--daemon", "ws://" + ana.web + "/clients"}})
 		listening(t, ana.wui)
 		response, err := http.Get("http://" + ana.wui + "/")
 		if err != nil {
@@ -249,7 +342,7 @@ func TestSmoke(t *testing.T) {
 		picture := filepath.Join(folder, "gui.png")
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		command := exec.CommandContext(ctx, guiBinary, "-headless", "-socket", ana.socket, "-png", picture)
+		command := exec.CommandContext(ctx, guiBinary, "-headless", "-profile", "ana", "-png", picture)
 		command.Env = ana.places.Environ()
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("%v\n%s", err, output)
@@ -288,12 +381,10 @@ func TestSmoke(t *testing.T) {
 	})
 }
 
-// onPeer reports whether the terminal UI's conversation header names peer.
+// onPeer reports whether the terminal UI has a peer's conversation open:
+// its button under the list is Block (a channel's are Leave and Delete;
+// there is no header naming it). Each smoke person has one peer.
 func onPeer(screen *tty, peer string) bool {
-	for _, line := range screen.screen.Screen() {
-		if strings.Contains(line, "─ "+peer+" ") || strings.Contains(line, "┤ "+peer+" ") {
-			return true
-		}
-	}
-	return false
+	text := screen.text()
+	return (strings.Contains(text, "Block") || strings.Contains(text, "Unblock")) && !strings.Contains(text, "Delete") && strings.Contains(text, peer)
 }

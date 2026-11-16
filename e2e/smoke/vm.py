@@ -1,7 +1,8 @@
 """comms-chat-lan's smoke in the desktop VM, run by goframework's
 tools/pretry.py (its docstring says what `s` gives): a server and two
 people on the loopback interface (--server, --no-discovery: no beacon),
-each with a home and a clientd of their own. ana uses the desktop UI, the
+two profiles side by side in one home (--profile ana, --profile bob), each
+with its clientd, socket and web ports. ana uses the desktop UI, the
 terminal UI and the web page; bob his web page and his terminal UI. What
 one person does is checked where the other reads it. Every GUI picture
 checks the window fits the screen and keeps its first size.
@@ -12,8 +13,24 @@ checks the window fits the screen and keeps its first size.
 import json
 
 SERVER = "127.0.0.1:47772"
-ANA_PAGE, BOB_PAGE = "http://127.0.0.1:47775/", "http://127.0.0.1:47785/"
 ATTACH = "Send a file to the peer in this conversation (Ctrl+O)"
+
+
+def ports(profile):
+    """A profile's clientd WebSocket and page ports, as chat.WebPorts
+    makes them: an FNV-1a hash of the name into pairs from 49152."""
+    if profile == "default":
+        return 47774, 47775
+    h = 0x811C9DC5
+    for byte in profile.encode():
+        h = ((h ^ byte) * 0x01000193) & 0xFFFFFFFF
+    base = 49152 + (h % 4096) * 2
+    return base, base + 1
+
+
+ANA_WS, ANA_WUI = ports("ana")
+BOB_WS, BOB_WUI = ports("bob")
+ANA_PAGE, BOB_PAGE = f"http://127.0.0.1:{ANA_WUI}/", f"http://127.0.0.1:{BOB_WUI}/"
 
 
 def attach_enabled(gui):
@@ -72,10 +89,14 @@ def page_join(page, room):
     page.eval(f"document.querySelector('#join-name').value = {json.dumps(room)}; document.querySelector('#join-form').requestSubmit(); true")
 
 
+def row_js(title):
+    return f"[...document.querySelectorAll('#convs li')].find(li => li.querySelector('.title')?.textContent.includes({json.dumps(title)}))"
+
+
 def page_select(page, title):
-    page.wait(f"{title!r} in the list", f"[...document.querySelectorAll('#convs li')].some(li => li.querySelector('.title')?.textContent.includes({json.dumps(title)}))")
-    page.eval(f"[...document.querySelectorAll('#convs li')].find(li => li.querySelector('.title')?.textContent.includes({json.dumps(title)})).click(); true")
-    page.wait(f"{title!r} open", f"document.querySelector('#title')?.textContent.includes({json.dumps(title)})")
+    page.wait(f"{title!r} in the list", f"!!{row_js(title)}")
+    page.eval(f"{row_js(title)}.click(); true")
+    page.wait(f"{title!r} open", f"{row_js(title)}?.getAttribute('aria-selected') === 'true'")
 
 
 def page_write(page, text):
@@ -85,7 +106,8 @@ def page_write(page, text):
 
 
 def smoke(s):
-    server_home, ana, bob = s.home("server", runtime=True), s.home("ana"), s.home("bob", runtime=True)
+    server_home, people = s.home("server", runtime=True), s.home("people")
+    ana = bob = people
     gui = tui = bob_tui = ana_page = bob_page = None
     bob_clientd = None
     client = ["--server", SERVER, "--no-discovery"]
@@ -94,20 +116,24 @@ def smoke(s):
         s.program("server", "comms-chat-lan-server", ["--no-discovery", "--name", "smoke"], home=server_home)
         s.wait_port(47772)
     with s.step("ana's clientd connects to the server", critical=True):
-        s.program("clientd-ana", "comms-chat-lan-clientd", client + ["--nick", "ana"], home=ana)
-        s.wait_port(47774)
+        s.program("clientd-ana", "comms-chat-lan-clientd", client + ["--profile", "ana", "--nick", "ana"], home=ana)
+        s.wait_port(ANA_WS)
     with s.step("GUI: ana's window opens, its title says who joined where", critical=True):
-        gui = s.gui("gui-ana", "comms-chat-lan-client-gui", home=ana)
+        gui = s.gui("gui-ana", "comms-chat-lan-client-gui", ["-profile", "ana"], home=ana)
         s.wait("the joined line", lambda: "ana @ 127.0.0.1" in gui.window()["caption"], seen=lambda: gui.window()["caption"])
         gui.dump("main")
         gui.shot("main")
+    with s.step("GUI: no header over the conversation; ana starts in #default"):
+        s.wait("#default in the list", lambda: gui.find("# default", "list item", exact=False), timeout=8)
+        if gui.find("in the room", exact=False) or gui.find("Pick somebody", exact=False):
+            raise AssertionError("a header over the conversation")
     with s.step("TUI: ana's terminal UI opens, its top bar says who joined where"):
-        tui = s.terminal("tui-ana", ["comms-chat-lan-client-tui"], home=ana)
+        tui = s.terminal("tui-ana", ["comms-chat-lan-client-tui", "--profile", "ana"], home=ana)
         s.wait("the joined line", lambda: "ana @ 127.0.0.1" in tui.screen_text(), timeout=15, seen=lambda: tui.screen_text()[:300])
         tui.shot("main")
     with s.step("web: ana's page opens, sign-in off, its top bar says who joined where"):
-        s.program("wui-ana", "comms-chat-lan-client-wui", home=ana)
-        s.wait_port(47775)
+        s.program("wui-ana", "comms-chat-lan-client-wui", ["--profile", "ana"], home=ana)
+        s.wait_port(ANA_WUI)
         ana_page = s.browser().open(ANA_PAGE, 1200, 800, name="wui-ana")
         ana_page.wait("the joined line", "document.querySelector('#my-joined')?.textContent.includes('ana @ 127.0.0.1')", timeout=15)
         ana_page.shot("main")
@@ -117,32 +143,36 @@ def smoke(s):
         gui.shot("alone")
 
     with s.step("bob's clientd connects", critical=True):
-        bob_clientd = s.program("clientd-bob", "comms-chat-lan-clientd",
-                                client + ["--nick", "bob", "--web", "ws://127.0.0.1:47784/clients", "--wui", "127.0.0.1:47785"], home=bob)
-        s.wait_port(47784)
-    with s.step("web: bob's page opens"):
-        s.program("wui-bob", "comms-chat-lan-client-wui", ["--listen", "127.0.0.1:47785", "--daemon", "ws://127.0.0.1:47784/clients"], home=bob)
-        s.wait_port(47785)
+        bob_clientd = s.program("clientd-bob", "comms-chat-lan-clientd", client + ["--profile", "bob", "--nick", "bob"], home=bob)
+        s.wait_port(BOB_WS)
+    with s.step("web: bob's page opens (his profile beside ana's), he starts in #default"):
+        s.program("wui-bob", "comms-chat-lan-client-wui", ["--profile", "bob"], home=bob)
+        s.wait_port(BOB_WUI)
         bob_page = s.browser().open(BOB_PAGE, 1200, 800, name="wui-bob")
         bob_page.wait("the joined line", "document.querySelector('#my-joined')?.textContent.includes('bob @ 127.0.0.1')", timeout=15)
+        bob_page.wait("#default in his list", f"!!{row_js('default')}")
+        bob_page.wait("no header over the conversation", "!document.querySelector('.conv h1, .conv header, #title, #subtitle')")
     with s.step("TUI: bob's terminal UI opens on his clientd"):
-        bob_tui = s.terminal("tui-bob", ["comms-chat-lan-client-tui", "--socket", str(bob.runtime / "comms-chat-lan-clientd.sock")], home=bob)
+        bob_tui = s.terminal("tui-bob", ["comms-chat-lan-client-tui", "--profile", "bob"], home=bob)
         s.wait("the joined line", lambda: "bob @ 127.0.0.1" in bob_tui.screen_text(), timeout=15, seen=lambda: bob_tui.screen_text()[:300])
     with s.step("someone else on the server: attach is on (window and page)"):
         s.wait("the window's attach on", lambda: attach_enabled(gui), timeout=8)
         ana_page.wait("the page's attach on", "document.querySelector('#attach')?.disabled === false")
 
-    with s.step("GUI: ana joins a room (Ctrl+N, its name, Return)"):
+    with s.step("GUI: ana makes a channel (Ctrl+N: Channel Name, nothing else; its name, Return)"):
         gui.key("n", mods=["ctrl"])
-        s.wait("the room name field", lambda: gui.find("Room name"), timeout=8)
+        s.wait("the channel name field", lambda: gui.find("Channel name"), timeout=8)
+        gui.shot("new-channel", window="all")
+        if gui.find("Anyone on this network", exact=False):
+            raise AssertionError("explanations in the new-channel dialog")
         gui.type("lobby")
         gui.key("Return")
         ana_page.wait("the room in ana's page", "[...document.querySelectorAll('#convs li')].some(li => li.textContent.includes('lobby'))")
         gui.shot("joined")
-    with s.step("web: bob joins the same room; it has two people"):
+    with s.step("web: bob joins the same channel; its row says two"):
         page_join(bob_page, "lobby")
-        bob_page.wait("the room open", "document.querySelector('#title')?.textContent.includes('lobby')")
-        bob_page.wait("two in the room", "document.querySelector('#room-count')?.textContent.includes('2')")
+        bob_page.wait("the channel open", f"{row_js('lobby')}?.getAttribute('aria-selected') === 'true'")
+        bob_page.wait("two in the channel", f"{row_js('lobby')}?.querySelector('.count')?.textContent.includes('2')")
         bob_page.shot("room")
     with s.step("GUI: ana writes in the room, bob's page shows it"):
         click_node(gui, "Message")
@@ -189,6 +219,25 @@ def smoke(s):
         gui.press("Accept the file")
         landed = ana.folder / "Downloads" / "note.txt"
         s.wait("the file in ana's Downloads", lambda: landed.exists() and landed.read_text() == "a small file from bob\n", timeout=10)
+    with s.step("GUI: hovering #lobby's row shows its Leave and Delete; #default has no Delete"):
+        click_node(gui, "lobby", exact=False, role="list item")
+        x, y, w, h = gui.find("lobby", "list item", exact=False)[0]["box"]
+        s.pointer().move(gui.window()["client"][0] + x + 10, gui.window()["client"][1] + y + h // 2)
+        s.wait("Leave and Delete", lambda: gui.find("Leave #lobby") and gui.find("Delete #lobby", exact=False), timeout=8)
+        gui.shot("hover")
+        dx, dy, dw, dh = gui.find("default", "list item", exact=False)[0]["box"]
+        s.pointer().move(gui.window()["client"][0] + dx + 10, gui.window()["client"][1] + dy + dh // 2)
+        s.wait("Leave #default alone", lambda: gui.find("Leave #default") and not gui.find("Delete #default", exact=False), timeout=8)
+    with s.step("web: bob deletes #lobby from its row; both are moved into #default"):
+        bob_page.eval(f"{row_js('lobby')}.querySelector('.row-delete').click(); true")
+        bob_page.wait("the question", "document.querySelector('#dlg-delete')?.open === true")
+        bob_page.shot("delete")
+        bob_page.click("#delete-confirm")
+        bob_page.wait("lobby gone from bob's list", f"!{row_js('lobby')}")
+        ana_page.wait("lobby gone from ana's page", f"!{row_js('lobby')}", timeout=10)
+        s.wait("lobby gone from ana's window", lambda: not gui.find("lobby", "list item", exact=False), timeout=10)
+        s.wait("#default in ana's window", lambda: gui.find("default", "list item", exact=False), timeout=8)
+        gui.shot("deleted")
     with s.step("GUI: Ctrl+, opens Settings, Escape closes it"):
         gui.key("comma", mods=["ctrl"])
         s.wait("Settings shown", lambda: len(gui.windows()) > 1 or gui.find("Nickname"), timeout=8)
