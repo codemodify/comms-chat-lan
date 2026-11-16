@@ -193,6 +193,15 @@ func TestSmoke(t *testing.T) {
 		anaTUI.send(t, "\x1b[119;3u")
 		anaTUI.waitFor(t, "Alt+W showed it", smokeWait, "Channels", "Users")
 	})
+	step(t, "ana's terminal UI: New channel's + is in the Channels header", func(t *testing.T) {
+		found := false
+		for _, line := range anaTUI.screen.Screen() {
+			found = found || (strings.Contains(line, "Channels") && strings.Contains(line, "New"))
+		}
+		if !found {
+			t.Fatalf("no + New on the Channels header line:\n%s", anaTUI.text())
+		}
+	})
 	step(t, "ana's terminal UI: Ctrl+N asks for the Channel Name and nothing else", func(t *testing.T) {
 		anaTUI.send(t, ctrl('n'))
 		anaTUI.waitFor(t, "the prompt", smokeWait, "Channel Name")
@@ -377,9 +386,39 @@ func TestSmoke(t *testing.T) {
 			os.WriteFile(filepath.Join(out, "gui-ana-headless.png"), data, 0o644)
 		}
 	})
-	step(t, "bob quits; ana's /send says nobody else is connected", func(t *testing.T) {
+	step(t, "a stranger comes and goes: carol is listed while here, and forgotten once she leaves without a word", func(t *testing.T) {
+		carol := newPerson(t, "carol", home)
+		startClientd(carol)
+		connected(t, carol)
+		anaTUI.waitFor(t, "carol in ana's Users", smokeWait, "● carol")
+		carol.client.Close() // her only front end: clientd leaves the server
+		anaTUI.waitUntil(t, "carol gone from ana's Users", smokeWait, func(screen string) bool { return !strings.Contains(screen, "carol") })
+		deadline := time.Now().Add(smokeWait)
+		for {
+			peers, err := ana.client.Peers()
+			forgotten := err == nil
+			for _, p := range peers {
+				forgotten = forgotten && p.Nick != "carol"
+			}
+			if forgotten {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("carol is still in ana's roster: %v %v", peers, err)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	})
+	step(t, "bob quits his front ends, his clientd running: gray in ana's Users within seconds", func(t *testing.T) {
 		bobTUI.quit(t, ctrl('c'))
+		start := time.Now()
 		bob.client.Close()
+		anaTUI.waitFor(t, "bob gray", smokeWait, "○ bob")
+		if took := time.Since(start); took > 6*time.Second {
+			t.Fatalf("bob went gray after %v", took)
+		}
+	})
+	step(t, "bob's clientd stops; ana's /send says nobody else is connected", func(t *testing.T) {
 		if err := bob.daemon.Stop(); err != nil {
 			t.Fatalf("bob's clientd: %v", err)
 		}

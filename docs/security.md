@@ -51,7 +51,7 @@ front end showed, and a key changed again meanwhile is refused.
 
 Plaintext peers are refused: a client or server of an older build, or
 anything else speaking in the clear, fails the handshake (protocol
-version 5; versions 1 to 4 are gone). Anyone enrolled may delete a channel
+version 6; versions 1 to 5 are gone). Anyone enrolled may delete a channel
 (there are no owners); everyone in it is moved into #default.
 
 What it does not protect: **the first contact.** Trust on first use

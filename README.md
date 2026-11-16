@@ -176,7 +176,7 @@ No menus and no status bar, in all three (the owner, 2026-11-14):
   as Leave and Delete are on a channel's), and a title-bar button just before New channel,
   or Alt+W in all three, hides it (the conversation then has the whole width; kept in
   `~/.config/comms-chat-lan/comms-chat-lan-client-gui.json`). New channel
-  is just before Settings; there is no Who is here button. The terminal
+  is a + at the end of the Channels header; there is no Who is here button. The terminal
   and the page have the same: Channels over Users, the selected row's
   buttons under the terminal's lists, a row's on hover on the page, and a
   toggle that hides the pane (the terminal's top bar, kept in its settings
@@ -232,6 +232,13 @@ Full list: [docs/architecture.md](docs/architecture.md).
 * **One-to-one and channels.** A channel is a name. Anyone who joins a
   channel of the same name is in it with you; there is nobody to ask.
 * **Who is here.** Who is connected to the server now, and who is typing.
+  You are online while one of your front ends is open: quit the window,
+  the terminal and the page, and your clientd leaves the server within
+  two seconds (it keeps running, offline, and catches up when a front end
+  comes back). Someone who came and went without a word (no message, no
+  file, either way) is forgotten by the server and every client; the
+  Users list shows those connected and those you have a conversation
+  with.
   There is no presence (online / away / busy: gone on 2026-11-14).
 * **Messages wait.** A message to somebody who is asleep is on the server
   when they wake up, and arrives without anybody resending anything.

@@ -69,10 +69,10 @@ left to discover.
 
 One UDP packet to **239.192.77.77:47771** — the IPv4 organisation-local
 scope (RFC 2365), routed inside a site and never off it — with TTL 1. The
-packet is the magic `CHATLAN/5 ` followed by one compact JSON object:
+packet is the magic `CHATLAN/6 ` followed by one compact JSON object:
 
 ```
-CHATLAN/5 {"v":5,"id":"<32 hex>","name":"the office","host":"kestrel","port":47772,"key":"<64 hex>"}
+CHATLAN/6 {"v":6,"id":"<32 hex>","name":"the office","host":"kestrel","port":47772,"key":"<64 hex>"}
 ```
 
 | field | meaning |
@@ -171,12 +171,12 @@ The client sends `hello` and the server answers `welcome`. There is no
 third step.
 
 ```json
-{"t":"hello","v":5,"from":"<32 hex>","nick":"sam","color":"#2f6fd0",
+{"t":"hello","v":6,"from":"<32 hex>","nick":"sam","color":"#2f6fd0",
  "host":"box","rooms":["general"],"cur":812,"srv":"<32 hex>"}
 ```
 
 ```json
-{"t":"welcome","v":5,"srv":"<32 hex>","srvname":"the office","host":"kestrel",
+{"t":"welcome","v":6,"srv":"<32 hex>","srvname":"the office","host":"kestrel",
  "cur":840,"reset":false,"now":"2026-09-23T10:14:00Z","peer":{...}}
 ```
 
@@ -377,7 +377,26 @@ worse than one that never arrives. They expire after six seconds without
 a refresh, on the receiving client, so somebody who starts typing and
 walks away does not type for ever.
 
-### Who is connected
+### Who is connected, and who is forgotten (protocol 6)
+
+A person is **online while one of their front ends is open**: their
+clientd links to the server only then (a window, a terminal, a page
+connected to it), and leaves it, with a `bye`, two seconds after the last
+one closes. The server pings every connection every 5 seconds and drops
+one silent for 15 (a machine that went without a word); a program that
+ends closes its connection at once. Either way the roster says `connected:
+false` within seconds.
+
+**Interaction** is: sending a message (in a channel or to a person),
+receiving a message to one person, offering a file, being offered one.
+The server marks a peer who does (`spoke` on their roster entry). A peer
+who leaves and never did is **forgotten**: their roster entry and pinned
+key are dropped and every client is sent `forget` (`from`: the peer),
+which drops them from its roster too. Coming back, they enrol as anyone
+new (a fresh roster entry; their key pinned anew). A server from before
+this marks, at its start, everyone its history shows interacting, and
+forgets the rest. The front ends list a user only while they are
+connected, or when there is a conversation with them here.
 
 There is no presence (online / away / busy went with protocol 4, the
 owner, 2026-11-14). A roster entry says `connected`: what the server can

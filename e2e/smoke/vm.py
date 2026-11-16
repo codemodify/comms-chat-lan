@@ -123,15 +123,18 @@ def smoke(s):
         s.wait("the title", lambda: "ana@127.0.0.1:47772" in gui.window()["caption"], seen=lambda: gui.window()["caption"])
         gui.dump("main")
         gui.shot("main")
-    with s.step("GUI: the title bar's end: the pane toggle, New channel, Settings; no Who is here"):
+    with s.step("GUI: the title bar's end: the pane toggle and Settings; New channel's + in the Channels header"):
         if gui.find("Who is here", exact=False):
             raise AssertionError("a Who is here button")
         toggle = gui.find("Hide the list (Alt+W)")[0]["box"]
         new = gui.find("New channel, or join one (Ctrl+N)")[0]["box"]
         settings = gui.find("Settings (Ctrl+,)")[0]["box"]
+        channels = gui.find("Channels", "list")[0]["box"]
         width = gui.window()["client"][2]
-        if not (width // 2 < toggle[0] < new[0] < settings[0] and new[0] - (toggle[0] + toggle[2]) < 24 and settings[0] - (new[0] + new[2]) < 24):
-            raise AssertionError(f"the buttons' places: toggle {toggle}, new {new}, settings {settings}, width {width}")
+        if not (width // 2 < toggle[0] < settings[0] and settings[0] - (toggle[0] + toggle[2]) < 24):
+            raise AssertionError(f"the title bar: toggle {toggle}, settings {settings}, width {width}")
+        if not (new[0] + new[2] <= channels[0] + channels[2] + 2 and new[0] > channels[0] + channels[2] // 2 and 0 <= channels[1] - (new[1] + new[3]) < 24):
+            raise AssertionError(f"New channel is not at the Channels header's end: new {new}, the channels' list {channels}")
     with s.step("GUI: two lists, Channels over Users"):
         channels, users = gui.find("Channels", "list"), gui.find("Users", "list")
         if not channels or not users or not channels[0]["box"][1] < users[0]["box"][1]:
@@ -316,9 +319,21 @@ def smoke(s):
         s.wait("Block bob", lambda: gui.find("Block bob", exact=False), timeout=8)
         gui.shot("users")
 
-    with s.step("bob leaves: in his conversation, ana's attach is greyed again"):
+    with s.step("a stranger comes and goes: carol shows while here, and vanishes once she leaves without a word"):
+        s.program("clientd-carol", "comms-chat-lan-clientd", client + ["--profile", "carol", "--nick", "carol"], home=people)
+        carol_tui = s.terminal("tui-carol", ["comms-chat-lan-client-tui", "--profile", "carol"], home=people)
+        s.wait("carol in ana's Users", lambda: gui.find("carol, connected", "list item", exact=False), timeout=15)
+        carol_tui.key("c", mods=["ctrl"])
+        s.wait("carol gone from ana's Users", lambda: not gui.find("carol", "list item", exact=False), timeout=10)
+        ana_page.wait("carol gone from ana's page", "![...document.querySelectorAll('#users li .title')].some(t => t.textContent.includes('carol'))", timeout=10)
+    with s.step("bob quits his front ends, his clientd running: gray in ana's Users within seconds"):
         bob_page.check_errors("bob's page, before he leaves")
         bob_tui.key("c", mods=["ctrl"])
+        bob_page.eval("location.href = 'about:blank'; true")
+        s.wait("bob gray in ana's window", lambda: gui.find("bob, not connected", "list item", exact=False), timeout=8)
+        if not bob_clientd.alive():
+            raise AssertionError("bob's clientd stopped: the step is about it running on")
+    with s.step("bob leaves: in his conversation, ana's attach is greyed again"):
         bob_clientd.stop()
         s.wait("the window's attach greyed", lambda: not attach_enabled(gui), timeout=15)
         ana_page.wait("the page's attach disabled", "document.querySelector('#attach')?.disabled === true", timeout=15)
