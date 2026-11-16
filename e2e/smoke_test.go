@@ -186,6 +186,12 @@ func TestSmoke(t *testing.T) {
 		anaTUI.save("pane-hidden")
 		anaTUI.click(t, "Show")
 		anaTUI.waitFor(t, "the pane back", smokeWait, "Channels", "Users")
+		// Alt+W does the same (the owner, 2026-11-16), from the composer;
+		// sent as a terminal with the kitty keyboard protocol sends it
+		anaTUI.send(t, "\x1b[119;3u")
+		anaTUI.waitUntil(t, "Alt+W hid it", smokeWait, func(screen string) bool { return !strings.Contains(screen, "Users") })
+		anaTUI.send(t, "\x1b[119;3u")
+		anaTUI.waitFor(t, "Alt+W showed it", smokeWait, "Channels", "Users")
 	})
 	step(t, "ana's terminal UI: Ctrl+N asks for the Channel Name and nothing else", func(t *testing.T) {
 		anaTUI.send(t, ctrl('n'))

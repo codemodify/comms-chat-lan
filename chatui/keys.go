@@ -77,6 +77,10 @@ func (s *session) accelerator(e widget.KeyEvent) bool {
 		s.markRead(s.currentConv())
 	case e.Matches("ctrl+q"):
 		s.quit()
+	case e.Matches("alt+w"):
+		// the left pane hidden or shown, as its button (the owner,
+		// 2026-11-16)
+		s.togglePane()
 	case e.Matches("ctrl+,"):
 		// Settings (the owner, 2026-11-15)
 		s.showSettings(tabMe)

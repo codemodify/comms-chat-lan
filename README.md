@@ -173,8 +173,8 @@ No menus and no status bar, in all three (the owner, 2026-11-14):
   dot for those connected now, a gray ring for those who are not but with
   whom there is a conversation here, no dot for the rest; ● and ○ in the
   terminal, the same shapes without colour; a click opens the conversation; Block on a user's row
-  as Leave and Delete are on a channel's), and a title-bar button just before New channel
-  hides it (the conversation then has the whole width; kept in
+  as Leave and Delete are on a channel's), and a title-bar button just before New channel,
+  or Alt+W in all three, hides it (the conversation then has the whole width; kept in
   `~/.config/comms-chat-lan/comms-chat-lan-client-gui.json`). New channel
   is just before Settings; there is no Who is here button. The terminal
   and the page have the same: Channels over Users, the selected row's

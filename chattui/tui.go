@@ -193,6 +193,9 @@ func (u *UI) build() {
 			u.prompt("Channel Name", "", func(s string) { u.submit("/join " + s) })
 		}},
 		{Name: "chat.help", Title: "Keys and commands", Keys: []string{"ctrl+g"}, Run: u.showHelp},
+		// the list hidden or shown, as the top bar's button (the owner,
+		// 2026-11-16); the composer binds nothing to it
+		{Name: "chat.pane", Title: "Hide or show the list", Keys: []string{"alt+w"}, Run: func() { u.togglePane() }},
 		// Settings (the owner, 2026-11-15). A terminal sends Ctrl+, apart
 		// from "," only under the kitty keyboard protocol (or
 		// modifyOtherKeys): elsewhere the key types a comma, and the button
@@ -594,6 +597,7 @@ const helpText = `Keys
   Alt+Up / Alt+Down previous / next conversation, without leaving the composer
   Ctrl+U / Ctrl+D   scroll the transcript up / down
   Ctrl+N            a new channel, or join one
+  Alt+W             hide or show the list (channels and users)
   Ctrl+,            Settings (where the terminal tells it from ","; else the button top right)
   Ctrl+G            this help
   Ctrl+C            quit

@@ -634,3 +634,27 @@ func TestTheTitleBarAndThePane(t *testing.T) {
 		t.Fatal("the pane did not come back")
 	}
 }
+
+// Alt+W hides and shows the list, from the composer (the owner, 2026-11-16).
+func TestAltWTogglesTheList(t *testing.T) {
+	a, w, _ := openWindow(t, style.DarkLook())
+	s := sessionOf(t, w)
+	s.composer.RequestFocus()
+	a.PumpOnce()
+	press := func() {
+		w.Inject(platform.Event{Kind: platform.EventKeyDown, Key: platform.KeyW, Mods: platform.ModAlt})
+		w.Inject(platform.Event{Kind: platform.EventKeyUp, Key: platform.KeyW, Mods: platform.ModAlt})
+		a.PumpOnce()
+	}
+	press()
+	if !s.paneHidden || s.composer.Text != "" {
+		t.Fatalf("Alt+W: hidden %v, the composer %q", s.paneHidden, s.composer.Text)
+	}
+	press()
+	if s.paneHidden {
+		t.Fatal("a second Alt+W did not show the list")
+	}
+	if !strings.Contains(s.paneBtn.Tip, "(Alt+W)") || !strings.Contains(keysText, "Alt+W") {
+		t.Fatalf("tip %q; the keys list lacks Alt+W", s.paneBtn.Tip)
+	}
+}

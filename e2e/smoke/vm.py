@@ -126,7 +126,7 @@ def smoke(s):
     with s.step("GUI: the title bar's end: the pane toggle, New channel, Settings; no Who is here"):
         if gui.find("Who is here", exact=False):
             raise AssertionError("a Who is here button")
-        toggle = gui.find("Hide the channels and users")[0]["box"]
+        toggle = gui.find("Hide the list (Alt+W)")[0]["box"]
         new = gui.find("New channel, or join one (Ctrl+N)")[0]["box"]
         settings = gui.find("Settings (Ctrl+,)")[0]["box"]
         width = gui.window()["client"][2]
@@ -157,6 +157,11 @@ def smoke(s):
         ana_page.shot("pane-hidden")
         ana_page.click("#act-pane")
         ana_page.wait("the pane back", "!document.body.classList.contains('pane-hidden')")
+        ana_page.eval("document.querySelector('#composer').focus(); true")
+        ana_page.key("w", modifiers=1, code="KeyW")
+        ana_page.wait("Alt+W hid it", "document.body.classList.contains('pane-hidden') && document.querySelector('#composer').value === ''")
+        ana_page.key("w", modifiers=1, code="KeyW")
+        ana_page.wait("Alt+W showed it", "!document.body.classList.contains('pane-hidden')")
     with s.step("alone on the server: attach is greyed (window and page)"):
         s.wait("the window's attach greyed", lambda: gui.find(ATTACH) and not attach_enabled(gui), timeout=8)
         ana_page.wait("the page's attach disabled", "document.querySelector('#attach')?.disabled === true")
@@ -178,6 +183,10 @@ def smoke(s):
         bob_tui = s.terminal("tui-bob", ["comms-chat-lan-client-tui", "--profile", "bob"], home=bob)
         s.wait("the title", lambda: "bob@127.0.0.1:47772" in bob_tui.screen_text(), timeout=15, seen=lambda: bob_tui.screen_text()[:300])
         s.wait("Channels over Users, ana in them", lambda: all(w in bob_tui.screen_text() for w in ("Channels", "Users", "● ana")), timeout=10, seen=lambda: bob_tui.screen_text()[:400])
+        bob_tui.key("w", mods=["alt"])
+        s.wait("Alt+W hid his list", lambda: "Users" not in bob_tui.screen_text(), timeout=8)
+        bob_tui.key("w", mods=["alt"])
+        s.wait("Alt+W showed it", lambda: "Users" in bob_tui.screen_text(), timeout=8)
     with s.step("someone else on the server: attach is on (window and page)"):
         s.wait("the window's attach on", lambda: attach_enabled(gui), timeout=8)
         ana_page.wait("the page's attach on", "document.querySelector('#attach')?.disabled === false")
@@ -197,11 +206,15 @@ def smoke(s):
         s.wait("the title names the channel", lambda: gui.window()["caption"].endswith("ana@127.0.0.1:47772/#lobby"), timeout=8, seen=lambda: gui.window()["caption"])
         gui.shot("joined")
     with s.step("GUI: the pane hides (the conversation takes the width) and comes back"):
-        gui.press("Hide the channels and users")
-        s.wait("the lists gone", lambda: not gui.find("Channels", "list") and gui.find("Show the channels and users"), timeout=8)
+        gui.press("Hide the list (Alt+W)")
+        s.wait("the lists gone", lambda: not gui.find("Channels", "list") and gui.find("Show the list (Alt+W)"), timeout=8)
         gui.shot("pane-hidden")
-        gui.press("Show the channels and users")
+        gui.press("Show the list (Alt+W)")
         s.wait("the lists back", lambda: gui.find("Channels", "list") and gui.find("Users", "list"), timeout=8)
+        gui.key("w", mods=["alt"])
+        s.wait("Alt+W hid them", lambda: not gui.find("Channels", "list"), timeout=8)
+        gui.key("w", mods=["alt"])
+        s.wait("Alt+W showed them", lambda: gui.find("Channels", "list") and gui.find("Users", "list"), timeout=8)
     with s.step("web: bob joins the same channel; its row says two"):
         page_join(bob_page, "lobby")
         bob_page.wait("the channel open", f"{row_js('lobby')}?.getAttribute('aria-selected') === 'true'")

@@ -78,6 +78,7 @@ Ctrl+O        send a file to the peer in this conversation
 Ctrl+R        mark this conversation read
 Ctrl+Q        quit
 Ctrl+,        Settings
+Alt+W         hide or show the list (channels and users)
 Alt+Up/Down   previous / next conversation
 Page Up/Down  scroll the conversation
 Escape        put the cursor back in the composer

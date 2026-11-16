@@ -20,7 +20,7 @@ import (
 // under it, there only while something is wrong.
 
 func (s *session) buildTitleBar() {
-	s.paneBtn = widgets.NewIconButton(style.IconArrowLeft, "Hide the channels and users", s.togglePane)
+	s.paneBtn = widgets.NewIconButton(style.IconArrowLeft, "Hide the list (Alt+W)", s.togglePane)
 	s.joinBtn = widgets.NewIconButton(style.IconPlus, "New channel, or join one (Ctrl+N)", s.promptJoinRoom)
 	s.settingsBtn = widgets.NewIconButton(style.IconSettings, "Settings (Ctrl+,)", func() { s.showSettings(tabMe) })
 	end := widgets.NewRow(s.paneBtn, s.joinBtn, s.settingsBtn).WithGap(4).WithAlign(layout.AlignCenter)

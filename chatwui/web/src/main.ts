@@ -1114,6 +1114,7 @@ function showText(title: string, body: string): void {
 const keysText = `Enter         send (Shift+Enter: a new line)
 Ctrl+,        Settings
 Alt+N         a new channel, or join one (Ctrl+N is the browser's own)
+Alt+W         hide or show the list (channels and users)
 Ctrl+O        send a file to the peer in this conversation
 Ctrl+R        mark this conversation read (opening one marks it read)
 Alt+Up/Down   previous / next conversation
@@ -1262,6 +1263,7 @@ document.addEventListener("visibilitychange", () => {
 function altLetter(code: string): boolean {
 	switch (code) {
 		case "KeyN": showJoin(); return true;
+		case "KeyW": setPaneHidden(!document.body.classList.contains("pane-hidden"), true); return true; // the list hidden or shown (2026-11-16)
 		case "KeyT": showSettings("files"); return true;
 		case "KeyB": {
 			const p = peerOfConv(current);
@@ -1347,7 +1349,7 @@ const paneKey = "comms-chat-lan-client-wui.pane";
 function setPaneHidden(hidden: boolean, keep: boolean): void {
 	document.body.classList.toggle("pane-hidden", hidden);
 	const button = $("act-pane");
-	const label = hidden ? "Show the channels and users" : "Hide the channels and users";
+	const label = hidden ? "Show the list (Alt+W)" : "Hide the list (Alt+W)";
 	button.title = label;
 	button.setAttribute("aria-label", label);
 	button.setAttribute("aria-pressed", String(hidden));

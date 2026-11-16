@@ -753,18 +753,19 @@ func TestThePageHasChannelsAndUsersAndAPaneToggle(t *testing.T) {
 	if !strings.Contains(text, `.dot.here { background: var(--here); }`) || strings.Count(text, "--here:") != 3 || !strings.Contains(code, `"dot "+`) {
 		t.Error("no status dots, or no --here for every theme")
 	}
-	for _, gone := range []string{`id="convs"`, `id="act-who"`, `id="dlg-who"`, `Alt+W`} {
+	for _, gone := range []string{`id="convs"`, `id="act-who"`, `id="dlg-who"`} {
 		if strings.Contains(text, gone) || strings.Contains(code, gone) {
 			t.Errorf("%s is still there", gone)
 		}
 	}
-	for _, needed := range []string{`"comms-chat-lan-client-wui.pane"`, `"pane-hidden"`, `"Hide the channels and users"`, `"Show the channels and users"`,
+	for _, needed := range []string{`"comms-chat-lan-client-wui.pane"`, `"pane-hidden"`, `"Hide the list (Alt+W)"`, `"Show the list (Alt+W)"`,
 		`"row-leave"`, `"row-delete"`, `"row-block"`, `"peer:"+`} {
 		if !strings.Contains(code, needed) {
 			t.Errorf("app.js lacks %s", needed)
 		}
 	}
-	if strings.Contains(code, `case"KeyW"`) {
-		t.Error("Alt+W is still bound")
+	// Alt+W toggles the list (the owner, 2026-11-16)
+	if !strings.Contains(code, `case"KeyW":`) || !strings.Contains(code, "Alt+W         hide or show the list") {
+		t.Error("Alt+W does not toggle the list, or the keys do not say it")
 	}
 }

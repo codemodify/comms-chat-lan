@@ -476,3 +476,22 @@ func TestTwoListsAndThePaneToggle(t *testing.T) {
 	driver.Wait(shows(driver, "no such command: /who"))
 	_ = cli
 }
+
+// Alt+W hides and shows the list, from the composer (the owner, 2026-11-16).
+func TestAltWTogglesTheList(t *testing.T) {
+	u, _, driver := newTestUI(t)
+	driver.Start(u.Root())
+	driver.App.Do(u.Start)
+	driver.Wait(shows(driver, "Channels", "Users"))
+	driver.Wait(u.composer.Focused)
+	driver.Press("alt+w")
+	driver.Wait(func() bool { return !strings.Contains(driver.Screen(), "Users") })
+	driver.Press("alt+w")
+	driver.Wait(shows(driver, "Channels", "Users"))
+	if got := u.composer.Text(); got != "" {
+		t.Fatalf("Alt+W typed %q", got)
+	}
+	if !strings.Contains(helpText, "Alt+W") {
+		t.Error("the help lacks Alt+W")
+	}
+}

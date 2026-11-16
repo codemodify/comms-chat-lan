@@ -256,9 +256,9 @@ func (s *session) setPaneHidden(hidden, keep bool) {
 		s.split.Add(s.right)
 		s.body.AddFlex(s.split, 1)
 	}
-	name, icon := "Hide the channels and users", style.IconArrowLeft
+	name, icon := "Hide the list (Alt+W)", style.IconArrowLeft
 	if hidden {
-		name, icon = "Show the channels and users", style.IconArrowRight
+		name, icon = "Show the list (Alt+W)", style.IconArrowRight
 	}
 	s.paneBtn.Icon, s.paneBtn.Action, s.paneBtn.Tip = icon, name, name
 	s.paneBtn.SetAccessibleName(name)
