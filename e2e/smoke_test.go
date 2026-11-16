@@ -167,7 +167,7 @@ func TestSmoke(t *testing.T) {
 	})
 	step(t, "ana's terminal UI shows its main screen", func(t *testing.T) {
 		anaTUI = startTTY(top, "tui-ana", tuiBinary, ana.places.Environ(), "--profile", "ana")
-		anaTUI.waitFor(t, "joined line", smokeWait, "ana @ 127.0.0.1")
+		anaTUI.waitFor(t, "joined line", smokeWait, "ana@"+server)
 		anaTUI.save("main")
 	})
 	step(t, "ana's terminal UI: Ctrl+, opens Settings, Escape closes it", func(t *testing.T) {
@@ -216,7 +216,7 @@ func TestSmoke(t *testing.T) {
 	})
 	step(t, "bob's terminal UI shows its main screen", func(t *testing.T) {
 		bobTUI = startTTY(top, "tui-bob", tuiBinary, bob.places.Environ(), "--profile", "bob")
-		bobTUI.waitFor(t, "joined line", smokeWait, "bob @ 127.0.0.1")
+		bobTUI.waitFor(t, "joined line", smokeWait, "bob@"+server)
 	})
 	step(t, "bob's terminal UI: /join the same room", func(t *testing.T) {
 		bobTUI.typeText(t, "/join lobby")
@@ -238,6 +238,9 @@ func TestSmoke(t *testing.T) {
 		anaTUI.waitFor(t, "bob's answer", smokeWait, "hi ana, bob here")
 		anaTUI.save("room")
 	})
+	step(t, "the terminal's top bar names the open channel: nick@server:port/channel", func(t *testing.T) {
+		bobTUI.waitFor(t, "the title", smokeWait, "bob@"+server+"/lobby")
+	})
 	step(t, "bob opens the conversation with ana", func(t *testing.T) {
 		for range 12 {
 			if onPeer(bobTUI, "ana") {
@@ -247,6 +250,7 @@ func TestSmoke(t *testing.T) {
 			time.Sleep(150 * time.Millisecond)
 		}
 		bobTUI.waitUntil(t, "ana's conversation", smokeWait, func(string) bool { return onPeer(bobTUI, "ana") })
+		bobTUI.waitFor(t, "the title names her", smokeWait, "bob@"+server+"/ana")
 	})
 	var sent []byte
 	step(t, "bob sends ana a small file, ana accepts it, it lands in her Downloads", func(t *testing.T) {

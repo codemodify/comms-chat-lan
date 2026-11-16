@@ -162,6 +162,18 @@ No menus and no status bar, in all three (the owner, 2026-11-14):
   terminal offers the terminal's own colours (its default), Dark and Light
   (`~/.config/comms-chat-lan/comms-chat-lan-client-tui.json`); the page
   Light (its default), System and Dark, kept by the browser.
+* **The window (2026-11-15):** its title, in the title bar and the task
+  bar, is `nick@server:port/channel` or `nick@server:port/user` for the
+  open conversation (`wobbly-otter@192.168.1.20:47772/lobby`), the
+  address being the one the connection reached; `nick@server:port` with
+  none open; the nickname and "offline — cached" when not connected (the
+  terminal's and the page's top bars say the same). The left pane holds
+  a Channels list over a Users list (everyone the server knows, "•" for
+  those connected; a click opens the conversation; Block on a user's row
+  as Leave and Delete are on a channel's), and the title bar's first
+  button hides it (the conversation then has the whole width; kept in
+  `~/.config/comms-chat-lan/comms-chat-lan-client-gui.json`). New channel
+  is just before Settings; there is no Who is here button.
 * **Buttons are icons** with a tip and a name for screen readers: a new
   channel and who is here (title bar; the page's conversation list),
   leave, delete, block and unblock (a row of the list), attach and send, accept

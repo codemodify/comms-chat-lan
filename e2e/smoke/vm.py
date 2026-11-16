@@ -120,22 +120,35 @@ def smoke(s):
         s.wait_port(ANA_WS)
     with s.step("GUI: ana's window opens, its title says who joined where", critical=True):
         gui = s.gui("gui-ana", "comms-chat-lan-client-gui", ["-profile", "ana"], home=ana)
-        s.wait("the joined line", lambda: "ana @ 127.0.0.1" in gui.window()["caption"], seen=lambda: gui.window()["caption"])
+        s.wait("the title", lambda: "ana@127.0.0.1:47772" in gui.window()["caption"], seen=lambda: gui.window()["caption"])
         gui.dump("main")
         gui.shot("main")
+    with s.step("GUI: the title bar: the pane toggle at its start, New channel just before Settings, no Who is here"):
+        if gui.find("Who is here", exact=False):
+            raise AssertionError("a Who is here button")
+        toggle = gui.find("Hide the channels and users")[0]["box"]
+        new = gui.find("New channel, or join one (Ctrl+N)")[0]["box"]
+        settings = gui.find("Settings (Ctrl+,)")[0]["box"]
+        width = gui.window()["client"][2]
+        if not (toggle[0] < width // 4 and width // 2 < new[0] < settings[0] and settings[0] - (new[0] + new[2]) < 24):
+            raise AssertionError(f"the buttons' places: toggle {toggle}, new {new}, settings {settings}, width {width}")
+    with s.step("GUI: two lists, Channels over Users"):
+        channels, users = gui.find("Channels", "list"), gui.find("Users", "list")
+        if not channels or not users or not channels[0]["box"][1] < users[0]["box"][1]:
+            raise AssertionError(f"the lists: {channels} {users}")
     with s.step("GUI: no header over the conversation; ana starts in #default"):
         s.wait("#default in the list", lambda: gui.find("# default", "list item", exact=False), timeout=8)
         if gui.find("in the room", exact=False) or gui.find("Pick somebody", exact=False):
             raise AssertionError("a header over the conversation")
     with s.step("TUI: ana's terminal UI opens, its top bar says who joined where"):
         tui = s.terminal("tui-ana", ["comms-chat-lan-client-tui", "--profile", "ana"], home=ana)
-        s.wait("the joined line", lambda: "ana @ 127.0.0.1" in tui.screen_text(), timeout=15, seen=lambda: tui.screen_text()[:300])
+        s.wait("the title", lambda: "ana@127.0.0.1:47772" in tui.screen_text(), timeout=15, seen=lambda: tui.screen_text()[:300])
         tui.shot("main")
     with s.step("web: ana's page opens, sign-in off, its top bar says who joined where"):
         s.program("wui-ana", "comms-chat-lan-client-wui", ["--profile", "ana"], home=ana)
         s.wait_port(ANA_WUI)
         ana_page = s.browser().open(ANA_PAGE, 1200, 800, name="wui-ana")
-        ana_page.wait("the joined line", "document.querySelector('#my-joined')?.textContent.includes('ana @ 127.0.0.1')", timeout=15)
+        ana_page.wait("the joined line", "document.querySelector('#my-joined')?.textContent.includes('ana@127.0.0.1:47772')", timeout=15)
         ana_page.shot("main")
     with s.step("alone on the server: attach is greyed (window and page)"):
         s.wait("the window's attach greyed", lambda: gui.find(ATTACH) and not attach_enabled(gui), timeout=8)
@@ -149,12 +162,12 @@ def smoke(s):
         s.program("wui-bob", "comms-chat-lan-client-wui", ["--profile", "bob"], home=bob)
         s.wait_port(BOB_WUI)
         bob_page = s.browser().open(BOB_PAGE, 1200, 800, name="wui-bob")
-        bob_page.wait("the joined line", "document.querySelector('#my-joined')?.textContent.includes('bob @ 127.0.0.1')", timeout=15)
+        bob_page.wait("the joined line", "document.querySelector('#my-joined')?.textContent.includes('bob@127.0.0.1:47772')", timeout=15)
         bob_page.wait("#default in his list", f"!!{row_js('default')}")
         bob_page.wait("no header over the conversation", "!document.querySelector('.conv h1, .conv header, #title, #subtitle')")
     with s.step("TUI: bob's terminal UI opens on his clientd"):
         bob_tui = s.terminal("tui-bob", ["comms-chat-lan-client-tui", "--profile", "bob"], home=bob)
-        s.wait("the joined line", lambda: "bob @ 127.0.0.1" in bob_tui.screen_text(), timeout=15, seen=lambda: bob_tui.screen_text()[:300])
+        s.wait("the title", lambda: "bob@127.0.0.1:47772" in bob_tui.screen_text(), timeout=15, seen=lambda: bob_tui.screen_text()[:300])
     with s.step("someone else on the server: attach is on (window and page)"):
         s.wait("the window's attach on", lambda: attach_enabled(gui), timeout=8)
         ana_page.wait("the page's attach on", "document.querySelector('#attach')?.disabled === false")
@@ -168,7 +181,14 @@ def smoke(s):
         gui.type("lobby")
         gui.key("Return")
         ana_page.wait("the room in ana's page", "[...document.querySelectorAll('#convs li')].some(li => li.textContent.includes('lobby'))")
+        s.wait("the title names the channel", lambda: gui.window()["caption"].endswith("ana@127.0.0.1:47772/lobby"), timeout=8, seen=lambda: gui.window()["caption"])
         gui.shot("joined")
+    with s.step("GUI: the pane hides (the conversation takes the width) and comes back"):
+        gui.press("Hide the channels and users")
+        s.wait("the lists gone", lambda: not gui.find("Channels", "list") and gui.find("Show the channels and users"), timeout=8)
+        gui.shot("pane-hidden")
+        gui.press("Show the channels and users")
+        s.wait("the lists back", lambda: gui.find("Channels", "list") and gui.find("Users", "list"), timeout=8)
     with s.step("web: bob joins the same channel; its row says two"):
         page_join(bob_page, "lobby")
         bob_page.wait("the channel open", f"{row_js('lobby')}?.getAttribute('aria-selected') === 'true'")
@@ -214,6 +234,7 @@ def smoke(s):
     with s.step("GUI: ana opens bob's conversation and accepts the file; it lands in her Downloads"):
         s.wait("the offer in bob's line of the list", lambda: gui.find("bob   (", "list item", exact=False), timeout=10)
         select_item(s, gui, "bob")
+        s.wait("the title names bob", lambda: gui.window()["caption"].endswith("ana@127.0.0.1:47772/bob"), timeout=8, seen=lambda: gui.window()["caption"])
         s.wait("the offer", lambda: gui.find("Accept the file") and "showing" in gui.find("Accept the file")[0]["states"], timeout=10)
         gui.shot("offer")
         gui.press("Accept the file")
@@ -262,12 +283,12 @@ def smoke(s):
         gui.shot("settings", window="all")
         gui.key("Escape")
         s.wait("Settings closed", lambda: len(gui.windows()) == 1 and not gui.find("Nickname"), timeout=8)
-    with s.step("GUI: Who is here lists both people within the screen"):
-        gui.press("Who is here", exact=False)
-        s.wait("both in the list", lambda: gui.find("bob", exact=False) and gui.find("ana", exact=False), timeout=8)
-        gui.shot("who", window="all")
-        gui.key("Escape")
-        s.wait("closed", lambda: len(gui.windows()) == 1, timeout=8)
+    with s.step("GUI: the Users list has bob, connected, and his row's Block on hover"):
+        s.wait("bob connected in Users", lambda: gui.find("• bob", "list item", exact=False), timeout=8)
+        x, y, w, h = gui.find("bob", "list item", exact=False)[0]["box"]
+        s.pointer().move(gui.window()["client"][0] + x + 10, gui.window()["client"][1] + y + h // 2)
+        s.wait("Block bob", lambda: gui.find("Block bob", exact=False), timeout=8)
+        gui.shot("users")
 
     with s.step("bob leaves: in his conversation, ana's attach is greyed again"):
         bob_page.check_errors("bob's page, before he leaves")
