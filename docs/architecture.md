@@ -202,10 +202,11 @@ in any language app-spec has a client for) and method calls.
 
 | variable | effect |
 |---|---|
-| `COMMS_CHAT_LAN_HOME` | the data directory (history, roster, identity) |
+| `COMMS_CHAT_LAN_HOME` | a profile's folder directly (history, roster, identity), over `COMMS_CHAT_LAN_PROFILE` |
 | `COMMS_CHAT_LAN_SOCK` | the client daemon's socket path |
 | `COMMS_CHAT_LAN_SERVER` | the server's address, for a client that cannot hear the beacon |
 | `COMMS_CHAT_LAN_PORT` | the port the server listens on |
+| `COMMS_CHAT_LAN_PROFILE` | the profile: `~/.data/comms-chat-lan/<profile>`, its socket and web ports (`--profile`; a front end passes it to the clientd it starts) |
 | `COMMS_CHAT_LAN_NICK` | override the nickname for one run |
 | `COMMS_CHAT_LAN_NO_DISCOVERY` | announce nothing, hear nothing |
 | `COMMS_CHAT_LAN_IFACE` | pin the beacon to one interface |

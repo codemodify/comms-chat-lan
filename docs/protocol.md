@@ -69,10 +69,10 @@ left to discover.
 
 One UDP packet to **239.192.77.77:47771** — the IPv4 organisation-local
 scope (RFC 2365), routed inside a site and never off it — with TTL 1. The
-packet is the magic `CHATLAN/4 ` followed by one compact JSON object:
+packet is the magic `CHATLAN/5 ` followed by one compact JSON object:
 
 ```
-CHATLAN/4 {"v":4,"id":"<32 hex>","name":"the office","host":"kestrel","port":47772,"key":"<64 hex>"}
+CHATLAN/5 {"v":5,"id":"<32 hex>","name":"the office","host":"kestrel","port":47772,"key":"<64 hex>"}
 ```
 
 | field | meaning |
@@ -171,12 +171,12 @@ The client sends `hello` and the server answers `welcome`. There is no
 third step.
 
 ```json
-{"t":"hello","v":4,"from":"<32 hex>","nick":"sam","color":"#2f6fd0",
+{"t":"hello","v":5,"from":"<32 hex>","nick":"sam","color":"#2f6fd0",
  "host":"box","rooms":["general"],"cur":812,"srv":"<32 hex>"}
 ```
 
 ```json
-{"t":"welcome","v":4,"srv":"<32 hex>","srvname":"the office","host":"kestrel",
+{"t":"welcome","v":5,"srv":"<32 hex>","srvname":"the office","host":"kestrel",
  "cur":840,"reset":false,"now":"2026-09-23T10:14:00Z","peer":{...}}
 ```
 
@@ -245,6 +245,7 @@ Client → server:
 | `profile` | a changed `nick` or `color` (protocol 4; in 3 it was `presence`, with `pres`) |
 | `typing` | `conv`, `typing` |
 | `join` / `leave` | `room` |
+| `delete` | `room`: delete it for everybody (protocol 5) |
 | `offer` `accept` `decline` `chunk` `done` | file transfer, below |
 | `ping` / `pong` | liveness |
 | `bye` | a clean close |
@@ -340,7 +341,11 @@ Nothing stops a *stranger* enrolling under somebody else's id either. That
 is the same sentence as "enrolment is open", and [security.md](security.md)
 says what it costs.
 
-### Rooms
+### Rooms (channels, to a person)
+
+The front ends call a room a channel (the owner, 2026-11-15); the wire,
+the code and this file keep "room". Every client is in `default` from its
+first start (clientd joins it once; leaving it is kept).
 
 A room is a name, folded to lower case and trimmed, 1–48 characters.
 `join` puts the sender in it; the server answers with the room's most
@@ -354,6 +359,16 @@ A room message reaches only the people the server has in that room, and a
 client that has not joined a room cannot send to it — `error` code 4.
 Leaving stops the messages; the history stays, on the server and in the
 cache, and rejoining shows it again.
+
+**Deleting (protocol 5).** `delete` with a `room` deletes it for
+everybody; any client may (there are no owners), `default` alone cannot
+be (`error`). The server moves every member, connected or not, into
+`default`, sends each connected one `moved` (`room`, `from`: who deleted
+it), forgets the room's history, and keeps the name in
+`deleted-rooms.json` until somebody joins it again: a hello naming a
+deleted room gets `default` in its place and a `moved` after the welcome.
+A client given `moved` leaves the room, forgets its history, joins
+`default` and notes it there.
 
 ### Typing indicators
 

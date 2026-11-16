@@ -38,7 +38,7 @@ and it could not do two things people expect of a chat application:
 
 * a message to somebody whose machine is asleep never arrived, because
   the only copy of it was on the sender's machine;
-* somebody who joined a room saw nothing that had been said in it before
+* somebody who joined a channel saw nothing that had been said in it before
   they arrived, because nobody was keeping it.
 
 Both are the same missing thing: nowhere for a conversation to live except
@@ -108,6 +108,38 @@ nickname you chose; the one the old code made by itself (`<login>@<host>`)
 is replaced by a random one at the next start: it is recognised by being
 exactly what that code would make on this machine for this user now.
 
+**Profiles.** Everything a client keeps (identity, history, roster,
+preferences, the key and the pins, the cursor) is in a profile folder,
+`~/.data/comms-chat-lan/<profile>`; the first start makes `default`. Choose
+one with `--profile <name>` (clientd and the three front ends) or
+`COMMS_CHAT_LAN_PROFILE`, which a front end passes to the clientd it
+starts. Each profile has its own clientd socket (`$XDG_RUNTIME_DIR/
+comms-chat-lan-<profile>/` for one not `default`) and its own web ports
+(47774 and 47775 for `default`, a pair from 49152 up for another), so two
+run side by side:
+
+```sh
+comms-chat-lan-clientd --profile work --server 192.168.1.20
+comms-chat-lan-client-gui -profile work
+```
+
+An install from before profiles (files at the top of
+`~/.data/comms-chat-lan`) is moved into `default/` at the first start of
+this version, by renames (nothing copied, nothing lost; a start cut short
+finishes it the next time). `COMMS_CHAT_LAN_HOME` still names a profile's
+folder directly. The front ends' own settings (the themes, the web UI's
+sign-in) stay in `~/.config/comms-chat-lan`, one for every profile: they
+are about the program on this machine, not about who is chatting.
+
+**Channels.** Everybody is in **#default** from their first start (an
+install from before it too, once; leaving it is kept). A conversation
+has no header: a channel's buttons are in its row of the list (hover it in
+the window; the selected row's always), Leave (you go; the others stay)
+and Delete (everyone in it is moved into #default by the server and the
+channel is gone, history and all; anyone may delete one, as there are no
+owners on a LAN chat; #default cannot be deleted). The new-channel
+dialog (Ctrl+N) asks for the Channel Name and nothing else.
+
 ## The front ends, 2026-11-14
 
 No menus and no status bar, in all three (the owner, 2026-11-14):
@@ -130,9 +162,9 @@ No menus and no status bar, in all three (the owner, 2026-11-14):
   terminal offers the terminal's own colours (its default), Dark and Light
   (`~/.config/comms-chat-lan/comms-chat-lan-client-tui.json`); the page
   Light (its default), System and Dark, kept by the browser.
-* **Buttons are icons** with a tip and a name for screen readers: join a
-  room and who is here (title bar; the page's conversation list), leave,
-  block and unblock (the conversation's header), attach and send, accept
+* **Buttons are icons** with a tip and a name for screen readers: a new
+  channel and who is here (title bar; the page's conversation list),
+  leave, delete, block and unblock (a row of the list), attach and send, accept
   and decline a file, compare keys, retry. The window's are desktop-ui's
   own drawings, the page's GoFramework Glyphs (served by the web UI). The
   terminal's Settings button is the gear alone; its other buttons carry
@@ -177,16 +209,16 @@ Full list: [docs/architecture.md](docs/architecture.md).
 
 ## What it does
 
-* **One-to-one and rooms.** A room is a name. Anyone who joins a room of
-  the same name is in it with you; there is nobody to ask.
+* **One-to-one and channels.** A channel is a name. Anyone who joins a
+  channel of the same name is in it with you; there is nobody to ask.
 * **Who is here.** Who is connected to the server now, and who is typing.
   There is no presence (online / away / busy: gone on 2026-11-14).
 * **Messages wait.** A message to somebody who is asleep is on the server
   when they wake up, and arrives without anybody resending anything.
-* **Rooms have history.** Join `#general` today and read what was said in
+* **Channels have history.** Join `#general` today and read what was said in
   it yesterday.
 * **History, locally too.** Every conversation is an append-only NDJSON
-  file under `~/.data/comms-chat-lan/`, on your own machine as
+  file under `~/.data/comms-chat-lan/<profile>/`, on your own machine as
   well as the server's. Grep it with the tools you already have — and
   read it when the server is off.
 * **Files and images** of any size, offered and accepted or declined,
@@ -197,7 +229,7 @@ Full list: [docs/architecture.md](docs/architecture.md).
   connected.
 * **Notifications**, a tray icon, and a window that is keyboard-reachable
   throughout and correct in every desktop-ui theme pack.
-* **The same in a browser**: rooms and people, messages, files, block and
+* **The same in a browser**: channels and people, messages, files, block and
   unblock, notification preferences; the keyboard throughout
   (F1 lists the keys), a screen reader told what arrives, light and dark
   as your system says.
@@ -289,7 +321,7 @@ whoever can reach the server is in.**
 
 What it does **not** do: authenticate people (a name and a colour are
 whatever a client says; anyone who can reach the server can enrol, join
-any room and read what is said there from then on); hide anything from
+any channel and read what is said there from then on); hide anything from
 whoever runs the server, which relays and stores every message in plain
 text; protect a first contact that is already an impostor's (trust on
 first use trusts the first key it meets: compare the fingerprints once).
