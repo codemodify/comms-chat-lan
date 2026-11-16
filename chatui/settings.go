@@ -130,6 +130,7 @@ func (s *session) showSettings(tab int) {
 	compare.Icon = style.IconKey
 	compare.SetVisible(st.KeyChange != nil)
 	var overlay *widgets.Overlay
+	about, refreshAbout := aboutPage(st)
 	compare.OnClick = func() {
 		s.closeOverlay(overlay)
 		s.showKeyChange()
@@ -158,6 +159,9 @@ func (s *session) showSettings(tab int) {
 				result.Tone = widgets.ToneDanger
 			}
 			s.reloadKeys()
+			if now, err := s.cli.Status(); err == nil {
+				refreshAbout(now)
+			}
 			compare.SetVisible(r.KeyChange || s.keyChangeShown())
 			s.drawStatus()
 			if done != nil {
@@ -201,7 +205,7 @@ func (s *session) showSettings(tab int) {
 		widgets.Tab{Title: "Notifications", Content: widgets.NewPad(10, notices)},
 		widgets.Tab{Title: "Appearance", Content: widgets.NewPad(10, appearance)},
 		widgets.Tab{Title: "Keyboard", Content: widgets.NewPad(10, textPage("Keyboard", keysText))},
-		widgets.Tab{Title: "About", Content: widgets.NewPad(10, aboutPage(st))},
+		widgets.Tab{Title: "About", Content: widgets.NewPad(10, about)},
 	)
 	tabs.Select(tab)
 
@@ -344,13 +348,21 @@ func capital(s string) string {
 // aboutPage is Settings › About: the five things chat.AboutItems names,
 // each in a field a person can select and copy, and nothing else (the
 // owner, 2026-11-16).
-func aboutPage(st chat.DaemonStatus) widget.Component {
+// The fields follow a later status (refresh): a server connected from Me
+// meanwhile has its id and key there at once.
+func aboutPage(st chat.DaemonStatus) (page widget.Component, refresh func(chat.DaemonStatus)) {
 	form := widgets.NewForm()
+	var fields []*widgets.TextField
 	for _, item := range chat.AboutItems(st) {
 		field := widgets.NewTextField(item[1], "", nil)
 		field.ReadOnly = true
 		field.SetAccessibleName(item[0])
 		form.AddRow(item[0], field)
+		fields = append(fields, field)
 	}
-	return form
+	return form, func(st chat.DaemonStatus) {
+		for i, item := range chat.AboutItems(st) {
+			fields[i].SetText(item[1])
+		}
+	}
 }

@@ -176,6 +176,10 @@ def smoke(s):
         names = ["Storage", "Server's id", "Your id", "Your key", "Server's key"]
         s.wait("the five fields", lambda: all(gui.find(n, "entry") for n in names), timeout=8,
                seen=lambda: [(n["role"], n["name"]) for n in gui.tree() if n["role"] == "entry"])
+        # connected from Me a moment ago: the server's id and key are there
+        for name in ("Server's id", "Server's key"):
+            s.wait(f"{name} known", lambda name=name: (gui.find(name, "entry")[0].get("text") or "").strip() not in ("", "no server met yet"),
+                   timeout=8, seen=lambda name=name: gui.find(name, "entry"))
         texts = " ".join(gui.texts())
         for gone in ("TLS 1.3", "discovery", "daemon ", "beacon"):
             if gone in texts:
