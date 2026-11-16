@@ -38,7 +38,15 @@ type UI struct {
 	list     *widgets.List
 	pane     *transcript.Transcript
 	composer *text.TextArea
-	headline *widgets.Label
+	// typingLine is who is typing, over the composer, while they do (no
+	// header over the conversation: the owner, 2026-11-15).
+	typingLine *widgets.Label
+	// The selected conversation's own buttons, under the list: a
+	// channel's Leave and Delete (none on #default), a peer's Block.
+	leaveBtn, deleteBtn, blockBtn *widgets.Button
+	actions                       *ui.Flex
+	deleteDialog                  *widgets.Dialog
+	blockShowsUnblock             bool
 	// The top bar (no menu bar and no status bar, the owner 2026-11-14):
 	// the joined line, the one key a new user is told about, and Settings
 	// at its right end; the problem line under it, there only while
@@ -97,8 +105,14 @@ func New(app *ui.App, cli *chatclient.Client) *UI {
 }
 
 func (u *UI) build() {
-	u.headline = widgets.NewLabel("")
-	u.headline.SetTruncate(widgets.TruncateEnd)
+	u.typingLine = widgets.NewLabel("")
+	u.typingLine.SetTone(widgets.ToneMuted)
+	u.typingLine.SetHidden(true)
+	u.leaveBtn = iconButton(goframeworkglyphs.ArrowLeft, "Leave", func() { u.leaveSelected() })
+	u.deleteBtn = iconButton(goframeworkglyphs.Trash, "Delete", func() { u.deleteSelected() })
+	u.blockBtn = iconButton(goframeworkglyphs.Lock, "Block", func() { u.blockSelected() })
+	u.actions = ui.Row(u.leaveBtn, u.deleteBtn, u.blockBtn)
+	u.actions.SetGap(1)
 
 	u.list = widgets.NewList(0, u.paintConv)
 	u.list.SetBorder(true, "Conversations")
@@ -141,9 +155,12 @@ func (u *UI) build() {
 	u.problem.SetTruncate(widgets.TruncateEnd)
 	u.problem.SetHidden(true)
 
-	right := ui.Column(u.headline, u.pane, input)
+	right := ui.Column(u.pane, u.typingLine, input)
 	right.SetWidth(ui.Fill(1))
-	body := ui.Row(u.list, right)
+	u.list.SetHeight(ui.Fill(1))
+	left := ui.Column(u.list, u.actions)
+	left.SetWidth(ui.Cells(listWidth))
+	body := ui.Row(left, right)
 	body.SetHeight(ui.Fill(1))
 	u.root = ui.Column(top, u.problem, body)
 
@@ -159,8 +176,8 @@ func (u *UI) build() {
 	u.app.Bind("edit.deleteToLineStart")
 	u.app.Bind("edit.deleteForward", "delete")
 	for _, command := range []ui.Command{
-		{Name: "chat.join", Title: "Join a room", Keys: []string{"ctrl+n"}, Run: func() {
-			u.prompt("Join room", "", func(s string) { u.submit("/join " + s) })
+		{Name: "chat.join", Title: "A new channel, or join one", Keys: []string{"ctrl+n"}, Run: func() {
+			u.prompt("Channel Name", "", func(s string) { u.submit("/join " + s) })
 		}},
 		{Name: "chat.help", Title: "Keys and commands", Keys: []string{"ctrl+g"}, Run: u.showHelp},
 		// Settings (the owner, 2026-11-15). A terminal sends Ctrl+, apart
@@ -318,7 +335,7 @@ func (u *UI) submit(text string) {
 		u.showHelp()
 	case "/join":
 		if arg == "" {
-			u.warn("usage: /join <room>")
+			u.warn("usage: /join <channel>")
 			return
 		}
 		room, err := u.client.JoinRoom(arg)
@@ -334,7 +351,7 @@ func (u *UI) submit(text string) {
 			arg = conv.Room()
 		}
 		if arg == "" {
-			u.warn("usage: /leave <room>")
+			u.warn("usage: /leave <channel>")
 			return
 		}
 		if err := u.client.LeaveRoom(arg); err != nil {
@@ -369,7 +386,7 @@ func (u *UI) submit(text string) {
 		}
 		conv := u.currentConv()
 		if conv == "" || conv.IsRoom() {
-			u.warn("files go to one peer, not to a room")
+			u.warn("files go to one peer, not to a channel")
 			return
 		}
 		if u.othersHere() == 0 {
@@ -383,6 +400,16 @@ func (u *UI) submit(text string) {
 		}()
 	case "/accept", "/decline":
 		u.answerTransfer(cmd == "/accept", arg)
+	case "/delete":
+		conv := u.currentConv()
+		if arg == "" && conv.IsRoom() {
+			arg = conv.Room()
+		}
+		if arg == "" {
+			u.warn("usage: /delete <channel>")
+			return
+		}
+		u.confirmDelete(chat.CanonRoom(arg))
 	case "/files":
 		u.showTransfers()
 	case "/block", "/unblock":
@@ -456,7 +483,7 @@ func (u *UI) setBlocked(blocked bool, name string) {
 
 // setNotify shows or changes when new messages ring, the preferences the
 // GUI's dialog shows: on or off, every message or one-to-one ones only, and
-// a room message naming you all the same.
+// a channel message naming you all the same.
 func (u *UI) setNotify(arg string) {
 	prefs, err := u.client.NotifyPrefs()
 	if err != nil {
@@ -497,7 +524,7 @@ func notifyLine(p chat.NotifyPrefs) string {
 	case !p.Enabled:
 		return "notifications: off"
 	case p.DirectOnly && p.Mentions:
-		return "notifications: one-to-one messages, and room messages that name you"
+		return "notifications: one-to-one messages, and channel messages that name you"
 	case p.DirectOnly:
 		return "notifications: one-to-one messages only"
 	default:
@@ -547,15 +574,16 @@ const helpText = `Keys
   Tab / Shift+Tab   move between the list, the transcript and the composer
   Alt+Up / Alt+Down previous / next conversation, without leaving the composer
   Ctrl+U / Ctrl+D   scroll the transcript up / down
-  Ctrl+N            join a room
+  Ctrl+N            a new channel, or join one
   Ctrl+,            Settings (where the terminal tells it from ","; else the button top right)
   Ctrl+G            this help
   Ctrl+C            quit
   Escape            close a panel
 
 Commands
-  /join <room>      join a room and open it
-  /leave [room]     leave a room (the current one by default)
+  /join <channel>   join a channel (a new one if nobody uses the name) and open it
+  /leave [channel]  leave a channel (the current one by default); the others stay
+  /delete [channel] delete a channel for everybody: everyone in it moves to #default
   /nick <name>      change the name the LAN sees
   /who              the roster: who is here, and how
   /send <path>      offer a file to the peer in this conversation
@@ -732,8 +760,8 @@ func (u *UI) reloadConvs() {
 
 // paintConv draws a row of the conversation list: whether the peer is
 // connected (a green dot, else a muted one), or the
-// room's mark, the name, the unread count, and the last line said, muted,
-// in what room is left.
+// channel's mark, the name, the unread count, and the last line said,
+// muted, in what room is left.
 func (u *UI) paintConv(painter *ui.Painter, i int, style ui.Style) {
 	u.mu.Lock()
 	if i < 0 || i >= len(u.convs) {
@@ -778,8 +806,8 @@ func convTitle(c chat.Conversation) string {
 
 func convSubtitle(c chat.Conversation) string {
 	line := strings.TrimSpace(strings.ReplaceAll(c.Last, "\n", " "))
-	if line == "" && c.Members > 0 {
-		return fmt.Sprintf("%d here", c.Members)
+	if c.Room != "" && c.Members > 0 {
+		return fmt.Sprintf("%d", c.Members) + map[bool]string{true: "  " + line, false: ""}[line != ""]
 	}
 	return line
 }
@@ -831,7 +859,7 @@ func (u *UI) currentConv() chat.ConversationID {
 func (u *UI) reloadMessages() {
 	conv := u.currentConv()
 	if conv == "" {
-		u.pane.SetEmpty("Nothing selected yet. Peers appear on the left a few seconds after they start; Ctrl+N joins a room; Ctrl+G lists every key and command.")
+		u.pane.SetEmpty("Nothing selected yet. Peers appear on the left a few seconds after they start; Ctrl+N joins a channel; Ctrl+G lists every key and command.")
 		u.setEntries(nil)
 		return
 	}
@@ -920,32 +948,17 @@ func messageEntry(m chat.Message, self chat.PeerID, names map[chat.PeerID]string
 	return e
 }
 
+// drawHeadline is what stands in for a header now (none over the
+// conversation, the owner 2026-11-15): who is typing, over the composer,
+// and the selected conversation's buttons under the list.
 func (u *UI) drawHeadline() {
 	conv := u.currentConv()
-	if conv == "" {
-		u.headline.SetText("")
-		u.pane.SetBorder(true, "")
-		return
-	}
-	view, err := u.client.Conversation(conv)
-	if err != nil {
-		u.headline.SetText("")
-		return
-	}
-	line := " " + view.Conv.Title
-	if conv.IsRoom() {
-		line += fmt.Sprintf("   %d here", view.Conv.Members)
-	} else if len(view.Peers) == 1 {
-		p := view.Peers[0]
-		line += "   " + map[bool]string{true: "here", false: "not here"}[p.Connected]
-		if p.Addr != "" {
-			line += "   " + p.Addr
-		}
-	}
+	u.drawActions(conv)
 	u.mu.Lock()
 	who := u.typing[conv]
 	names := u.peerName
 	u.mu.Unlock()
+	line := ""
 	if len(who) > 0 {
 		var list []string
 		for _, id := range who {
@@ -956,10 +969,87 @@ func (u *UI) drawHeadline() {
 			}
 		}
 		sort.Strings(list)
-		line += "   " + strings.Join(list, ", ") + " is typing…"
+		line = " " + strings.Join(list, ", ") + " is typing…"
 	}
-	u.headline.SetText(line)
-	u.pane.SetBorder(true, view.Conv.Title)
+	u.typingLine.SetText(line)
+	u.typingLine.SetHidden(line == "")
+}
+
+// drawActions shows the selected conversation's buttons.
+func (u *UI) drawActions(conv chat.ConversationID) {
+	room, peer := "", chat.ConvPeer(conv)
+	if conv.IsRoom() {
+		room = conv.Room()
+	}
+	u.leaveBtn.SetHidden(room == "")
+	u.deleteBtn.SetHidden(room == "" || room == chat.DefaultRoom)
+	u.blockBtn.SetHidden(peer == "")
+	if peer != "" {
+		blocked := false
+		if peers, err := u.client.Peers(); err == nil {
+			for _, p := range peers {
+				if p.ID == peer {
+					blocked = p.Blocked
+				}
+			}
+		}
+		u.blockShowsUnblock = blocked
+		if blocked {
+			u.blockBtn.SetTitle("Unblock")
+			u.blockBtn.SetIcon(ui.Glyph(string(goframeworkglyphs.Unlock)))
+		} else {
+			u.blockBtn.SetTitle("Block")
+			u.blockBtn.SetIcon(ui.Glyph(string(goframeworkglyphs.Lock)))
+		}
+	}
+}
+
+func (u *UI) leaveSelected() {
+	if conv := u.currentConv(); conv.IsRoom() {
+		u.submit("/leave " + conv.Room())
+	}
+}
+
+func (u *UI) deleteSelected() {
+	if conv := u.currentConv(); conv.IsRoom() && conv.Room() != chat.DefaultRoom {
+		u.confirmDelete(conv.Room())
+	}
+}
+
+func (u *UI) blockSelected() {
+	peer := chat.ConvPeer(u.currentConv())
+	if peer == "" {
+		return
+	}
+	if u.blockShowsUnblock {
+		u.submit("/unblock " + string(peer))
+	} else {
+		u.submit("/block " + string(peer))
+	}
+	u.drawHeadline()
+}
+
+// confirmDelete asks, then deletes room for everybody; Cancel is the
+// default (it is everybody's channel).
+func (u *UI) confirmDelete(room string) {
+	if room == chat.DefaultRoom {
+		u.warn("#default cannot be deleted")
+		return
+	}
+	var dialog *widgets.Dialog
+	cancel := widgets.NewButton("Cancel", func() { dialog.Close() })
+	del := widgets.NewButton("Delete", func() {
+		dialog.Close()
+		if err := u.client.DeleteRoom(room); err != nil {
+			u.fail(err)
+			return
+		}
+		u.selectConv(chat.RoomConv(chat.DefaultRoom))
+	})
+	text := widgets.NewLabel("Everyone in it moves to #default.")
+	dialog = widgets.ShowDialog(u.app, "Delete #"+room+"? — Escape cancels", text, cancel, del)
+	cancel.Focus()
+	u.deleteDialog = dialog
 }
 
 // drawStatus says who joined where in the top bar, and what is wrong, if

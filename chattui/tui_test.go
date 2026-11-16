@@ -128,13 +128,13 @@ func TestTheTerminalUIShowsTheConversationItIsGiven(t *testing.T) {
 	}
 	u.reloadAll()
 
-	if len(u.convs) != 1 {
-		t.Fatalf("%d conversations in the list, want 1", len(u.convs))
+	if len(u.convs) != 2 { // #default and #general
+		t.Fatalf("%d conversations in the list, want 2", len(u.convs))
 	}
-	if !strings.Contains(convTitle(u.convs[0]), "general") {
-		t.Fatalf("the room is not in the list: %q", convTitle(u.convs[0]))
+	u.selectConv(chat.RoomConv("general"))
+	if u.currentConv() != chat.RoomConv("general") {
+		t.Fatalf("the channel is not in the list: %v", u.convs)
 	}
-	u.selectIndex(0)
 	if got := u.transcriptText(); !strings.Contains(got, "good morning") {
 		t.Fatalf("the transcript does not hold the message:\n%s", got)
 	}
@@ -145,7 +145,7 @@ func TestSlashCommandsReachTheDaemon(t *testing.T) {
 
 	u.submit("/join general")
 	rooms, err := cli.Rooms()
-	if err != nil || len(rooms) != 1 || rooms[0].Room != "general" {
+	if err != nil || len(rooms) != 2 || rooms[1].Room != "general" { // #default, then general
 		t.Fatalf("/join did not join: %#v %v", rooms, err)
 	}
 
@@ -156,7 +156,6 @@ func TestSlashCommandsReachTheDaemon(t *testing.T) {
 	}
 
 	u.selectConv(chat.RoomConv("general"))
-	u.selectIndex(0)
 	u.submit("hello everyone")
 	msgs, err := cli.Messages(chat.RoomConv("general"), 0)
 	if err != nil || len(msgs) != 1 || msgs[0].Body != "hello everyone" {
@@ -164,7 +163,7 @@ func TestSlashCommandsReachTheDaemon(t *testing.T) {
 	}
 
 	u.submit("/leave")
-	if rooms, err := cli.Rooms(); err != nil || len(rooms) != 0 {
+	if rooms, err := cli.Rooms(); err != nil || len(rooms) != 1 { // #default stays
 		t.Fatalf("/leave did not leave: %#v %v", rooms, err)
 	}
 }
@@ -290,7 +289,7 @@ func TestNotifyAndBlockFromTheTerminal(t *testing.T) {
 	if p, err := cli.NotifyPrefs(); err != nil || !p.Enabled || !p.DirectOnly || !p.Mentions {
 		t.Fatalf("/notify direct: %+v %v", p, err)
 	}
-	if got := u.transcriptText(); !strings.Contains(got, "one-to-one messages, and room messages that name you") {
+	if got := u.transcriptText(); !strings.Contains(got, "one-to-one messages, and channel messages that name you") {
 		t.Fatalf("/notify direct said:\n%s", got)
 	}
 	u.submit("/notify mentions off")
@@ -410,5 +409,42 @@ func TestCtrlCommaOpensSettings(t *testing.T) {
 	}
 	if !strings.Contains(helpText, "Ctrl+,") {
 		t.Error("the help does not list Ctrl+,")
+	}
+}
+
+// No header over the conversation (the owner, 2026-11-15): the selected
+// channel's Leave and Delete under the list (no Delete on #default), the
+// new-channel prompt titled "Channel Name", /delete asks, then moves
+// everyone to #default.
+func TestTheChannelsButtonsAndDelete(t *testing.T) {
+	u, cli, driver := newTestUI(t)
+	driver.Start(u.Root())
+	driver.App.Do(u.Start)
+	driver.Wait(shows(driver, "Ctrl+G keys and commands"))
+	driver.Wait(u.composer.Focused)
+	driver.Press("ctrl+n")
+	driver.Wait(shows(driver, "Channel Name"))
+	driver.Type("lobby")
+	driver.Press("enter")
+	driver.Wait(func() bool { return u.currentConv() == chat.RoomConv("lobby") })
+	done := make(chan struct{})
+	driver.App.Do(func() {
+		if u.leaveBtn.Hidden() || u.deleteBtn.Hidden() || !u.blockBtn.Hidden() {
+			t.Errorf("on #lobby: leave hidden %v, delete hidden %v, block hidden %v", u.leaveBtn.Hidden(), u.deleteBtn.Hidden(), u.blockBtn.Hidden())
+		}
+		u.selectConv(chat.RoomConv(chat.DefaultRoom))
+		if u.leaveBtn.Hidden() || !u.deleteBtn.Hidden() {
+			t.Errorf("on #default: leave hidden %v, delete hidden %v", u.leaveBtn.Hidden(), u.deleteBtn.Hidden())
+		}
+		u.submit("/delete default")
+		close(done)
+	})
+	driver.Wait(closed(done))
+	driver.Wait(shows(driver, "#default cannot be deleted"))
+	if strings.Contains(driver.Screen(), " here ") && strings.Contains(driver.Screen(), "lobby   1") {
+		t.Error("a header line over the conversation")
+	}
+	if _, err := cli.Rooms(); err != nil {
+		t.Fatal(err)
 	}
 }

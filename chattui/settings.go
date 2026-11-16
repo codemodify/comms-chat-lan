@@ -98,7 +98,7 @@ var notifyChoices = []string{
 	"Off",
 	"Every new message",
 	"One-to-one messages only",
-	"One-to-one, and room messages that name me",
+	"One-to-one, and channel messages that name me",
 }
 
 func notifyChoice(p chat.NotifyPrefs) int {
