@@ -715,7 +715,7 @@ func TestThePageHasNoHeaderAndRowButtons(t *testing.T) {
 		}
 	}
 	for _, needed := range []string{`"row-leave"`, `"row-delete"`, `"row-block"`, `"row-actions"`, `"count"`, ".DeleteRoom(", `"typing-line"`,
-		"Delete #", "Leave #", `"Channels",""`} {
+		"Delete #", "Leave #"} {
 		if !strings.Contains(code, needed) {
 			t.Errorf("app.js lacks %s", needed)
 		}
@@ -724,7 +724,42 @@ func TestThePageHasNoHeaderAndRowButtons(t *testing.T) {
 	if !regexp.MustCompile(`!=="default"&&\w+\("row-delete"`).MatchString(code) {
 		t.Error("#default's row offers Delete")
 	}
-	if !strings.Contains(text, `#convs li:hover .row-actions, #convs li[aria-selected=true] .row-actions`) {
+	if !strings.Contains(text, `.convlist li:hover .row-actions, .convlist li[aria-selected=true] .row-actions`) {
 		t.Error("the row's buttons are not shown on hover and on the selected row")
+	}
+}
+
+// Channels over Users, two lists of their own, and the left pane's toggle
+// (the owner, 2026-11-15, mirroring the window); no Who is here any more.
+func TestThePageHasChannelsAndUsersAndAPaneToggle(t *testing.T) {
+	index, _ := frontend.Files.ReadFile("index.html")
+	script, _ := frontend.Files.ReadFile("app.js")
+	text, code := string(index), string(script)
+	for _, needed := range []string{`id="channels" class="convlist" role="listbox" aria-label="Channels"`,
+		`id="users" class="convlist" role="listbox" aria-label="Users"`, `id="act-pane"`, `aria-pressed="false"`,
+		`<h2 id="channels-title">Channels</h2>`, `<h2 id="users-title">Users</h2>`, `body.pane-hidden .side { display: none; }`} {
+		if !strings.Contains(text, needed) {
+			t.Errorf("index.html lacks %s", needed)
+		}
+	}
+	if strings.Index(text, `id="channels"`) > strings.Index(text, `id="users"`) {
+		t.Error("Users above Channels")
+	}
+	if strings.Index(text, `id="act-pane"`) > strings.Index(text, `id="me"`) {
+		t.Error("the pane's toggle is not at the top bar's start")
+	}
+	for _, gone := range []string{`id="convs"`, `id="act-who"`, `id="dlg-who"`, `Alt+W`} {
+		if strings.Contains(text, gone) || strings.Contains(code, gone) {
+			t.Errorf("%s is still there", gone)
+		}
+	}
+	for _, needed := range []string{`"comms-chat-lan-client-wui.pane"`, `"pane-hidden"`, `"Hide the channels and users"`, `"Show the channels and users"`,
+		`"row-leave"`, `"row-delete"`, `"row-block"`, `"peer:"+`} {
+		if !strings.Contains(code, needed) {
+			t.Errorf("app.js lacks %s", needed)
+		}
+	}
+	if strings.Contains(code, `case"KeyW"`) {
+		t.Error("Alt+W is still bound")
 	}
 }

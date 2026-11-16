@@ -400,11 +400,40 @@ function convSubtitle(c: Conversation): string {
 	return parts.join(" · ");
 }
 
+// users are the Users list's rows: every peer clientd knows, connected
+// first, then by name; their conversation's unread count and last line
+// where there is one (the owner, 2026-11-15: Channels over Users).
+function users(): Conversation[] {
+	const byPeer = new Map<string, Conversation>();
+	for (const c of convs) if (!c.room) byPeer.set(peerOfConv(c.id), c);
+	return peers
+		.filter((p) => p.id !== self?.id)
+		.map((p) => {
+			const c = byPeer.get(p.id);
+			return { id: "peer:" + p.id, title: displayName(p), peer: p.id, unread: c?.unread ?? 0, last: c?.last, connected: !!p.connected, color: p.color };
+		})
+		.sort((a, b) => (a.connected === b.connected ? a.title.localeCompare(b.title) : a.connected ? -1 : 1));
+}
+
+// channels are the Channels list's rows.
+function channels(): Conversation[] {
+	return convs.filter((c) => c.room);
+}
+
+// walk is every row the keyboard walks, the channels then the users.
+function walk(): Conversation[] {
+	return [...channels(), ...users()];
+}
+
 function drawConvs(): void {
-	const list = $("convs");
+	drawList($("channels"), channels());
+	drawList($("users"), users());
+}
+
+function drawList(list: HTMLElement, rows: Conversation[]): void {
 	const focused = list.contains(document.activeElement);
 	list.replaceChildren(
-		...convs.map((c) => {
+		...rows.map((c) => {
 			const item = document.createElement("li");
 			item.role = "option";
 			item.id = "conv-" + cssID(c.id);
@@ -444,7 +473,6 @@ function drawConvs(): void {
 			return item;
 		}),
 	);
-	$("convs-empty").hidden = convs.length > 0;
 	const selected = current ? list.querySelector<HTMLElement>(`[data-conv="${CSS.escape(current)}"]`) : null;
 	if (selected) list.setAttribute("aria-activedescendant", selected.id);
 	else list.removeAttribute("aria-activedescendant");
@@ -768,11 +796,12 @@ function select(conv: string): void {
 }
 
 function move(delta: number): void {
-	if (convs.length === 0) return;
-	let index = convs.findIndex((c) => c.id === current);
-	index = index < 0 ? 0 : (index + delta + convs.length) % convs.length;
-	select(convs[index].id);
-	$("convs").querySelector<HTMLElement>(`[data-conv="${CSS.escape(convs[index].id)}"]`)?.scrollIntoView({ block: "nearest" });
+	const rows = walk();
+	if (rows.length === 0) return;
+	let index = rows.findIndex((c) => c.id === current);
+	index = index < 0 ? 0 : (index + delta + rows.length) % rows.length;
+	select(rows[index].id);
+	document.querySelector<HTMLElement>(`.convlist [data-conv="${CSS.escape(rows[index].id)}"]`)?.scrollIntoView({ block: "nearest" });
 }
 
 async function markRead(conv: string): Promise<void> {
@@ -837,7 +866,6 @@ async function setBlocked(id: string, blocked: boolean): Promise<void> {
 	await reloadConvs();
 	drawHeader();
 	drawStatus();
-	if (($("dlg-who") as HTMLDialogElement).open) await fillWho();
 }
 
 // --- dialogs -----------------------------------------------------------------------
@@ -1013,50 +1041,6 @@ $("file-form").addEventListener("submit", async (event) => {
 	await reloadMessages();
 });
 
-async function fillWho(): Promise<void> {
-	await reloadPeers();
-	const table = $("who-table");
-	const lead = $("who-lead");
-	if (peers.length === 0) {
-		lead.textContent = "Nobody else is here yet. Everyone enrolled with the same server appears a few seconds after they start. " +
-			"If nobody ever appears, this machine may not have found the server: start comms-chat-lan-clientd with --server <host>.";
-		table.replaceChildren();
-		return;
-	}
-	lead.textContent = "Blocking a peer keeps their messages and files from reaching you; they are not told.";
-	const head = document.createElement("tr");
-	for (const title of ["Name", "Here", "Where", "Channels", ""]) {
-		const th = document.createElement("th");
-		th.scope = "col";
-		th.textContent = title;
-		head.append(th);
-	}
-	const rows = [...peers].sort((a, b) => displayName(a).localeCompare(displayName(b))).map((p) => {
-		const row = document.createElement("tr");
-		const cells = [displayName(p) + (p.blocked ? " (blocked)" : ""), hereWord(p.connected), p.addr ?? "", (p.rooms ?? []).map((r) => "#" + r).join(" ")];
-		for (const text of cells) {
-			const td = document.createElement("td");
-			td.textContent = text;
-			row.append(td);
-		}
-		const actions = document.createElement("td");
-		actions.append(
-			iconButton(icons.chat, `Message ${displayName(p)}`, () => { $<HTMLDialogElement>("dlg-who").close(); select("peer:" + p.id); }),
-			document.createTextNode(" "),
-			iconButton(p.blocked ? icons.unlock : icons.lock, `${p.blocked ? "Unblock" : "Block"} ${displayName(p)}`, () => void setBlocked(p.id, !p.blocked)),
-		);
-		row.append(actions);
-		return row;
-	});
-	table.replaceChildren(head, ...rows);
-}
-
-async function showWho(): Promise<void> {
-	open("dlg-who");
-	await fillWho();
-	$("who-table").querySelector<HTMLElement>("button")?.focus();
-}
-
 async function fillFiles(): Promise<void> {
 	await reloadTransfers();
 	const table = $("files-table");
@@ -1115,7 +1099,6 @@ Alt+N         a new channel, or join one (Ctrl+N is the browser's own)
 Ctrl+O        send a file to the peer in this conversation
 Ctrl+R        mark this conversation read (opening one marks it read)
 Alt+Up/Down   previous / next conversation
-Alt+W         who is here: message, block or unblock a peer
 Alt+B         block or unblock the peer in this conversation
 Alt+T         Settings, at Files: files offered and received
 Alt+L         leave this channel
@@ -1261,7 +1244,6 @@ document.addEventListener("visibilitychange", () => {
 function altLetter(code: string): boolean {
 	switch (code) {
 		case "KeyN": showJoin(); return true;
-		case "KeyW": void showWho(); return true;
 		case "KeyT": showSettings("files"); return true;
 		case "KeyB": {
 			const p = peerOfConv(current);
@@ -1315,26 +1297,59 @@ document.addEventListener("keydown", (event) => {
 	if (handled) event.preventDefault();
 });
 
-// the conversations: one tab stop, Up/Down/Home/End choose
-$("convs").addEventListener("keydown", (event) => {
-	if (event.altKey || event.ctrlKey || event.metaKey) return;
-	const index = convs.findIndex((c) => c.id === current);
-	let next = -1;
-	if (event.key === "ArrowDown") next = Math.min(index + 1, convs.length - 1);
-	else if (event.key === "ArrowUp") next = Math.max(index - 1, 0);
-	else if (event.key === "Home") next = 0;
-	else if (event.key === "End") next = convs.length - 1;
-	else if (event.key === "Enter" && current) {
+// each list: one tab stop, Up/Down/Home/End choose, Enter to the message box
+for (const [id, rowsOf] of [["channels", channels], ["users", users]] as const) {
+	const list = $(id);
+	list.addEventListener("keydown", (event) => {
+		if (event.altKey || event.ctrlKey || event.metaKey) return;
+		const rows = rowsOf();
+		const index = rows.findIndex((c) => c.id === current);
+		let next = -1;
+		if (event.key === "ArrowDown") next = Math.min(index + 1, rows.length - 1);
+		else if (event.key === "ArrowUp") next = Math.max(index - 1, 0);
+		else if (event.key === "Home") next = 0;
+		else if (event.key === "End") next = rows.length - 1;
+		else if (event.key === "Enter" && current) {
+			event.preventDefault();
+			$("composer").focus();
+			return;
+		}
+		if (next < 0 || !rows[next]) return;
 		event.preventDefault();
-		$("composer").focus();
-		return;
+		select(rows[next].id);
+		list.focus();
+		list.querySelector<HTMLElement>(`[data-conv="${CSS.escape(rows[next].id)}"]`)?.scrollIntoView({ block: "nearest" });
+	});
+}
+
+// The left pane hidden or shown (the top bar's first button), remembered
+// in this browser (localStorage, which may be refused: then for the visit).
+const paneKey = "comms-chat-lan-client-wui.pane";
+
+function setPaneHidden(hidden: boolean, keep: boolean): void {
+	document.body.classList.toggle("pane-hidden", hidden);
+	const button = $("act-pane");
+	const label = hidden ? "Show the channels and users" : "Hide the channels and users";
+	button.title = label;
+	button.setAttribute("aria-label", label);
+	button.setAttribute("aria-pressed", String(hidden));
+	const glyph = button.querySelector(".icon");
+	if (glyph) glyph.textContent = hidden ? "\u{F0001}" : "\u{F0000}";
+	if (!keep) return;
+	try {
+		if (hidden) localStorage.setItem(paneKey, "hidden");
+		else localStorage.removeItem(paneKey);
+	} catch {
+		/* for this visit only */
 	}
-	if (next < 0 || !convs[next]) return;
-	event.preventDefault();
-	select(convs[next].id);
-	$("convs").focus();
-	$("convs").querySelector<HTMLElement>(`[data-conv="${CSS.escape(convs[next].id)}"]`)?.scrollIntoView({ block: "nearest" });
-});
+}
+
+$("act-pane").addEventListener("click", () => setPaneHidden(!document.body.classList.contains("pane-hidden"), true));
+try {
+	if (localStorage.getItem(paneKey) === "hidden") setPaneHidden(true, false);
+} catch {
+	/* shown */
+}
 
 const composer = $<HTMLTextAreaElement>("composer");
 composer.addEventListener("keydown", (event) => {
@@ -1407,7 +1422,6 @@ $("delete-confirm").addEventListener("click", async () => {
 $("act-settings").addEventListener("click", () => showSettings());
 $("act-join").addEventListener("click", showJoin);
 $("attach").addEventListener("click", showOffer);
-$("act-who").addEventListener("click", () => void showWho());
 $("keychange-compare").addEventListener("click", showKeyChange);
 $("security-compare").addEventListener("click", showKeyChange);
 $("key-accept").addEventListener("click", () => void acceptKey());

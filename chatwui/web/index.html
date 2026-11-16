@@ -102,27 +102,32 @@
     @media (max-width: 720px) { main { grid-template-columns: 1fr; grid-template-rows: 32% 1fr; } }
 
     /* the conversations */
-    .side { background: var(--side); border-right: 1px solid var(--line); overflow-y: auto; min-height: 0; }
+    /* the left pane: Channels over Users, each list scrolling on its own;
+       hidden with the top bar's first button (body.pane-hidden) */
+    .side { background: var(--side); border-right: 1px solid var(--line); min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto minmax(0, 1fr); }
+    body.pane-hidden main { grid-template-columns: 1fr; }
+    body.pane-hidden .side { display: none; }
+    #act-pane { flex: 0 0 auto; }
     .side-head { display: flex; align-items: center; gap: 4px; margin: 8px 8px 2px 14px; }
     .side h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0; flex: 1 1 auto; }
-    #convs { list-style: none; margin: 0; padding: 4px 6px 10px; }
-    #convs li {
+    .convlist { list-style: none; margin: 0; padding: 4px 6px 10px; overflow-y: auto; min-height: 0; }
+    .convlist li {
       display: grid; grid-template-columns: 1fr auto; gap: 0 8px; align-items: baseline;
       padding: 6px 10px; border-radius: 8px; cursor: pointer;
     }
-    #convs li:hover { background: var(--hover); }
-    #convs li[aria-selected=true] { background: var(--selected); color: var(--selected-text); }
-    #convs .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #convs .sub { grid-column: 1 / -1; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #convs li[aria-selected=true] .sub { color: inherit; opacity: .85; }
-    #convs .end { display: inline-flex; align-items: center; gap: 4px; }
-    #convs .count { color: var(--muted); font-size: 12px; }
-    #convs li[aria-selected=true] .count { color: inherit; opacity: .85; }
+    .convlist li:hover { background: var(--hover); }
+    .convlist li[aria-selected=true] { background: var(--selected); color: var(--selected-text); }
+    .convlist .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .convlist .sub { grid-column: 1 / -1; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .convlist li[aria-selected=true] .sub { color: inherit; opacity: .85; }
+    .convlist .end { display: inline-flex; align-items: center; gap: 4px; }
+    .convlist .count { color: var(--muted); font-size: 12px; }
+    .convlist li[aria-selected=true] .count { color: inherit; opacity: .85; }
     /* a row's own buttons: on the hovered row, and always on the selected one (Tab reaches them) */
-    #convs .row-actions { display: none; gap: 2px; }
-    #convs li:hover .row-actions, #convs li[aria-selected=true] .row-actions, #convs li:focus-within .row-actions { display: inline-flex; }
-    #convs .row-actions .icon-btn { padding: 1px 4px; }
-    #convs .unread { background: var(--accent); color: var(--on-accent); border-radius: 10px; padding: 0 7px; font-size: 12px; font-weight: 700; }
+    .convlist .row-actions { display: none; gap: 2px; }
+    .convlist li:hover .row-actions, .convlist li[aria-selected=true] .row-actions, .convlist li:focus-within .row-actions { display: inline-flex; }
+    .convlist .row-actions .icon-btn { padding: 1px 4px; }
+    .convlist .unread { background: var(--accent); color: var(--on-accent); border-radius: 10px; padding: 0 7px; font-size: 12px; font-weight: 700; }
     .empty { color: var(--muted); padding: 10px 16px; font-size: 14px; }
 
     /* the conversation shown */
@@ -199,6 +204,7 @@
 <body>
   <a class="skip" href="#composer">Skip to the message box</a>
   <header class="bar">
+    <button type="button" class="quiet icon-btn" id="act-pane" title="Hide the channels and users" aria-label="Hide the channels and users" aria-pressed="false" aria-controls="side"><span class="icon" aria-hidden="true">&#xF0000;</span></button>
     <div class="me" id="me">
       <span class="avatar" id="my-avatar" aria-hidden="true">?</span>
       <div class="who">
@@ -220,14 +226,16 @@
   </div>
 
   <main>
-    <section class="side" aria-labelledby="convs-title">
+    <section class="side" id="side" aria-label="Channels and users">
       <div class="side-head">
-        <h2 id="convs-title">Conversations</h2>
+        <h2 id="channels-title">Channels</h2>
         <button type="button" class="quiet icon-btn" id="act-join" title="New channel, or join one (Alt+N)" aria-label="New channel, or join one" aria-haspopup="dialog"><span class="icon" aria-hidden="true">&#xF002D;</span></button>
-        <button type="button" class="quiet icon-btn" id="act-who" title="Who is here: message, block or unblock a peer (Alt+W)" aria-label="Who is here" aria-haspopup="dialog"><span class="icon" aria-hidden="true">&#xF003D;</span></button>
       </div>
-      <ul id="convs" role="listbox" aria-labelledby="convs-title" tabindex="0"></ul>
-      <p class="empty" id="convs-empty" hidden>Nobody else is here yet. Join a channel (Alt+N), or wait for people on this network to appear.</p>
+      <ul id="channels" class="convlist" role="listbox" aria-label="Channels" tabindex="0"></ul>
+      <div class="side-head">
+        <h2 id="users-title">Users</h2>
+      </div>
+      <ul id="users" class="convlist" role="listbox" aria-label="Users" tabindex="0"></ul>
     </section>
 
     <section class="conv" aria-label="Conversation">
@@ -348,15 +356,6 @@
         <button type="submit" class="primary">Offer</button>
       </div>
     </form>
-  </dialog>
-
-  <dialog id="dlg-who" aria-labelledby="who-title">
-    <div class="content">
-      <h2 id="who-title">Who is here</h2>
-      <p class="lead" id="who-lead"></p>
-      <div class="scroll"><table id="who-table" aria-labelledby="who-title"></table></div>
-      <div class="buttons"><button type="button" data-close>Close</button></div>
-    </div>
   </dialog>
 
   <dialog id="dlg-text" aria-labelledby="text-title">
