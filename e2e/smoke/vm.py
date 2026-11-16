@@ -90,7 +90,7 @@ def page_join(page, room):
 
 
 def row_js(title):
-    return f"[...document.querySelectorAll('#convs li')].find(li => li.querySelector('.title')?.textContent.includes({json.dumps(title)}))"
+    return f"[...document.querySelectorAll('#channels li, #users li')].find(li => li.querySelector('.title')?.textContent.includes({json.dumps(title)}))"
 
 
 def page_select(page, title):
@@ -150,6 +150,13 @@ def smoke(s):
         ana_page = s.browser().open(ANA_PAGE, 1200, 800, name="wui-ana")
         ana_page.wait("the joined line", "document.querySelector('#my-joined')?.textContent.includes('ana@127.0.0.1:47772')", timeout=15)
         ana_page.shot("main")
+    with s.step("web: Channels over Users, no Who is here; the pane hides and comes back (kept by the browser)"):
+        ana_page.wait("the two lists", "!!document.querySelector('#channels') && !!document.querySelector('#users') && !document.querySelector('#act-who')")
+        ana_page.click("#act-pane")
+        ana_page.wait("the pane hidden", "document.body.classList.contains('pane-hidden') && localStorage.getItem('comms-chat-lan-client-wui.pane') === 'hidden'")
+        ana_page.shot("pane-hidden")
+        ana_page.click("#act-pane")
+        ana_page.wait("the pane back", "!document.body.classList.contains('pane-hidden')")
     with s.step("alone on the server: attach is greyed (window and page)"):
         s.wait("the window's attach greyed", lambda: gui.find(ATTACH) and not attach_enabled(gui), timeout=8)
         ana_page.wait("the page's attach disabled", "document.querySelector('#attach')?.disabled === true")
@@ -164,10 +171,12 @@ def smoke(s):
         bob_page = s.browser().open(BOB_PAGE, 1200, 800, name="wui-bob")
         bob_page.wait("the joined line", "document.querySelector('#my-joined')?.textContent.includes('bob@127.0.0.1:47772')", timeout=15)
         bob_page.wait("#default in his list", f"!!{row_js('default')}")
+        bob_page.wait("ana in his Users, connected", "[...document.querySelectorAll('#users li .title')].some(t => t.textContent.includes('• ana'))")
         bob_page.wait("no header over the conversation", "!document.querySelector('.conv h1, .conv header, #title, #subtitle')")
     with s.step("TUI: bob's terminal UI opens on his clientd"):
         bob_tui = s.terminal("tui-bob", ["comms-chat-lan-client-tui", "--profile", "bob"], home=bob)
         s.wait("the title", lambda: "bob@127.0.0.1:47772" in bob_tui.screen_text(), timeout=15, seen=lambda: bob_tui.screen_text()[:300])
+        s.wait("Channels over Users, ana in them", lambda: all(w in bob_tui.screen_text() for w in ("Channels", "Users", "• ana")), timeout=10, seen=lambda: bob_tui.screen_text()[:400])
     with s.step("someone else on the server: attach is on (window and page)"):
         s.wait("the window's attach on", lambda: attach_enabled(gui), timeout=8)
         ana_page.wait("the page's attach on", "document.querySelector('#attach')?.disabled === false")
@@ -183,7 +192,7 @@ def smoke(s):
         # text was lost once in the VM)
         s.wait("the name typed", lambda: any("lobby" in t for t in gui.texts()), timeout=8)
         gui.key("Return")
-        ana_page.wait("the room in ana's page", "[...document.querySelectorAll('#convs li')].some(li => li.textContent.includes('lobby'))")
+        ana_page.wait("the room in ana's page", "[...document.querySelectorAll('#channels li, #users li')].some(li => li.textContent.includes('lobby'))")
         s.wait("the title names the channel", lambda: gui.window()["caption"].endswith("ana@127.0.0.1:47772/lobby"), timeout=8, seen=lambda: gui.window()["caption"])
         gui.shot("joined")
     with s.step("GUI: the pane hides (the conversation takes the width) and comes back"):
@@ -306,6 +315,6 @@ def smoke(s):
     with s.step("GUI: closing the window ends it, clientd serves on"):
         s.session.msg(f"[pid={gui.pid}] kill")
         s.wait("the GUI ended", lambda: not gui.alive(), timeout=10)
-        ana_page.wait("the page still has the room", "[...document.querySelectorAll('#convs li')].some(li => li.textContent.includes('lobby'))")
+        ana_page.wait("the page still has the room", "[...document.querySelectorAll('#channels li, #users li')].some(li => li.textContent.includes('lobby'))")
     with s.step("web: no console error or uncaught exception in ana's page all along"):
         ana_page.check_errors("ana's page")

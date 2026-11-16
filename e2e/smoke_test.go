@@ -179,6 +179,14 @@ func TestSmoke(t *testing.T) {
 		anaTUI.send(t, keyEscape)
 		anaTUI.waitUntil(t, "Settings closed", smokeWait, func(screen string) bool { return !strings.Contains(screen, "Settings — Escape cancels") })
 	})
+	step(t, "ana's terminal UI: Channels over Users; the pane hides and comes back", func(t *testing.T) {
+		anaTUI.waitFor(t, "the two lists", smokeWait, "Channels", "Users", "# default")
+		anaTUI.click(t, "Hide")
+		anaTUI.waitUntil(t, "the pane hidden", smokeWait, func(screen string) bool { return !strings.Contains(screen, "Users") })
+		anaTUI.save("pane-hidden")
+		anaTUI.click(t, "Show")
+		anaTUI.waitFor(t, "the pane back", smokeWait, "Channels", "Users")
+	})
 	step(t, "ana's terminal UI: Ctrl+N asks for the Channel Name and nothing else", func(t *testing.T) {
 		anaTUI.send(t, ctrl('n'))
 		anaTUI.waitFor(t, "the prompt", smokeWait, "Channel Name")
@@ -217,6 +225,9 @@ func TestSmoke(t *testing.T) {
 	step(t, "bob's terminal UI shows its main screen", func(t *testing.T) {
 		bobTUI = startTTY(top, "tui-bob", tuiBinary, bob.places.Environ(), "--profile", "bob")
 		bobTUI.waitFor(t, "joined line", smokeWait, "bob@"+server)
+	})
+	step(t, "bob's terminal UI: ana in his Users list, connected", func(t *testing.T) {
+		bobTUI.waitFor(t, "ana in Users", smokeWait, "• ana")
 	})
 	step(t, "bob's terminal UI: /join the same room", func(t *testing.T) {
 		bobTUI.typeText(t, "/join lobby")

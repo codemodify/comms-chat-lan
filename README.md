@@ -173,7 +173,12 @@ No menus and no status bar, in all three (the owner, 2026-11-14):
   as Leave and Delete are on a channel's), and the title bar's first
   button hides it (the conversation then has the whole width; kept in
   `~/.config/comms-chat-lan/comms-chat-lan-client-gui.json`). New channel
-  is just before Settings; there is no Who is here button.
+  is just before Settings; there is no Who is here button. The terminal
+  and the page have the same: Channels over Users, the selected row's
+  buttons under the terminal's lists, a row's on hover on the page, and a
+  toggle that hides the pane (the terminal's top bar, kept in its settings
+  file; the page's top bar, kept by the browser); the terminal's /who and
+  the page's Who is here (and its Alt+W) went with the Users list.
 * **Buttons are icons** with a tip and a name for screen readers: a new
   channel and who is here (title bar; the page's conversation list),
   leave, delete, block and unblock (a row of the list), attach and send, accept
