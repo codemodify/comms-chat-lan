@@ -32,7 +32,7 @@ import (
 //go:generate go run goframework.io/app-plugin/stub -typescript ../chatwui/web/src/chatapi.ts -client app-client-typescript -events Chat=ChatEvents Chat
 
 // Version is the API's version.
-const Version = "2.1.0"
+const Version = "2.2.0"
 
 // Chat is offered by comms-chat-lan-clientd to its front ends.
 type Chat interface {

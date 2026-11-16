@@ -64,6 +64,7 @@ type Daemon struct {
 	conn      *serverConn
 	server    string
 	serverIP  string // the address the connection up now reached, while it is up
+	serverAt  string // the same with its port
 	serverID  chatwire.ServerID
 	srvName   string
 	heard     string // the address the beacon last announced
@@ -159,6 +160,17 @@ func (d *Daemon) ServerIP() string {
 		return ""
 	}
 	return d.serverIP
+}
+
+// ServerAt is the address and port the connection to the server reached,
+// "192.168.1.20:47772", while it is up; "" when it is not.
+func (d *Daemon) ServerAt() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.connected {
+		return ""
+	}
+	return d.serverAt
 }
 
 func (d *Daemon) ServerAddr() string {

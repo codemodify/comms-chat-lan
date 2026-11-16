@@ -39,3 +39,23 @@ func JoinedAs(nick string, st DaemonStatus, daemonUp bool) string {
 	}
 	return nick + " · " + WhereTo(st, daemonUp)
 }
+
+// Title is the window's title and the top bar's line (the owner,
+// 2026-11-15): "nick@server:port/where", where is the open conversation,
+// a channel's name or a person's nickname ("wobbly-otter@192.168.1.20:
+// 47772/lobby"); "nick@server:port" with none open. The address is the
+// one the connection reached (DaemonStatus.ServerAddr). Not connected:
+// the nickname and WhereTo ("wobbly-otter · offline — cached").
+func Title(nick string, st DaemonStatus, daemonUp bool, where string) string {
+	if nick == "" {
+		nick = "…"
+	}
+	if !daemonUp || !st.Connected || st.ServerAddr == "" {
+		return nick + " · " + WhereTo(st, daemonUp)
+	}
+	title := nick + "@" + st.ServerAddr
+	if where != "" {
+		title += "/" + where
+	}
+	return title
+}

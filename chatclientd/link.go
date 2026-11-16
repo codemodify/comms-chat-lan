@@ -219,6 +219,10 @@ func (d *Daemon) session(ctx context.Context, addr, announced string) error {
 	d.srvName = chat.ClipRunes(welcome.ServerName, 48)
 	d.server = addr
 	d.serverIP = remoteIP(raw.RemoteAddr())
+	d.serverAt = ""
+	if _, port, err := net.SplitHostPort(raw.RemoteAddr().String()); err == nil && d.serverIP != "" {
+		d.serverAt = net.JoinHostPort(d.serverIP, port)
+	}
 	d.serverKey = key.Fingerprint
 	d.conn = c
 	d.connected = true
@@ -238,7 +242,7 @@ func (d *Daemon) session(ctx context.Context, addr, announced string) error {
 	d.mu.Lock()
 	d.conn = nil
 	d.connected = false
-	d.serverIP = ""
+	d.serverIP, d.serverAt = "", ""
 	d.serverKey = pinned.Fingerprint{}
 	d.mu.Unlock()
 	d.saveCursor()

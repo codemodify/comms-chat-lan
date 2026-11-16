@@ -79,6 +79,9 @@ func TestTheFirstServerMetIsPinnedAndItsKeyShown(t *testing.T) {
 		t.Fatalf("a key change on a first contact: %+v", st.KeyChange)
 	}
 	// The address the connection reached, for "nick @ 127.0.0.1".
+	if st.ServerAddr != addr {
+		t.Fatalf("Status: server address %q, want %q", st.ServerAddr, addr)
+	}
 	if st.ServerIP != "127.0.0.1" || !st.Connected {
 		t.Fatalf("Status: server IP %q (connected %v), want 127.0.0.1", st.ServerIP, st.Connected)
 	}

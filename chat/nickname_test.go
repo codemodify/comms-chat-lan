@@ -184,3 +184,19 @@ func TestTheOldAutomaticNicknameIsReplaced(t *testing.T) {
 		}
 	}
 }
+
+func TestTitleIsNickAtServerSlashWhere(t *testing.T) {
+	up := DaemonStatus{ServerIP: "192.168.1.20", ServerAddr: "192.168.1.20:47772", Connected: true}
+	for where, want := range map[string]string{
+		"lobby": "wobbly-otter@192.168.1.20:47772/lobby",
+		"bob":   "wobbly-otter@192.168.1.20:47772/bob",
+		"":      "wobbly-otter@192.168.1.20:47772",
+	} {
+		if got := Title("wobbly-otter", up, true, where); got != want {
+			t.Errorf("%q: %q, want %q", where, got, want)
+		}
+	}
+	if got := Title("wobbly-otter", DaemonStatus{Server: "x:1"}, true, "lobby"); got != "wobbly-otter · offline — cached" {
+		t.Errorf("offline: %q", got)
+	}
+}
