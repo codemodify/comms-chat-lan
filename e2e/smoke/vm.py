@@ -126,7 +126,12 @@ def smoke(s):
     with s.step("GUI: the title bar's end: the pane toggle and Settings; New channel's + in the Channels header"):
         if gui.find("Who is here", exact=False):
             raise AssertionError("a Who is here button")
-        toggle = gui.find("Hide the list (Alt+W)")[0]["box"]
+        found = gui.find("Hide the list (Alt+W)")
+        # the sidebar icon, latched while the list shows (round 8): a
+        # toggle button, pressed
+        if not {"pressed", "checked"} & set(found[0]["states"]):
+            raise AssertionError(f"the pane's toggle is not a pressed toggle: {found[0]['role']} {found[0]['states']}")
+        toggle = found[0]["box"]
         new = gui.find("New channel, or join one (Ctrl+N)")[0]["box"]
         settings = gui.find("Settings (Ctrl+,)")[0]["box"]
         channels = gui.find("Channels", "list")[0]["box"]
@@ -155,8 +160,9 @@ def smoke(s):
         ana_page.shot("main")
     with s.step("web: Channels over Users, no Who is here; the pane hides and comes back (kept by the browser)"):
         ana_page.wait("the two lists", "!!document.querySelector('#channels') && !!document.querySelector('#users') && !document.querySelector('#act-who')")
+        ana_page.wait("the toggle's sidebar icon, pressed while the list shows", "!!document.querySelector('#act-pane svg rect.col') && document.querySelector('#act-pane').getAttribute('aria-pressed') === 'true'")
         ana_page.click("#act-pane")
-        ana_page.wait("the pane hidden", "document.body.classList.contains('pane-hidden') && localStorage.getItem('comms-chat-lan-client-wui.pane') === 'hidden'")
+        ana_page.wait("the pane hidden", "document.body.classList.contains('pane-hidden') && localStorage.getItem('comms-chat-lan-client-wui.pane') === 'hidden' && document.querySelector('#act-pane').getAttribute('aria-pressed') === 'false'")
         ana_page.shot("pane-hidden")
         ana_page.click("#act-pane")
         ana_page.wait("the pane back", "!document.body.classList.contains('pane-hidden')")
@@ -211,6 +217,9 @@ def smoke(s):
     with s.step("GUI: the pane hides (the conversation takes the width) and comes back"):
         gui.press("Hide the list (Alt+W)")
         s.wait("the lists gone", lambda: not gui.find("Channels", "list") and gui.find("Show the list (Alt+W)"), timeout=8)
+        shown = gui.find("Show the list (Alt+W)")[0]["states"]
+        if "pressed" in shown or "checked" in shown:
+            raise AssertionError(f"the toggle still pressed with the list hidden: {shown}")
         gui.shot("pane-hidden")
         gui.press("Show the list (Alt+W)")
         s.wait("the lists back", lambda: gui.find("Channels", "list") and gui.find("Users", "list"), timeout=8)
@@ -218,6 +227,59 @@ def smoke(s):
         s.wait("Alt+W hid them", lambda: not gui.find("Channels", "list"), timeout=8)
         gui.key("w", mods=["alt"])
         s.wait("Alt+W showed them", lambda: gui.find("Channels", "list") and gui.find("Users", "list"), timeout=8)
+    with s.step("GUI: the window shrinks to its floor (320x300, the list hidden) with nothing overlapping; showing the list grows it"):
+        first = gui.first
+
+        def boxes(*names):
+            out = {}
+            for name in names:
+                found = gui.find(name)
+                if not found:
+                    raise AssertionError(f"no {name!r} in the small window")
+                out[name] = found[0]["box"]
+            return out
+
+        def apart(a, b):
+            return a[0] + a[2] <= b[0] + 1 or b[0] + b[2] <= a[0] + 1 or a[1] + a[3] <= b[1] + 1 or b[1] + b[3] <= a[1] + 1
+
+        def check(where, found, width, height):
+            for name, box in found.items():
+                if box[0] < 0 or box[1] < 0 or box[0] + box[2] > width + 1 or box[1] + box[3] > height + 1:
+                    raise AssertionError(f"{where}: {name!r} at {box} outside the {width}x{height} window")
+            names = list(found)
+            for i, one in enumerate(names):
+                for other in names[i + 1:]:
+                    if not apart(found[one], found[other]):
+                        raise AssertionError(f"{where}: {one!r} {found[one]} overlaps {other!r} {found[other]}")
+
+        def settled_size():
+            seen = []
+
+            def steady():
+                seen.append(gui.size())
+                return len(seen) >= 4 and len(set(seen[-4:])) == 1
+            s.wait("the window's size settled", steady, timeout=8, every=0.2)
+            return seen[-1]
+        gui.key("w", mods=["alt"])
+        s.wait("the list hidden", lambda: gui.find("Show the list (Alt+W)"), timeout=8)
+        s.session.msg(f"[con_id={gui.window()['id']}] resize set 200 200")
+        width, height = settled_size()
+        s.note(f"asked for 200x200, the window is {width}x{height}")
+        if not (320 <= width <= 340 and 300 <= height <= 320):
+            raise AssertionError(f"the floor with the list hidden: {width}x{height}, want about 320x300")
+        check("the floor, the list hidden", boxes("Message", ATTACH, "Send the message (Return)", "Show the list (Alt+W)", "Settings (Ctrl+,)", "Maximize", "Close"), width, height)
+        gui.shot("small", may_grow=True)
+        gui.key("w", mods=["alt"])
+        s.wait("the list shown", lambda: gui.find("Channels", "list"), timeout=8)
+        width, height = settled_size()
+        if width < 490:
+            raise AssertionError(f"the list shown in a {width}x{height} window, under its 490 floor")
+        found = boxes("Message", ATTACH, "Send the message (Return)", "Hide the list (Alt+W)", "Settings (Ctrl+,)", "Maximize", "Close")
+        found["Channels"] = gui.find("Channels", "list")[0]["box"]
+        check("the floor, the list shown", found, width, height)
+        gui.shot("small-list", may_grow=True)
+        s.session.msg(f"[con_id={gui.window()['id']}] resize set {first[0]} {first[1]}")
+        s.wait("back to its first size", lambda: gui.size() == tuple(first), timeout=8, seen=lambda: gui.size())
     with s.step("web: bob joins the same channel; its row says two"):
         page_join(bob_page, "lobby")
         bob_page.wait("the channel open", f"{row_js('lobby')}?.getAttribute('aria-selected') === 'true'")
@@ -229,11 +291,26 @@ def smoke(s):
         gui.key("Return")
         bob_page.wait("ana's message", "document.querySelector('#messages')?.textContent.includes(\"hello from ana's window\")")
         gui.shot("sent")
+    with s.step("GUI: ana's own message is at the conversation's right"):
+        def mine_right():
+            found = gui.find("hello from ana's window", exact=False)
+            if not found:
+                return False
+            box, width = found[0]["box"], gui.window()["client"][2]
+            return box[0] > width // 3 and box[0] + box[2] > width * 3 // 4
+        s.wait("the bubble at the right", mine_right, timeout=8, seen=lambda: gui.find("hello from ana's window", exact=False))
     with s.step("web: bob answers, ana's page shows it"):
         page_write(bob_page, "hi ana, bob here")
         page_select(ana_page, "lobby")
         ana_page.wait("bob's answer", "document.querySelector('#messages')?.textContent.includes('hi ana, bob here')")
         bob_page.shot("answered")
+    with s.step("web: own messages at the right, others' at the left, names for others only"):
+        side = ("(() => { const l = document.querySelector('#messages').getBoundingClientRect();"
+                " const at = (t) => [...document.querySelectorAll('#messages li')].find(li => li.textContent.includes(t))?.getBoundingClientRect();"
+                " const mine = at('hi ana, bob here'), theirs = at(\"hello from ana's window\");"
+                " return !!mine && !!theirs && mine.right > l.right - 40 && mine.left > l.left + l.width / 5 && theirs.left < l.left + 40; })()")
+        bob_page.wait("bob's own at the right, ana's at the left", side)
+        bob_page.wait("no name on his own", "[...document.querySelectorAll('#messages li.mine .name')].every(n => getComputedStyle(n).display === 'none')")
     with s.step("GUI: the window shows bob's answer (a screen reader reads it)"):
         s.wait("bob's answer in the window", lambda: any("hi ana, bob here" in t for t in gui.texts()), timeout=8)
         gui.shot("answered")

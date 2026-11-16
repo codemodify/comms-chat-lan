@@ -270,11 +270,14 @@ func (s *session) setPaneHidden(hidden, keep bool) {
 		s.split.Add(s.right)
 		s.body.AddFlex(s.split, 1)
 	}
-	name, icon := "Hide the list (Alt+W)", style.IconArrowLeft
+	name := "Hide the list (Alt+W)"
 	if hidden {
-		name, icon = "Show the list (Alt+W)", style.IconArrowRight
+		name = "Show the list (Alt+W)"
 	}
-	s.paneBtn.Icon, s.paneBtn.Action, s.paneBtn.Tip = icon, name, name
+	// the sidebar icon, latched while the list shows (goframework R286
+	// asks for a sidebar icon of its own)
+	s.paneBtn.Checked = !hidden
+	s.paneBtn.Action, s.paneBtn.Tip = name, name
 	s.paneBtn.SetAccessibleName(name)
 	s.paneBtn.Invalidate()
 	if keep {
@@ -282,7 +285,34 @@ func (s *session) setPaneHidden(hidden, keep bool) {
 		p.PaneHidden = hidden
 		saveGUIPrefs(p)
 	}
+	s.fitMinSize()
 	s.relayout()
+}
+
+// The window's floor (the owner, 2026-11-16: a small window): the
+// conversation and its message box alone with the list hidden; a narrow
+// list beside them with it shown. 1x design pixels.
+const (
+	minConversationW = 320
+	minWindowH       = 300
+	minListW         = 170
+)
+
+// fitMinSize sets the window's minimum for the list shown or hidden.
+func (s *session) fitMinSize() {
+	if s.win == nil {
+		return
+	}
+	w := float32(minConversationW)
+	if !s.paneHidden {
+		w += minListW
+	}
+	s.win.SetMinSize(w, minWindowH)
+	// the list shown in a window narrowed while it was hidden: the window
+	// grows to take it, the conversation keeping its floor
+	if cw, ch := s.win.Size(); cw > 0 && cw < int(w) {
+		s.win.SetSize(int(w), max(ch, minWindowH))
+	}
 }
 
 // guiPrefs is what the window keeps of its own besides its theme:

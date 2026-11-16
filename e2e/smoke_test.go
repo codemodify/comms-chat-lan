@@ -256,7 +256,10 @@ func TestSmoke(t *testing.T) {
 	step(t, "ana writes in the room, bob reads it", func(t *testing.T) {
 		anaTUI.typeText(t, "hello from ana")
 		anaTUI.send(t, keyEnter)
-		bobTUI.waitFor(t, "ana's message", smokeWait, "hello from ana")
+		bobTUI.waitFor(t, "ana's message", smokeWait, "ana  hello from ana")
+		// her own line is marked "me" in her terminal, not by her nick
+		// (round 8: marked, not right-aligned, in a terminal)
+		anaTUI.waitFor(t, "ana's own line, marked", smokeWait, "me  hello from ana")
 	})
 	step(t, "bob answers, ana reads it", func(t *testing.T) {
 		bobTUI.typeText(t, "hi ana, bob here")

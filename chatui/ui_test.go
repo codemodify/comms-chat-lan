@@ -393,17 +393,22 @@ func TestAMessageEntrySaysWhoWhenAndWhetherItGotThere(t *testing.T) {
 	tr := newTranscript()
 	sent := time.Date(2026, 11, 10, 9, 41, 0, 0, time.Local)
 	mine := tr.entryOf(chat.Message{ID: "m1", FromNick: "sam", Body: "on my way", Sent: sent, Mine: true, State: chat.StateFailed})
-	if len(mine.Header) != 2 || mine.Header[0].Text != "sam" || !mine.Header[0].Bold {
-		t.Fatalf("header %+v", mine.Header)
+	// my own: at the right (Mine), no name, the time and whether it got
+	// there (the owner, 2026-11-16)
+	if !mine.Mine || len(mine.Header) != 1 || strings.Contains(mine.Header[0].Text, "sam") {
+		t.Fatalf("header %+v (mine %v)", mine.Header, mine.Mine)
 	}
-	if !strings.Contains(mine.Header[1].Text, "09:41") || !strings.Contains(mine.Header[1].Text, "not delivered") ||
-		mine.Header[1].Tone != widgets.ToneDanger {
-		t.Fatalf("meta %+v", mine.Header[1])
+	if !strings.Contains(mine.Header[0].Text, "09:41") || !strings.Contains(mine.Header[0].Text, "not delivered") ||
+		mine.Header[0].Tone != widgets.ToneDanger {
+		t.Fatalf("meta %+v", mine.Header[0])
 	}
 	if len(mine.Body) != 1 || mine.Body[0].Spans[0].Text != "on my way" {
 		t.Fatalf("body %+v", mine.Body)
 	}
 	theirs := tr.entryOf(chat.Message{ID: "m2", FromNick: "nadia", Body: "ok", Sent: sent, State: chat.StateDelivered})
+	if theirs.Mine || theirs.Header[0].Text != "nadia" {
+		t.Fatalf("somebody else's: %+v", theirs)
+	}
 	if strings.Contains(theirs.Header[1].Text, "delivered") {
 		t.Fatalf("somebody else's message claims %q", theirs.Header[1].Text)
 	}
@@ -627,6 +632,10 @@ func TestTheTitleBarAndThePane(t *testing.T) {
 	if !loadGUIPrefs().PaneHidden {
 		t.Fatal("hiding the pane was not kept")
 	}
+	// the floor: the conversation alone, a small window (2026-11-16)
+	if mw, mh := w.MinSize(); mw != minConversationW || mh != minWindowH {
+		t.Fatalf("the minimum with the list hidden: %vx%v", mw, mh)
+	}
 	if s.right.Bounds().Dx() < w.Content().Bounds().Dx()-2 {
 		t.Fatalf("the conversation is %v wide in a %v window", s.right.Bounds().Dx(), w.Content().Bounds().Dx())
 	}
@@ -634,6 +643,24 @@ func TestTheTitleBarAndThePane(t *testing.T) {
 	a.PumpOnce()
 	if s.paneHidden || s.split.Parent() != s.body || s.right.Parent() != s.split || loadGUIPrefs().PaneHidden {
 		t.Fatal("the pane did not come back")
+	}
+	if mw, _ := w.MinSize(); mw != minConversationW+minListW {
+		t.Fatalf("the minimum with the list shown: %v", mw)
+	}
+	if !s.paneBtn.Checked || s.paneBtn.Icon != style.IconLayout {
+		t.Fatal("the toggle is not the sidebar icon, latched while the list shows")
+	}
+	// shown in a window narrowed to the floor while hidden: the window
+	// grows to the list's floor, nothing squeezed under it
+	s.togglePane()
+	a.PumpOnce()
+	w.SetSize(minConversationW, minWindowH)
+	a.PumpOnce()
+	s.togglePane()
+	a.PumpOnce()
+	a.PumpOnce()
+	if gw, gh := w.Size(); gw < minConversationW+minListW || gh < minWindowH {
+		t.Fatalf("the list shown in a %vx%v window", gw, gh)
 	}
 }
 
@@ -658,5 +685,24 @@ func TestAltWTogglesTheList(t *testing.T) {
 	}
 	if !strings.Contains(s.paneBtn.Tip, "(Alt+W)") || !strings.Contains(keysText, "Alt+W") {
 		t.Fatalf("tip %q; the keys list lacks Alt+W", s.paneBtn.Tip)
+	}
+}
+
+// A run of one author's messages shows the name and the picture once.
+func TestARunOfOneAuthorHasOneHeader(t *testing.T) {
+	tr := newTranscript()
+	at := time.Date(2026, 11, 16, 9, 0, 0, 0, time.Local)
+	tr.SetMessages("room:x", []chat.Message{
+		{ID: "a", From: "n", FromNick: "nadia", Body: "one", Sent: at},
+		{ID: "b", From: "n", FromNick: "nadia", Body: "two", Sent: at.Add(time.Minute)},
+		{ID: "c", From: "t", FromNick: "theo", Body: "three", Sent: at.Add(2 * time.Minute)},
+		{ID: "d", From: "n", FromNick: "nadia", Body: "four", Sent: at.Add(20 * time.Minute)},
+	})
+	var headers []int
+	for _, m := range []string{"a", "b", "c", "d"} {
+		headers = append(headers, len(tr.entryOfKey(m).Header))
+	}
+	if headers[0] == 0 || headers[1] != 0 || headers[2] == 0 || headers[3] == 0 {
+		t.Fatalf("headers %v, want a header on the first of each run", headers)
 	}
 }

@@ -174,7 +174,7 @@ No menus and no status bar, in all three (the owner, 2026-11-14):
   whom there is a conversation here, no dot for the rest; ● and ○ in the
   terminal, the same shapes without colour; a click opens the conversation; Block on a user's row
   as Leave and Delete are on a channel's), and a title-bar button just before New channel,
-  or Alt+W in all three, hides it (the conversation then has the whole width; kept in
+  or Alt+W in all three, hides it (a sidebar icon, pressed while the list shows; the conversation then has the whole width; kept in
   `~/.config/comms-chat-lan/comms-chat-lan-client-gui.json`). New channel
   is a + at the end of the Channels header; there is no Who is here button. The terminal
   and the page have the same: Channels over Users, the selected row's
@@ -182,6 +182,13 @@ No menus and no status bar, in all three (the owner, 2026-11-14):
   toggle that hides the pane (the terminal's top bar, kept in its settings
   file; the page's top bar, kept by the browser); the terminal's /who and
   the page's Who is here (and its Alt+W) went with the Users list.
+* **A small window, my messages at the right (2026-11-16):** the window
+  may be made as small as 320×300 with the list hidden (490 wide with it
+  shown; showing it grows a narrower window). My own messages sit at the
+  right in a tinted bubble, without my name; others' at the left with
+  theirs; a run of one person's messages shows the name and time once.
+  The page does the same; the terminal keeps one column and marks my
+  lines `me` in the theme's accent.
 * **Buttons are icons** with a tip and a name for screen readers: a new
   channel and who is here (title bar; the page's conversation list),
   leave, delete, block and unblock (a row of the list), attach and send, accept

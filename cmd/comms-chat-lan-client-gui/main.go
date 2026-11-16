@@ -100,7 +100,7 @@ func main() {
 	a.SetIcon(appicon.GlyphRGB(goframeworkglyphs.Chat, 0x2f, 0x6f, 0xd0)...)
 
 	win, err := a.NewWindow(platform.WindowOptions{
-		Title: "Chat", Width: 1100, Height: 720, MinWidth: 720, MinHeight: 460,
+		Title: "Chat", Width: 1100, Height: 720, MinWidth: 320, MinHeight: 300, // the floor with the list hidden; chatui raises it while the list shows
 		Headless: *headless,
 	})
 	if err != nil {

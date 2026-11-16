@@ -1028,8 +1028,16 @@ func messageEntry(m chat.Message, self chat.PeerID, names map[chat.PeerID]string
 			who = chat.ShortID(m.From)
 		}
 	}
+	mine := m.From == self || m.Mine
 	nick := transcript.Span{Text: who + "  ", Tone: widgets.ToneAccent, Bold: true}
-	if c, err := colors.Hex(chat.ColorForID(m.From)); err == nil {
+	if mine {
+		// Mine are marked, not moved right: a right-aligned line breaks
+		// the column of names and wraps badly in a narrow terminal (the
+		// owner's round 8, 2026-11-16). "me" in the theme's accent, not
+		// my nick in the colour my id gives, stands apart from the rest.
+		who = "me"
+		nick = transcript.Span{Text: who + "  ", Tone: widgets.ToneAccent, Bold: true}
+	} else if c, err := colors.Hex(chat.ColorForID(m.From)); err == nil {
 		nick.Color = c
 	}
 	e.Header = []transcript.Span{{Text: stamp, Tone: widgets.ToneMuted}, nick}
@@ -1042,7 +1050,7 @@ func messageEntry(m chat.Message, self chat.PeerID, names map[chat.PeerID]string
 	} else {
 		e.Body = transcript.Text(m.Body, widgets.ToneNormal)
 	}
-	if m.From == self || m.Mine {
+	if mine {
 		var mark transcript.Span
 		switch m.State {
 		case chat.StateQueued:

@@ -588,7 +588,22 @@ function drawMessages(toEnd: boolean): void {
 			}
 		}
 	}
+	markRuns(list);
 	if (toEnd || atEnd) list.scrollTop = list.scrollHeight;
+}
+
+// markRuns marks a message that continues its author's run (the same
+// author within five minutes, neither a line of the app's own): its name
+// and picture are not shown again (the owner, 2026-11-16).
+function markRuns(list: HTMLElement): void {
+	let prev: Message | undefined;
+	for (const item of [...list.children] as HTMLLIElement[]) {
+		const m = messages.find((x) => x.id === item.dataset.id);
+		const cont = !!m && !!prev && !m.system && !prev.system && m.from === prev.from && !!m.mine === !!prev.mine &&
+			Date.parse(m.sent) - Date.parse(prev.sent) < 5 * 60 * 1000;
+		item.classList.toggle("cont", cont);
+		prev = m;
+	}
 }
 
 // updateItem brings a message shown up to date: its delivery, a file's
@@ -1355,9 +1370,8 @@ function setPaneHidden(hidden: boolean, keep: boolean): void {
 	const label = hidden ? "Show the list (Alt+W)" : "Hide the list (Alt+W)";
 	button.title = label;
 	button.setAttribute("aria-label", label);
-	button.setAttribute("aria-pressed", String(hidden));
-	const glyph = button.querySelector(".icon");
-	if (glyph) glyph.textContent = hidden ? "\u{F0001}" : "\u{F0000}";
+	// pressed while the list shows: the sidebar icon's column filled
+	button.setAttribute("aria-pressed", String(!hidden));
 	if (!keep) return;
 	try {
 		if (hidden) localStorage.setItem(paneKey, "hidden");

@@ -231,6 +231,7 @@ func (s *session) build() {
 	// went on 2026-11-14, the owner; Settings is the title bar's gear).
 	split := widgets.NewSplitter(widgets.SplitColumns, s.left, right)
 	split.Ratio = 0.26
+	split.MinA, split.MinB = minListW, minConversationW
 	s.split, s.right = split, right
 
 	s.buildTitleBar()
@@ -253,6 +254,7 @@ func (s *session) build() {
 	if loadGUIPrefs().PaneHidden {
 		s.setPaneHidden(true, false)
 	}
+	s.fitMinSize()
 
 	s.root = newShortcutRoot(s, body, s.handleKey, func(c widget.Component) {
 		// The composer is where the cursor belongs the moment the window

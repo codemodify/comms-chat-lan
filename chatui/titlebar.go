@@ -20,7 +20,8 @@ import (
 // under it, there only while something is wrong.
 
 func (s *session) buildTitleBar() {
-	s.paneBtn = widgets.NewIconButton(style.IconArrowLeft, "Hide the list (Alt+W)", s.togglePane)
+	s.paneBtn = widgets.NewIconButton(style.IconLayout, "Hide the list (Alt+W)", s.togglePane)
+	s.paneBtn.Toggle, s.paneBtn.Checked = true, true // latched while the list shows
 	s.settingsBtn = widgets.NewIconButton(style.IconSettings, "Settings (Ctrl+,)", func() { s.showSettings(tabMe) })
 	end := widgets.NewRow(s.paneBtn, s.settingsBtn).WithGap(4).WithAlign(layout.AlignCenter)
 	// The joined line is the window's title, which the header bar paints

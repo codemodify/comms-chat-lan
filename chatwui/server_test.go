@@ -736,7 +736,7 @@ func TestThePageHasChannelsAndUsersAndAPaneToggle(t *testing.T) {
 	script, _ := frontend.Files.ReadFile("app.js")
 	text, code := string(index), string(script)
 	for _, needed := range []string{`id="channels" class="convlist" role="listbox" aria-label="Channels"`,
-		`id="users" class="convlist" role="listbox" aria-label="Users"`, `id="act-pane"`, `aria-pressed="false"`,
+		`id="users" class="convlist" role="listbox" aria-label="Users"`, `id="act-pane"`, `aria-pressed="true"`, `<rect class="col"`, `#messages li.mine {`,
 		`<h2 id="channels-title">Channels</h2>`, `<h2 id="users-title">Users</h2>`, `body.pane-hidden .side { display: none; }`} {
 		if !strings.Contains(text, needed) {
 			t.Errorf("index.html lacks %s", needed)

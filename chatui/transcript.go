@@ -3,6 +3,7 @@ package chatui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/codemodify/comms-chat-lan/chat"
 	widgets "goframework.io/desktop-ui-widgets"
@@ -31,8 +32,9 @@ type transcript struct {
 	// click.
 	onActivate func(chat.Message)
 
-	msgs  []chat.Message
-	byKey map[string]chat.Message
+	msgs    []chat.Message
+	entries []wtranscript.Entry // as set, for a test
+	byKey   map[string]chat.Message
 	// conv is the conversation shown: a new one lands on its newest line.
 	conv chat.ConversationID
 }
@@ -68,6 +70,11 @@ func (t *transcript) SetMessages(conv chat.ConversationID, msgs []chat.Message) 
 	entries := make([]wtranscript.Entry, 0, len(msgs))
 	for i, m := range msgs {
 		e := t.entryOf(m)
+		if i > 0 && sameRun(msgs[i-1], m) {
+			// a run of one author's messages: the name and the picture
+			// once, at its first (the owner, 2026-11-16)
+			e.Header, e.Space = nil, 2
+		}
 		if i == 0 {
 			e.Space = 0
 		}
@@ -76,6 +83,7 @@ func (t *transcript) SetMessages(conv chat.ConversationID, msgs []chat.Message) 
 			t.byKey[e.Key] = m
 		}
 	}
+	t.entries = entries
 	t.SetEntries(entries)
 	if conv != t.conv {
 		t.conv = conv
@@ -104,6 +112,12 @@ func (t *transcript) entryOf(m chat.Message) wtranscript.Entry {
 		{Text: t.senderName(m), Bold: true},
 		{Text: meta, Tone: metaTone},
 	}
+	if m.Mine {
+		// my own: at the right, in a bubble, no name (the owner,
+		// 2026-11-16; desktop-ui-widgets transcript Entry.Mine, R285)
+		e.Mine = true
+		e.Header = []wtranscript.Span{{Text: strings.TrimSpace(meta), Tone: metaTone}}
+	}
 	tone := widgets.ToneNormal
 	if m.Transfer != nil {
 		tone = widgets.ToneAccent
@@ -118,8 +132,8 @@ func (t *transcript) entryOf(m chat.Message) wtranscript.Entry {
 // anyone agreeing on it.
 func (t *transcript) paintEntry(ctx *paint2d.Context, shown wtranscript.Entry, box paint2d.Rect, _ bool) {
 	m, ok := t.byKey[shown.Key]
-	if !ok || len(shown.Header) == 0 {
-		return
+	if !ok || len(shown.Header) == 0 || m.Mine {
+		return // no picture for my own, nor inside a run
 	}
 	lk := t.Look()
 	pal := lk.Palette()
@@ -131,6 +145,13 @@ func (t *transcript) paintEntry(ctx *paint2d.Context, shown wtranscript.Entry, b
 	bold.Draw(ctx, mark,
 		paint2d.Pt(circle.Min.X+(av-bold.Advance(mark))/2, circle.Min.Y+(av-bold.Height())/2),
 		pal.TextOnAccent)
+}
+
+// sameRun reports whether next continues prev's run: the same author,
+// neither the app's own line, within five minutes.
+func sameRun(prev, next chat.Message) bool {
+	return !prev.System && !next.System && prev.From == next.From && prev.Mine == next.Mine &&
+		next.Sent.Sub(prev.Sent) < 5*time.Minute
 }
 
 // displayBody is what a row's text is: the message, or a description of
@@ -254,4 +275,14 @@ func humanSize(n int64) string {
 	default:
 		return fmt.Sprintf("%d B", n)
 	}
+}
+
+// entryOfKey is the entry set for a message's key (tests).
+func (t *transcript) entryOfKey(key string) wtranscript.Entry {
+	for _, e := range t.entries {
+		if e.Key == key {
+			return e
+		}
+	}
+	return wtranscript.Entry{}
 }

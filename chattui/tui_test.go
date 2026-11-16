@@ -65,18 +65,20 @@ func TestAnAuthorIsDrawnInTheirColour(t *testing.T) {
 	}
 	driver.Start(u.Root())
 	driver.App.Do(u.Start)
-	driver.Wait(shows(driver, "ana", "morning"))
+	driver.Wait(shows(driver, " me  ", "morning"))
 	for y, line := range driver.Lines() {
-		if at := strings.Index(line, " ana  morning"); at >= 0 {
+		// ana's own line reads "me", in the theme's accent, not in her
+		// id's colour (round 8: mine are marked apart from the rest)
+		if at := strings.Index(line, " me  morning"); at >= 0 {
 			x := len([]rune(line[:at])) + 1
 			red, green, blue, _ := want.RGB()
-			if got := driver.Cell(x, y).Style.Foreground; got != terminaltest.Color(fmt.Sprintf("#%02x%02x%02x", red, green, blue)) {
-				t.Errorf("ana is drawn in %q, want %v:\n%s", got, want, driver.Screen())
+			if got := driver.Cell(x, y).Style.Foreground; got == terminaltest.Color(fmt.Sprintf("#%02x%02x%02x", red, green, blue)) {
+				t.Errorf("my own line is drawn in my id's colour %q:\n%s", got, driver.Screen())
 			}
 			return
 		}
 	}
-	t.Fatalf("no line of ana's:\n%s", driver.Screen())
+	t.Fatalf("no line of mine:\n%s", driver.Screen())
 }
 
 // newTestUI starts a whole daemon in this process, with discovery off so
@@ -267,6 +269,10 @@ func TestAMessageLineShowsWhetherItGotThere(t *testing.T) {
 	}
 	// A message from somebody else carries no delivery mark: we cannot
 	// know, and pretending would be a lie in the one place it matters.
+	// Mine read "me", not my nick (round 8: marked, not right-aligned).
+	if got := entryText(messageEntry(base, self, nil)); !strings.Contains(got, "me  hello") || strings.Contains(got, "sam") {
+		t.Errorf("my own message is not marked as mine: %q", got)
+	}
 	theirs := base
 	theirs.From, theirs.Mine, theirs.State = "bbbb", false, chat.StateDelivered
 	if got := entryText(messageEntry(theirs, self, nil)); strings.Contains(got, "✓") {
