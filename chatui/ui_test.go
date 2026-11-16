@@ -110,11 +110,11 @@ func TestTheWindowIsAccessible(t *testing.T) {
 	})
 	// No menu bar (the owner, 2026-11-14): the title bar's buttons and
 	// Settings instead.
-	if lists < 2 || fields < 1 || menus != 0 {
+	if lists < 3 || fields < 1 || menus != 0 {
 		t.Fatalf("lists %d, text fields %d, menu bars %d; named: %v", lists, fields, menus, named)
 	}
 	joined := strings.Join(named, "|")
-	for _, want := range []string{"Conversations", "Messages", "Message"} {
+	for _, want := range []string{"Channels", "Users", "Messages", "Message"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("nothing in the tree is named %q; names are %v", want, named)
 		}
@@ -200,8 +200,8 @@ func TestTheWindowShowsTheConversationAndSends(t *testing.T) {
 	s := sessionOf(t, w)
 
 	// The sample store has a room and a direct conversation.
-	if s.list.Count < 2 {
-		t.Fatalf("%d conversations in the sidebar, want at least 2", s.list.Count)
+	if s.channelList.Count+s.userList.Count < 2 {
+		t.Fatalf("%d conversations in the sidebar, want at least 2", s.channelList.Count+s.userList.Count)
 	}
 	s.selectConv(chat.RoomConv("general"))
 	a.PumpOnce()
@@ -265,12 +265,13 @@ func TestTheWholeWindowIsReachableFromTheKeyboard(t *testing.T) {
 
 	want := map[widget.Component]string{
 		s.composer:    "the composer",
-		s.list:        "the conversation list",
+		s.channelList: "the channels' list",
+		s.userList:    "the users' list",
 		s.script:      "the transcript",
 		s.sendBtn:     "the send button",
 		s.attachBtn:   "the attach button",
 		s.joinBtn:     "the title bar's Join a room",
-		s.whoBtn:      "the title bar's Who is here",
+		s.paneBtn:     "the title bar's pane toggle",
 		s.settingsBtn: "the title bar's Settings",
 	}
 	for _, c := range widget.Focusables(w.Content()) {
@@ -288,7 +289,7 @@ func TestTheWholeWindowIsReachableFromTheKeyboard(t *testing.T) {
 func TestTheButtonsAreNamedIcons(t *testing.T) {
 	_, w, _ := openWindow(t, style.DarkLook())
 	s := sessionOf(t, w)
-	for _, b := range []*widgets.IconButton{s.sendBtn, s.attachBtn, s.joinBtn, s.whoBtn, s.settingsBtn,
+	for _, b := range []*widgets.IconButton{s.sendBtn, s.attachBtn, s.joinBtn, s.paneBtn, s.settingsBtn,
 		s.acceptBtn, s.declineBt, s.leaveBtn, s.deleteBtn, s.blockBtn} {
 		if b.Icon == style.IconNone || strings.TrimSpace(b.Action) == "" || strings.TrimSpace(b.Tip) == "" {
 			t.Errorf("an icon button with icon %v, name %q, tip %q", b.Icon, b.Action, b.Tip)
@@ -317,15 +318,25 @@ func TestTheTitleBarSaysWhoJoinedWhere(t *testing.T) {
 	s := sessionOf(t, w)
 	s.mu.Lock()
 	s.self.Nick = "wobbly-otter"
-	s.server, s.connected, s.serverIP = "jolly-lantern (192.168.1.20:47770)", true, "192.168.1.20"
+	s.server, s.connected, s.serverIP, s.serverAt = "jolly-lantern (192.168.1.20:47770)", true, "192.168.1.20", "192.168.1.20:47770"
 	s.mu.Unlock()
+	// nick@server:port/where: a channel, a user, nothing open
+	s.selectConv(chat.RoomConv("general"))
 	s.drawStatus()
 	a.PumpOnce()
-	if !strings.HasPrefix(s.joinedText, "wobbly-otter @ 192.168.1.20") {
-		t.Fatalf("the title bar says %q", s.joinedText)
+	if s.joinedText != "wobbly-otter@192.168.1.20:47770/general" || w.Title() != s.joinedText {
+		t.Fatalf("on #general the title is %q (window %q)", s.joinedText, w.Title())
 	}
-	if !strings.HasPrefix(w.Title(), "wobbly-otter @ 192.168.1.20") {
-		t.Fatalf("the window's title is %q", w.Title())
+	s.selectConv(chat.DirectConv("11112222333344445555666677778888"))
+	if s.joinedText != "wobbly-otter@192.168.1.20:47770/nadia" {
+		t.Fatalf("with nadia the title is %q", s.joinedText)
+	}
+	s.mu.Lock()
+	s.current = ""
+	s.mu.Unlock()
+	s.drawStatus()
+	if s.joinedText != "wobbly-otter@192.168.1.20:47770" {
+		t.Fatalf("with nothing open the title is %q", s.joinedText)
 	}
 	if s.problemBar.Visible() {
 		t.Fatalf("a problem strip while connected: %q", s.problemText.Text)
@@ -525,8 +536,8 @@ func TestNoHeaderAndTheRowsActions(t *testing.T) {
 	s.selectConv(chat.RoomConv("general"))
 	a.PumpOnce()
 	s.drawRowActions()
-	if s.rows.target != rowOf(chat.RoomConv("general")) || !s.leaveBtn.Visible() || !s.deleteBtn.Visible() || s.blockBtn.Visible() {
-		t.Fatalf("on #general: target %d, leave %v delete %v block %v", s.rows.target, s.leaveBtn.Visible(), s.deleteBtn.Visible(), s.blockBtn.Visible())
+	if s.channelRows.target != rowOf(chat.RoomConv("general")) || !s.deleteBtn.Visible() || s.userRows.target != -1 {
+		t.Fatalf("on #general: target %d, delete %v, users' strip on %d", s.channelRows.target, s.deleteBtn.Visible(), s.userRows.target)
 	}
 	if s.leaveBtn.Action != "Leave #general" || !strings.HasPrefix(s.deleteBtn.Action, "Delete #general") {
 		t.Fatalf("named %q, %q", s.leaveBtn.Action, s.deleteBtn.Action)
@@ -536,20 +547,20 @@ func TestNoHeaderAndTheRowsActions(t *testing.T) {
 	if def < 0 {
 		t.Fatal("no #default in the list")
 	}
-	r := s.list.RowRect(def)
-	s.list.MouseMove(widget.MouseEvent{Pos: paint2d.Pt(r.Min.X+4, r.Min.Y+r.Dy()/2)})
-	if s.rows.target != def || !s.leaveBtn.Visible() || s.deleteBtn.Visible() {
-		t.Fatalf("on #default: target %d, leave %v delete %v", s.rows.target, s.leaveBtn.Visible(), s.deleteBtn.Visible())
+	r := s.channelList.RowRect(def)
+	s.channelList.MouseMove(widget.MouseEvent{Pos: paint2d.Pt(r.Min.X+4, r.Min.Y+r.Dy()/2)})
+	if s.channelRows.target != def || s.deleteBtn.Visible() {
+		t.Fatalf("on #default: target %d, delete %v", s.channelRows.target, s.deleteBtn.Visible())
 	}
-	s.list.MouseExit()
-	if s.rows.target != rowOf(chat.RoomConv("general")) {
-		t.Fatalf("the pointer gone: the strip is on %d, want the selected row", s.rows.target)
+	s.channelList.MouseExit()
+	if s.channelRows.target != rowOf(chat.RoomConv("general")) {
+		t.Fatalf("the pointer gone: the strip is on %d, want the selected row", s.channelRows.target)
 	}
 	// A peer's row: Block.
 	s.selectConv(chat.DirectConv("11112222333344445555666677778888"))
 	s.drawRowActions()
-	if !s.blockBtn.Visible() || s.leaveBtn.Visible() || !strings.HasPrefix(s.blockBtn.Action, "Block nadia") {
-		t.Fatalf("on nadia: block %v %q, leave %v", s.blockBtn.Visible(), s.blockBtn.Action, s.leaveBtn.Visible())
+	if s.userRows.target < 0 || s.channelRows.target != -1 || !strings.HasPrefix(s.blockBtn.Action, "Block nadia") {
+		t.Fatalf("on nadia: users' strip on %d, channels' on %d, %q", s.userRows.target, s.channelRows.target, s.blockBtn.Action)
 	}
 	// The new-channel dialog: "Channel Name", the field, Cancel and Join.
 	s.promptJoinRoom()
@@ -562,5 +573,48 @@ func TestNoHeaderAndTheRowsActions(t *testing.T) {
 	})
 	if strings.Join(shown, "|") != "" {
 		t.Fatalf("words in the dialog besides its title and buttons: %q", shown)
+	}
+}
+
+// The title bar (the owner, 2026-11-15): the pane toggle first, New channel
+// and Settings last, no Who is here; the toggle hides the left pane (the
+// conversation then has the whole width) and it is remembered; two lists,
+// channels over users, everyone known in Users.
+func TestTheTitleBarAndThePane(t *testing.T) {
+	a, w, _ := openWindow(t, style.DarkLook())
+	s := sessionOf(t, w)
+	prefs := filepath.Join(t.TempDir(), "gui.json")
+	SetPrefsFile(prefs)
+	t.Cleanup(func() { SetPrefsFile("") })
+	var order []string
+	widget.Walk(s.head, func(c widget.Component) {
+		if b, ok := c.(*widgets.IconButton); ok {
+			order = append(order, b.Action)
+		}
+	})
+	if len(order) != 3 || order[0] != s.paneBtn.Action || order[1] != s.joinBtn.Action || order[2] != s.settingsBtn.Action {
+		t.Fatalf("the title bar's buttons: %q", order)
+	}
+	if s.channelList.Count < 2 || s.userList.Count != 2 { // #default, #general; nadia and theo
+		t.Fatalf("channels %d, users %d", s.channelList.Count, s.userList.Count)
+	}
+	if got := s.userLabel(0); !strings.HasPrefix(got, "• ") {
+		t.Fatalf("a connected user's row: %q", got)
+	}
+	s.togglePane()
+	a.PumpOnce()
+	if !s.paneHidden || s.split.Parent() != nil || s.right.Parent() != s.body || !strings.HasPrefix(s.paneBtn.Action, "Show") {
+		t.Fatalf("hidden: %v, split in the tree %v, button %q", s.paneHidden, s.split.Parent() != nil, s.paneBtn.Action)
+	}
+	if !loadGUIPrefs().PaneHidden {
+		t.Fatal("hiding the pane was not kept")
+	}
+	if s.right.Bounds().Dx() < w.Content().Bounds().Dx()-2 {
+		t.Fatalf("the conversation is %v wide in a %v window", s.right.Bounds().Dx(), w.Content().Bounds().Dx())
+	}
+	s.togglePane()
+	a.PumpOnce()
+	if s.paneHidden || s.split.Parent() != s.body || s.right.Parent() != s.split || loadGUIPrefs().PaneHidden {
+		t.Fatal("the pane did not come back")
 	}
 }

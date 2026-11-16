@@ -84,10 +84,10 @@ Escape        put the cursor back in the composer
 Tab           move between the composer, the list, the transcript and the buttons
 Return        send, or open the file on the selected line
 
-Every action has a button as well (the title bar: a new channel, who is
-here, Settings; a channel's row in the list: leave, delete; a peer's:
-block or unblock; the message box: attach, send): nothing in this window
-can only be reached with a key.
+Every action has a button as well (the title bar: the channels and users
+shown or hidden, a new channel, Settings; a channel's row: leave, delete;
+a user's row: block or unblock; the message box: attach, send): nothing in
+this window can only be reached with a key.
 `)
 
 // securityText is Settings › Security's account of what the chat does and

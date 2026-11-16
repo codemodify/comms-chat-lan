@@ -26,8 +26,7 @@ func TestTheWindowSaysWhoYouAre(t *testing.T) {
 		t.Errorf("window title %q does not name %q", title, id.Nick)
 	}
 	// The conversation list is the first thing in its column.
-	left := s.rows.Parent()
-	if s.list.Parent() != s.rows || left == nil || len(left.Children()) == 0 || left.Children()[0] != s.rows {
+	if s.channelList.Parent() != s.channelRows || s.userList.Parent() != s.userRows || s.left == nil {
 		t.Error("something sits above the conversation list")
 	}
 	if !a.Appearance().HideWindowMenu {

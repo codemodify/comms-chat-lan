@@ -85,6 +85,7 @@ func main() {
 	}
 	themeFile := chatui.ThemeFile()
 	chatui.SetThemeFile(themeFile)
+	chatui.SetPrefsFile(chatui.PrefsFile()) // the left pane hidden or not
 	// Breeze light until Settings › Appearance keeps a pick (or the
 	// shared theme) in the file.
 	own := chatui.StartTheme(themeFile)

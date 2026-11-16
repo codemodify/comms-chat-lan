@@ -9,36 +9,32 @@ import (
 	"goframework.io/graphics-paint2d"
 )
 
-// A conversation's controls are in its row of the list (the owner,
-// 2026-11-15: no header over the conversation): a channel's Leave and
-// Delete (none on #default), a peer's Block or Unblock. They float at the
-// end of the row under the pointer (desktop-ui-widgets' ListView.OnHover
-// and RowRect, goframework R259), else of the selected row, so the
-// keyboard reaches them with Tab too.
+// A conversation's controls are in its row (the owner, 2026-11-15: no
+// header over the conversation): a channel's Leave and Delete (none on
+// #default), a user's Block or Unblock. They float at the end of the row
+// under the pointer (desktop-ui-widgets' ListView.OnHover and RowRect,
+// goframework R259), else of the selected row, so the keyboard reaches
+// them with Tab too.
 
-// rowActions is the list with the strip of buttons over one of its rows.
+// rowActions is a list with a strip of buttons over one of its rows.
 type rowActions struct {
 	widget.Base
-	list   *widgets.ListView
-	strip  *widgets.FlexBox
-	target int // the row the strip is on, -1 none
+	s       *session
+	list    *widgets.ListView
+	strip   *widgets.FlexBox
+	buttons []*widgets.IconButton
+	index   func(row int) int // the row's place in s.convs
+	target  int               // the row the strip is on, -1 none
 }
 
-func (s *session) buildRowActions() widget.Component {
-	s.leaveBtn = widgets.NewIconButton(style.IconQuit, "Leave the channel", func() { s.rowAction("leave") })
-	s.deleteBtn = widgets.NewIconButton(style.IconTrash, "Delete the channel", func() { s.rowAction("delete") })
-	s.blockBtn = widgets.NewIconButton(style.IconLock, "Block", func() { s.rowAction("block") })
-	for _, b := range []*widgets.IconButton{s.leaveBtn, s.deleteBtn, s.blockBtn} {
-		b.Flat = true
-	}
-	r := &rowActions{list: s.list, target: -1}
-	r.strip = widgets.NewRow(s.leaveBtn, s.deleteBtn, s.blockBtn).WithGap(2).WithAlign(layout.AlignCenter)
+func (s *session) newRowActions(list *widgets.ListView, index func(int) int) *rowActions {
+	r := &rowActions{s: s, list: list, index: index, target: -1}
+	r.strip = widgets.NewRow().WithGap(2).WithAlign(layout.AlignCenter)
 	r.Init(r)
-	r.Add(s.list)
+	r.Add(list)
 	r.Add(r.strip)
-	s.rows = r
-	s.list.OnHover = func(row int) {
-		if row < 0 && s.stripHovered() {
+	list.OnHover = func(row int) {
+		if row < 0 && r.stripHovered() {
 			return // the pointer went onto the strip itself
 		}
 		s.drawRowActions()
@@ -46,10 +42,19 @@ func (s *session) buildRowActions() widget.Component {
 	return r
 }
 
+// add puts a button on the strip, doing what to the row it is on.
+func (r *rowActions) add(icon style.ToolIcon, name, what string) *widgets.IconButton {
+	b := widgets.NewIconButton(icon, name, func() { r.s.rowAction(r, what) })
+	b.Flat = true
+	r.strip.Add(b)
+	r.buttons = append(r.buttons, b)
+	return b
+}
+
 // stripHovered reports whether the pointer is on one of the strip's
 // buttons.
-func (s *session) stripHovered() bool {
-	for _, b := range []*widgets.IconButton{s.leaveBtn, s.deleteBtn, s.blockBtn} {
+func (r *rowActions) stripHovered() bool {
+	for _, b := range r.buttons {
 		if b.Visible() && b.Hovered() {
 			return true
 		}
@@ -57,35 +62,37 @@ func (s *session) stripHovered() bool {
 	return false
 }
 
-// rowConv is the conversation of row i, "" for none.
-func (s *session) rowConv(i int) chat.ConversationID {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if i < 0 || i >= len(s.convs) {
+// conv is the conversation of row i of this list, "" for none.
+func (r *rowActions) conv(row int) chat.ConversationID {
+	if row < 0 {
 		return ""
 	}
-	return s.convs[i].ID
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	i := r.index(row)
+	if i < 0 || i >= len(r.s.convs) {
+		return ""
+	}
+	return r.s.convs[i].ID
 }
 
-// drawRowActions puts the strip over the hovered row, else the selected
-// one, with that conversation's buttons named for it.
+// drawRowActions puts each list's strip over its hovered row, else its
+// selected one, with that conversation's buttons named for it.
 func (s *session) drawRowActions() {
-	r := s.rows
-	if r == nil {
-		return
+	for _, r := range []*rowActions{s.channelRows, s.userRows} {
+		if r != nil {
+			r.draw()
+		}
 	}
-	target := s.list.HoverIndex()
+}
+
+func (r *rowActions) draw() {
+	s := r.s
+	target := r.list.HoverIndex()
 	if target < 0 {
-		target = s.list.Selected
+		target = r.list.Selected
 	}
-	conv := s.rowConv(target)
-	room, peer := "", convPeer(conv)
-	if conv.IsRoom() {
-		room = conv.Room()
-	}
-	s.leaveBtn.SetVisible(room != "")
-	s.deleteBtn.SetVisible(room != "" && room != chat.DefaultRoom)
-	s.blockBtn.SetVisible(peer != "")
+	conv := r.conv(target)
 	name := func(b *widgets.IconButton, text string) {
 		if b.Action != text {
 			b.Action, b.Tip = text, text
@@ -93,36 +100,38 @@ func (s *session) drawRowActions() {
 			b.Invalidate()
 		}
 	}
-	if room != "" {
+	if r == s.channelRows && conv.IsRoom() {
+		room := conv.Room()
+		s.deleteBtn.SetVisible(room != chat.DefaultRoom)
 		name(s.leaveBtn, "Leave #"+room)
 		name(s.deleteBtn, "Delete #"+room+": everyone in it moves to #default")
 	}
-	if peer != "" {
-		who := s.peerName(peer)
-		s.mu.Lock()
-		blocked := s.peers[peer].Blocked
-		s.mu.Unlock()
-		if blocked {
-			s.blockBtn.Icon = style.IconLockOpen
-			name(s.blockBtn, "Unblock "+who)
-		} else {
-			s.blockBtn.Icon = style.IconLock
-			name(s.blockBtn, "Block "+who+": drop their messages on this machine")
+	if r == s.userRows {
+		if peer := convPeer(conv); peer != "" {
+			who := s.peerName(peer)
+			s.mu.Lock()
+			blocked := s.peers[peer].Blocked
+			s.mu.Unlock()
+			if blocked {
+				s.blockBtn.Icon = style.IconLockOpen
+				name(s.blockBtn, "Unblock "+who)
+			} else {
+				s.blockBtn.Icon = style.IconLock
+				name(s.blockBtn, "Block "+who+": drop their messages on this machine")
+			}
 		}
 	}
 	if conv == "" {
 		target = -1
 	}
-	if r.target != target || conv != "" {
-		r.target = target
-		r.Arrange(r.Bounds())
-		r.Invalidate()
-	}
+	r.target = target
+	r.Arrange(r.Bounds())
+	r.Invalidate()
 }
 
-// rowAction runs what the strip's button does to the row it is on.
-func (s *session) rowAction(what string) {
-	conv := s.rowConv(s.rows.target)
+// rowAction runs what a strip's button does to the row it is on.
+func (s *session) rowAction(r *rowActions, what string) {
+	conv := r.conv(r.target)
 	switch {
 	case what == "leave" && conv.IsRoom():
 		s.leaveRoom(conv.Room())

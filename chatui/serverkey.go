@@ -31,7 +31,7 @@ func (s *session) reloadKeys() {
 		return
 	}
 	s.mu.Lock()
-	s.server, s.connected, s.serverIP = st.Server, st.Connected, st.ServerIP
+	s.server, s.connected, s.serverIP, s.serverAt = st.Server, st.Connected, st.ServerIP, st.ServerAddr
 	s.ownKey, s.serverKey, s.keyChange = st.Fingerprint, st.ServerKey, st.KeyChange
 	s.mu.Unlock()
 	s.drawKeyBar()

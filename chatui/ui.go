@@ -33,7 +33,6 @@ type session struct {
 
 	// Widgets.
 	root       widget.Component
-	list       *widgets.ListView
 	script     *transcript
 	composer   *widgets.TextField
 	sendBtn    *widgets.IconButton
@@ -51,16 +50,25 @@ type session struct {
 	head        *widgets.HeaderBar
 	joinedText  string // the joined line, the window's title (drawTitle)
 	joinBtn     *widgets.IconButton
-	whoBtn      *widgets.IconButton
 	settingsBtn *widgets.IconButton
 	problemBar  *widgets.FlexBox
 	problemText *widgets.Label
-	// The list's row actions (rows.go): Leave and Delete for a channel,
-	// Block or Unblock for a peer, over the hovered row, else the selected.
-	rows      *rowActions
-	leaveBtn  *widgets.IconButton
-	deleteBtn *widgets.IconButton
-	blockBtn  *widgets.IconButton
+	// The left pane (lists.go): the channels' list over the users', each
+	// with its row actions (rows.go): Leave and Delete over a channel's
+	// row, Block or Unblock over a user's, on the hovered row, else the
+	// selected one. The pane can be hidden (the title bar's toggle).
+	channelList, userList *widgets.ListView
+	channelRows, userRows *rowActions
+	nChannels             int // s.convs holds the channels, then the users
+	unreadOf              map[chat.PeerID]int
+	left, right           *widgets.FlexBox
+	split                 *widgets.Splitter
+	body                  *widgets.FlexBox
+	paneHidden            bool
+	paneBtn               *widgets.IconButton
+	leaveBtn              *widgets.IconButton
+	deleteBtn             *widgets.IconButton
+	blockBtn              *widgets.IconButton
 	// settings is the Settings dialog's pages while it is open.
 	settings *widgets.TabView
 
@@ -77,6 +85,7 @@ type session struct {
 	// about where this window's messages are going.
 	server    string
 	serverIP  string
+	serverAt  string
 	connected bool
 	// ownKey and serverKey are the fingerprints Status gives, and
 	// keyChange a server refused for its key (keys.go).
@@ -170,12 +179,7 @@ func (s *session) DrainDaemonEvents() {
 // ------------------------------------------------------------ the window
 
 func (s *session) build() {
-	s.list = widgets.NewListView(0, func(i int) string { return s.convLabel(i) }, func(i int) { s.selectIndex(i) })
-	s.list.Sidebar = true
-	// The letters in this window are shortcuts and text, never a
-	// type-ahead search through the conversation list.
-	s.list.DisableTypeAhead = true
-	s.list.SetAccessibleName("Conversations")
+	s.buildLists()
 
 	s.typingLine = widgets.NewLabel("")
 	s.typingLine.Tone = widgets.ToneMuted
@@ -225,11 +229,9 @@ func (s *session) build() {
 	// The conversations alone: whose window this is, and where it joined,
 	// is the title bar's line (the identity strip that sat above the list
 	// went on 2026-11-14, the owner; Settings is the title bar's gear).
-	left := widgets.NewColumn().WithGap(0)
-	left.AddFlex(s.buildRowActions(), 1)
-
-	split := widgets.NewSplitter(widgets.SplitColumns, left, right)
+	split := widgets.NewSplitter(widgets.SplitColumns, s.left, right)
 	split.Ratio = 0.26
+	s.split, s.right = split, right
 
 	s.buildTitleBar()
 	s.buildProblemBar()
@@ -247,6 +249,10 @@ func (s *session) build() {
 	body.Add(s.problemBar)
 	body.Add(s.keyBar)
 	body.AddFlex(split, 1)
+	s.body = body
+	if loadGUIPrefs().PaneHidden {
+		s.setPaneHidden(true, false)
+	}
 
 	s.root = newShortcutRoot(s, body, s.handleKey, func(c widget.Component) {
 		// The composer is where the cursor belongs the moment the window
@@ -371,60 +377,7 @@ func (s *session) reloadConvs() {
 	if err != nil {
 		return
 	}
-	s.mu.Lock()
-	s.convs = convs
-	current := s.current
-	s.mu.Unlock()
-
-	s.list.Count = len(convs)
-	// The order changes whenever somebody speaks, so the selection is put
-	// back by conversation, never by index.
-	s.list.Selected = -1
-	for i, c := range convs {
-		if c.ID == current {
-			s.list.Selected = i
-		}
-	}
-	if s.list.Selected < 0 && current == "" && len(convs) > 0 {
-		s.list.Selected = 0
-		s.selectIndex(0)
-	}
-	s.list.Invalidate()
-	s.win.RequestLayout()
-	s.drawRowActions()
-}
-
-func (s *session) convLabel(i int) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if i < 0 || i >= len(s.convs) {
-		return ""
-	}
-	c := s.convs[i]
-	label := c.Title
-	if c.Room != "" {
-		label = "# " + c.Room
-		if c.Members > 0 {
-			label += fmt.Sprintf("   %d", c.Members)
-		}
-	} else {
-		label = hereMark(c.Connected) + " " + c.Title
-	}
-	if c.Unread > 0 {
-		label += fmt.Sprintf("   (%d)", c.Unread)
-	}
-	return label
-}
-
-// hereMark is a character, not a coloured dot: "•" for a peer connected
-// to the server now, nothing for one who is not (presence, online / away
-// / busy, went on 2026-11-14, the owner). A painted dot would carry its
-// meaning by colour alone in a monochrome theme pack.
-func hereMark(connected bool) string {
-	if connected {
-		return "•"
-	}
-	return " "
+	s.setConvs(convs)
 }
 
 func (s *session) reloadMessages() {
@@ -484,11 +437,11 @@ func (s *session) typingNames(conv chat.ConversationID) string {
 func (s *session) drawStatus() {
 	s.mu.Lock()
 	self, up, note := s.self, s.daemonUp, s.note
-	server, connected, serverIP := s.server, s.connected, s.serverIP
+	server, connected, serverIP, serverAt := s.server, s.connected, s.serverIP, s.serverAt
 	s.mu.Unlock()
 
-	st := chat.DaemonStatus{Server: server, Connected: connected, ServerIP: serverIP}
-	s.drawTitle(chat.JoinedAs(self.Nick, st, up))
+	st := chat.DaemonStatus{Server: server, Connected: connected, ServerIP: serverIP, ServerAddr: serverAt}
+	s.drawTitle(chat.Title(self.Nick, st, up, s.whereName()))
 	s.drawProblem(problemText(up, connected, server, note, s.keyChangeShown()))
 	s.drawAttach()
 }
@@ -574,14 +527,16 @@ func (s *session) selectIndex(i int) {
 	conv := s.convs[i].ID
 	if conv == s.current {
 		s.mu.Unlock()
+		s.markSelected()
 		return
 	}
 	s.current = conv
 	s.mu.Unlock()
 
-	s.list.Selected = i
+	s.markSelected()
 	s.reloadMessages()
 	s.drawHeader()
+	s.drawStatus()
 	go s.markReadQuietly(conv)
 }
 
@@ -597,21 +552,26 @@ func (s *session) selectConv(id chat.ConversationID) {
 	s.mu.Unlock()
 }
 
+// moveSelection is Alt+Up and Alt+Down: the previous or next
+// conversation, the channels' list then the users'.
 func (s *session) moveSelection(d int) {
 	s.mu.Lock()
 	n := len(s.convs)
+	at := -1
+	for i, c := range s.convs {
+		if c.ID == s.current {
+			at = i
+		}
+	}
 	s.mu.Unlock()
 	if n == 0 {
 		return
 	}
-	i := s.list.Selected
-	if i < 0 {
-		i = 0
-	} else {
-		i = (i + d + n) % n
+	i := 0
+	if at >= 0 {
+		i = (at + d + n) % n
 	}
 	s.selectIndex(i)
-	s.list.EnsureVisible(i)
 }
 
 func (s *session) send() {
