@@ -96,6 +96,12 @@ func (s *Server) onMessage(c *clientConn, f chatwire.Frame) {
 		return
 	}
 
+	s.spoke(c.peer)
+	if !conv.IsRoom() {
+		for _, id := range recipients {
+			s.spoke(id)
+		}
+	}
 	s.fanOut(m, recipients)
 	for _, conn := range s.to(c.peer) {
 		conn.send(chatwire.Frame{Type: chatwire.FrameSeq, ID: m.ID, Seq: m.Seq})
@@ -203,6 +209,33 @@ func (s *Server) onLeave(c *clientConn, f chatwire.Frame) {
 	}
 	s.setRooms(c.peer, left)
 	s.broadcastPeer(c.peer)
+}
+
+// spoke records that a peer interacted (chat.Peer.Spoke): a message sent
+// anywhere or received one to one, a file offered or offered to them.
+// Such a peer is kept when they leave; one who never did is forgotten.
+func (s *Server) spoke(id chat.PeerID) {
+	if s.Store.MarkSpoke(id) {
+		s.broadcastPeer(id)
+	}
+}
+
+// forgetIfStranger drops a peer who has gone and never interacted: their
+// roster entry, their pinned key (no conversation is theirs to protect),
+// and every client is told (FrameForget). Back, they enrol as anyone new.
+func (s *Server) forgetIfStranger(id chat.PeerID) {
+	p, ok := s.Store.Peer(id)
+	if !ok || p.Spoke || s.connsOf(id) > 0 {
+		return
+	}
+	s.Store.ForgetPeer(id)
+	if s.Pins != nil {
+		_ = s.Pins.Forget(string(id))
+	}
+	for _, conn := range s.everyConn() {
+		conn.send(chatwire.Frame{Type: chatwire.FrameForget, From: id})
+	}
+	s.logf("forgot %s: left without interacting", chat.ShortID(id))
 }
 
 // onDelete deletes a room: everyone in it, connected or not, is moved into

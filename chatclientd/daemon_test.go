@@ -772,3 +772,53 @@ func hasString(list []string, s string) bool {
 	}
 	return false
 }
+
+// Online while a front end is open (the owner, 2026-11-16): with
+// FollowFrontEnds, clientd links to the server only while a front end is
+// connected, and leaves it, saying goodbye, a moment after the last one
+// closes; the server then has the person as gone at once.
+func TestTheLinkFollowsTheFrontEnds(t *testing.T) {
+	home := tempHome(t)
+	addr, stopServer := startServer(t)
+	defer stopServer()
+	watcher := startClient(t, addr, filepath.Join(home, "watcher"), "watcher")
+
+	store, err := chat.NewStore(filepath.Join(home, "quitter"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := New(store, chatwire.NoDiscovery())
+	d.Addr = addr
+	d.FollowFrontEnds = true
+	socket := filepath.Join(t.TempDir(), "clientd.sock")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = ListenAndServe(ctx, socket, d) }()
+	me := store.Self().ID
+	here := func() bool { p, ok := watcher.Store.Peer(me); return ok && p.Connected }
+
+	time.Sleep(500 * time.Millisecond)
+	if d.Connected() {
+		t.Fatal("linked with no front end open")
+	}
+	ui, err := chatclient.DialWait(socket, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "linked once a front end is open", d.Connected)
+	waitUntil(t, "the watcher to see it here", here)
+	// say something, so the server keeps it when it goes
+	if _, err := ui.Send(chat.RoomConv(chat.DefaultRoom), "hello"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the watcher to read it", func() bool { return hasBody(t, watcher, chat.RoomConv(chat.DefaultRoom), "hello") })
+	_ = ui.Close()
+	start := time.Now()
+	waitUntil(t, "the watcher to see it gone", func() bool { p, ok := watcher.Store.Peer(me); return ok && !p.Connected })
+	if took := time.Since(start); took > lingerAfterLastFrontEnd+3*time.Second {
+		t.Fatalf("gone after %v", took)
+	}
+	if d.Connected() {
+		t.Fatal("still linked with no front end")
+	}
+}

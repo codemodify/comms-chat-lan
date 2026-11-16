@@ -332,6 +332,7 @@ func (s *Store) PutPeer(p Peer) bool {
 		merged.LastSeen = p.LastSeen
 	}
 	merged.Blocked = merged.Blocked || p.Blocked
+	merged.Spoke = merged.Spoke || p.Spoke
 	changed := !had || !samePeer(old, merged)
 	s.peers[p.ID] = merged
 	dir := s.dir
@@ -360,6 +361,60 @@ func samePeer(a, b Peer) bool {
 		}
 	}
 	return true
+}
+
+// MarkSpoke records that a peer interacted (Peer.Spoke) and reports
+// whether that is news.
+func (s *Store) MarkSpoke(id PeerID) bool {
+	s.mu.Lock()
+	p, ok := s.peers[id]
+	if !ok || p.Spoke {
+		s.mu.Unlock()
+		return false
+	}
+	p.Spoke = true
+	s.peers[id] = p
+	dir := s.dir
+	s.mu.Unlock()
+	if dir != "" {
+		_ = s.saveRoster()
+	}
+	return true
+}
+
+// MarkSpokeFromHistory marks everyone the stored history shows interacting:
+// a message's sender, and both ends of a one-to-one conversation. It is
+// how a roster from before Peer.Spoke learns it.
+func (s *Store) MarkSpokeFromHistory() {
+	s.mu.RLock()
+	seen := map[PeerID]bool{}
+	for conv, list := range s.msgs {
+		if a, b, ok := conv.DirectPair(); ok && len(list) > 0 {
+			seen[a], seen[b] = true, true
+		}
+		for _, m := range list {
+			if m.From != "" {
+				seen[m.From] = true
+			}
+		}
+	}
+	s.mu.RUnlock()
+	for id := range seen {
+		s.MarkSpoke(id)
+	}
+}
+
+// ForgetPeer takes a peer out of the roster altogether.
+func (s *Store) ForgetPeer(id PeerID) bool {
+	s.mu.Lock()
+	_, ok := s.peers[id]
+	delete(s.peers, id)
+	dir := s.dir
+	s.mu.Unlock()
+	if ok && dir != "" {
+		_ = s.saveRoster()
+	}
+	return ok
 }
 
 // SetConnected records whether a peer is connected to the server now

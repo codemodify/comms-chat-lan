@@ -107,8 +107,13 @@ type Peer struct {
 	// now: "here", as against "known". It is a fact the server sees, not
 	// something a peer claims (presence, online / away / busy, went on
 	// 2026-11-14, the owner).
-	Connected bool      `json:"connected,omitempty"`
-	LastSeen  time.Time `json:"lastSeen,omitempty"`
+	Connected bool `json:"connected,omitempty"`
+	// Spoke: the server has seen them interact (the owner, 2026-11-16):
+	// they sent a message (in a channel or to a person) or offered a file,
+	// or somebody sent them a message or offered them a file. A peer who
+	// never did is forgotten by the server when they leave (FrameForget).
+	Spoke    bool      `json:"spoke,omitempty"`
+	LastSeen time.Time `json:"lastSeen,omitempty"`
 	// Blocked peers are filtered locally by this client's daemon: the
 	// server relays their messages, and clientd drops them on arrival.
 	Blocked bool `json:"blocked,omitempty"`

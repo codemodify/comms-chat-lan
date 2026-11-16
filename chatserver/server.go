@@ -56,9 +56,16 @@ const (
 // left believing something is about to happen.
 const OfferTimeout = 2 * time.Minute
 
+// PingInterval is how often the server asks each connection whether it
+// is still there (the owner, 2026-11-16: a person who is gone shows as
+// gone within seconds); idleTimeout drops a connection that has said
+// nothing at all, not even a pong, for this long. A client whose program
+// ends closes its connection at once; this is for one whose machine went.
+const PingInterval = 5 * time.Second
+
 // idleTimeout drops a connection that has said nothing at all, not even a
 // pong, for this long.
-const idleTimeout = 3 * chatwire.BeaconExpiry
+const idleTimeout = 3 * PingInterval
 
 // Server is the whole of comms-chat-lan-server: a TCP listener, the
 // connections of the clients on it, and the [chat.Store] that is the
@@ -203,6 +210,16 @@ func (s *Server) secure() error {
 		}
 		s.Pins = pins
 	}
+	// Strangers kept by a build before they were forgotten (2026-11-16):
+	// whoever the history shows interacting is marked, everyone else not
+	// connected is forgotten now.
+	s.Store.MarkSpokeFromHistory()
+	for _, p := range s.Store.Peers() {
+		if !p.Spoke {
+			s.Store.ForgetPeer(p.ID)
+			_ = s.Pins.Forget(string(p.ID))
+		}
+	}
 	return nil
 }
 
@@ -286,7 +303,7 @@ func (s *Server) Run(ctx context.Context) error {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		t := time.NewTicker(15 * time.Second)
+		t := time.NewTicker(PingInterval)
 		defer t.Stop()
 		for {
 			select {
@@ -448,6 +465,7 @@ func (s *Server) handleConn(ctx context.Context, raw net.Conn) {
 		if s.connsOf(c.peer) == 0 {
 			s.Store.SetConnected(c.peer, false)
 			s.broadcastPeer(c.peer)
+			s.forgetIfStranger(c.peer)
 		}
 	}()
 

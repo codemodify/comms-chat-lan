@@ -48,7 +48,7 @@ const (
 	// to the JSON parser. It carries the protocol version, so a client of
 	// the peer-to-peer version of this application and a server of this
 	// one never even parse each other's packets.
-	BeaconMagic = "CHATLAN/5 "
+	BeaconMagic = "CHATLAN/6 "
 	// beaconMaxPacket bounds a packet. It is under the smallest MTU we
 	// might meet, so an announcement is never fragmented.
 	beaconMaxPacket = 1200

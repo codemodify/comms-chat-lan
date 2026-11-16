@@ -106,6 +106,9 @@ func Listen(ctx context.Context, socket string, d *Daemon, options ListenOptions
 		Proxies:      clienthost.Proxies{Trusted: []string{clienthost.Loopback}},
 		LocalSockets: true,
 		Tokens:       tokens,
+		// a front end in or out: the link follows them (frontends.go)
+		Connected:    func(*clienthost.Client) { d.frontEndCame() },
+		Disconnected: func(*clienthost.Client, error) { d.frontEndWent() },
 	}, protocol.Implement[chatapi.Chat](s, chatapi.Version))
 	s.clients = clients
 	if err := clients.Start(ctx, protocol.Info{Name: "comms-chat-lan-clientd", Version: Version}, options.Log); err != nil {

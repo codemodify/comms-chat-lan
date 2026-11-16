@@ -87,6 +87,16 @@ func (d *Daemon) linkLoop(ctx context.Context) {
 		default:
 		}
 		addr, key := d.serverTarget()
+		if !d.wantsLink() {
+			// no front end open: offline until one comes (frontends.go)
+			d.setNote("no front end is open")
+			select {
+			case <-ctx.Done():
+				return
+			case <-d.wake:
+			}
+			continue
+		}
 		if addr == "" {
 			d.setNote("looking for a server")
 		} else if err := d.session(ctx, addr, key); err != nil {
@@ -254,10 +264,10 @@ func (d *Daemon) session(ctx context.Context, addr, announced string) error {
 	return err
 }
 
-// idleTimeout drops a link that has said nothing at all, not even a pong.
-// The server pings every fifteen seconds, so silence for this long means
-// the connection is dead however alive TCP believes it to be.
-const idleTimeout = 2 * time.Minute
+// idleTimeout drops a link that has said nothing at all, not even a ping.
+// The server pings every five seconds, so silence for this long means the
+// connection is dead however alive TCP believes it to be.
+const idleTimeout = 20 * time.Second
 
 func (d *Daemon) readLoop(c *serverConn) error {
 	for {
@@ -297,6 +307,12 @@ func (d *Daemon) apply(f chatwire.Frame) {
 
 	case chatwire.FrameMoved:
 		d.onMoved(f)
+
+	case chatwire.FrameForget:
+		// a peer who left without interacting: gone from every roster
+		if f.From != "" && f.From != d.Store.Self().ID && d.Store.ForgetPeer(f.From) {
+			d.emit(chat.Event{Kind: chat.EventPeers, Peer: f.From})
+		}
 
 	case chatwire.FrameTyping:
 		if f.From != "" {

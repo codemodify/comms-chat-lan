@@ -43,7 +43,10 @@ const (
 	// "profile" frame (it was "presence", with "pres"). Version 5
 	// (2026-11-15) deletes channels: "delete" (a client's), "moved" (the
 	// server's, to each member: the channel is gone, they are in #default).
-	ProtocolVersion = 5
+	// Version 6 (2026-11-16) forgets strangers: "forget" (the server's,
+	// From: a peer who left without ever interacting, to drop from every
+	// roster), and a roster entry's "spoke".
+	ProtocolVersion = 6
 
 	// DefaultServerPort is where comms-chat-lan-server listens. It is
 	// fixed rather than ephemeral because a client that cannot hear the
@@ -106,6 +109,10 @@ const (
 	// each of its members (From: who deleted it, Room: the room).
 	FrameDelete = "delete"
 	FrameMoved  = "moved"
+	// FrameForget is the server dropping a peer from the roster: one who
+	// left and never interacted (chat.Peer.Spoke). Server only; From is
+	// the peer.
+	FrameForget = "forget"
 
 	// FrameOffer offers a file. Nothing moves until it is accepted.
 	FrameOffer = "offer"

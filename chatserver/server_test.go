@@ -273,6 +273,10 @@ func TestAMessageWaitsForSomebodyWhoIsAway(t *testing.T) {
 	// Bob has to have been seen once for alice to be able to write to him.
 	b.waitFor("the roster", func(f chatwire.Frame) bool { return f.Type == chatwire.FrameRoster })
 	cursor := b.waitFor("the synced", func(f chatwire.Frame) bool { return f.Type == chatwire.FrameSynced }).Cursor
+	// Bob has said something, so the server keeps him when he goes (one
+	// who never interacted is forgotten: TestAStrangerWhoLeavesIsForgotten).
+	b.send(chatwire.Frame{Type: chatwire.FrameMsg, ID: "m0", Conv: chat.DirectConv(id('a')), Body: "hello alice"})
+	b.waitForBody("hello alice")
 
 	// Bob goes away.
 	b.close()
@@ -287,9 +291,10 @@ func TestAMessageWaitsForSomebodyWhoIsAway(t *testing.T) {
 	if got.Conv != chat.DirectConv(id('a')) {
 		t.Fatalf("it arrived in %q", got.Conv)
 	}
-	// And only what he missed: the resume is a delta, not the world.
-	if n := len(b2.messages()); n != 1 {
-		t.Fatalf("bob was replayed %d messages, want 1", n)
+	// And only what he missed: the resume is a delta, not the world (his
+	// own "hello alice", after his cursor, and alice's).
+	if n := len(b2.messages()); n != 2 {
+		t.Fatalf("bob was replayed %d messages, want 2", n)
 	}
 }
 
@@ -539,6 +544,8 @@ func TestAFileToSomebodyNotConnectedIsRefusedAtOnce(t *testing.T) {
 	a := enroll(t, srv, "alice", id('a'), 0)
 	b := enroll(t, srv, "bob", id('b'), 0)
 	b.waitFor("the roster", func(f chatwire.Frame) bool { return f.Type == chatwire.FrameRoster })
+	b.send(chatwire.Frame{Type: chatwire.FrameMsg, ID: "m0", Conv: chat.DirectConv(id('a')), Body: "hello alice"})
+	b.waitForBody("hello alice") // kept when he goes: he interacted
 	b.close()
 	waitUntil(t, "bob to be gone", func() bool { return srv.Clients() == 1 })
 
@@ -670,6 +677,8 @@ func TestDeletingARoomMovesEveryoneIntoDefault(t *testing.T) {
 	a := enroll(t, srv, "alice", id('a'), 0, "lobby", "default")
 	b := enroll(t, srv, "bob", id('b'), 0, "lobby")
 	c := enroll(t, srv, "carol", id('c'), 0, "lobby")
+	c.send(chatwire.Frame{Type: chatwire.FrameMsg, ID: "c0", Conv: chat.RoomConv("lobby"), Body: "carol was here"})
+	c.waitForBody("carol was here") // kept when she goes: she interacted
 	c.close()
 	waitUntil(t, "carol to be gone", func() bool { return srv.Clients() == 2 })
 
@@ -702,5 +711,40 @@ func TestDeletingARoomMovesEveryoneIntoDefault(t *testing.T) {
 	b.waitFor("synced", func(f chatwire.Frame) bool { return f.Type == chatwire.FrameSynced && f.Room == "lobby" })
 	if kept, gone := srv.helloRooms([]string{"lobby"}); len(gone) != 0 || !hasRoom(kept, "lobby") {
 		t.Fatalf("lobby still deleted: kept %v gone %v", kept, gone)
+	}
+}
+
+// A stranger, who enrolled and left without interacting (no message sent
+// anywhere or received one to one, no file offered either way), is
+// forgotten: their roster entry and pinned key gone, everyone told; one
+// who spoke is kept. Back, the stranger enrols as anyone new.
+func TestAStrangerWhoLeavesIsForgotten(t *testing.T) {
+	tempHome(t)
+	srv := startServer(t)
+	a := enroll(t, srv, "alice", id('a'), 0, "default")
+	x := enroll(t, srv, "passer-by", id('e'), 0, "default")
+	s := enroll(t, srv, "speaker", id('d'), 0, "default")
+	s.send(chatwire.Frame{Type: chatwire.FrameMsg, ID: "s0", Conv: chat.RoomConv("default"), Body: "hi all"})
+	s.waitForBody("hi all")
+	x.close()
+	s.close()
+	f := a.waitFor("the forget", func(f chatwire.Frame) bool { return f.Type == chatwire.FrameForget })
+	if f.From != id('e') {
+		t.Fatalf("forgot %s, want the passer-by", f.From)
+	}
+	waitUntil(t, "both gone", func() bool { return srv.Clients() == 1 })
+	if _, ok := srv.Store.Peer(id('e')); ok {
+		t.Fatal("the passer-by is still in the roster")
+	}
+	if _, ok := srv.Pins.Lookup(string(id('e'))); ok {
+		t.Fatal("the passer-by's key is still pinned")
+	}
+	if p, ok := srv.Store.Peer(id('d')); !ok || !p.Spoke || p.Connected {
+		t.Fatalf("the one who spoke: %+v %v", p, ok)
+	}
+	// back: enrolled again, as new
+	enroll(t, srv, "passer-by", id('e'), 0, "default")
+	if _, ok := srv.Store.Peer(id('e')); !ok {
+		t.Fatal("the passer-by could not enrol again")
 	}
 }

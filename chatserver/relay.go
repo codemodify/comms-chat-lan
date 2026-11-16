@@ -91,6 +91,9 @@ func (s *Server) onOffer(c *clientConn, f chatwire.Frame) {
 		Size: f.Size, State: relayOffered, At: time.Now(),
 	}
 	s.mu.Unlock()
+	// a file offered is an interaction for both (chat.Peer.Spoke)
+	s.spoke(c.peer)
+	s.spoke(to)
 
 	out := f
 	out.From = c.peer

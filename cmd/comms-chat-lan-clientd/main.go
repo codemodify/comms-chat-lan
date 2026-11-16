@@ -141,6 +141,8 @@ func serve(invocation *cliflags.Invocation) error {
 				a.Log.Warningf("%v (serving anyway)", err)
 			}
 			d.Log = func(s string) { a.Log.Debugf("%s", s) }
+			// online while a front end is open (the owner, 2026-11-16)
+			d.FollowFrontEnds = true
 			// A lock clash means another clientd already owns the socket:
 			// saying so beats silently taking it over.
 			web, wui := flags.Web, flags.WUI

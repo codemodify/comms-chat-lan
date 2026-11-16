@@ -58,11 +58,16 @@ type Daemon struct {
 	// store's folder.
 	Pins *pinned.Pins
 
-	mu        sync.Mutex
-	onEvent   func(chat.Event)
-	typing    map[chat.PeerID]map[chat.ConversationID]time.Time
-	conn      *serverConn
-	server    string
+	mu      sync.Mutex
+	onEvent func(chat.Event)
+	typing  map[chat.PeerID]map[chat.ConversationID]time.Time
+	conn    *serverConn
+	server  string
+	// FollowFrontEnds links to the server only while a front end is
+	// connected (frontends.go); frontEnds counts them.
+	FollowFrontEnds bool
+	frontEnds       int
+
 	serverIP  string // the address the connection up now reached, while it is up
 	serverAt  string // the same with its port
 	serverID  chatwire.ServerID
