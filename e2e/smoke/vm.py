@@ -179,6 +179,9 @@ def smoke(s):
         if gui.find("Anyone on this network", exact=False):
             raise AssertionError("explanations in the new-channel dialog")
         gui.type("lobby")
+        # Return once the name is in the field (a Return sent ahead of the
+        # text was lost once in the VM)
+        s.wait("the name typed", lambda: any("lobby" in t for t in gui.texts()), timeout=8)
         gui.key("Return")
         ana_page.wait("the room in ana's page", "[...document.querySelectorAll('#convs li')].some(li => li.textContent.includes('lobby'))")
         s.wait("the title names the channel", lambda: gui.window()["caption"].endswith("ana@127.0.0.1:47772/lobby"), timeout=8, seen=lambda: gui.window()["caption"])
