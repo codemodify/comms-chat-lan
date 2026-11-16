@@ -55,6 +55,7 @@
     button:hover { background: var(--hover); }
     button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
     button.quiet { border-color: transparent; background: transparent; }
+    button.danger { color: var(--danger); border-color: var(--danger); }
     button.quiet:hover { background: var(--hover); }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .skip { position: absolute; left: -999px; top: 4px; background: var(--panel); padding: 6px 10px; z-index: 10; }
@@ -78,8 +79,6 @@
     .me .joined { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .me .nick { font-weight: 700; }
     .me .at { color: var(--muted); }
-    .conv .title-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
-    .conv .title-row .count { color: var(--muted); font-size: 14px; white-space: nowrap; }
     #act-settings { margin-left: auto; flex: 0 0 auto; }
 
     /* a problem with the connection: shown only while there is one */
@@ -116,16 +115,20 @@
     #convs .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #convs .sub { grid-column: 1 / -1; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #convs li[aria-selected=true] .sub { color: inherit; opacity: .85; }
+    #convs .end { display: inline-flex; align-items: center; gap: 4px; }
+    #convs .count { color: var(--muted); font-size: 12px; }
+    #convs li[aria-selected=true] .count { color: inherit; opacity: .85; }
+    /* a row's own buttons: on the hovered row, and always on the selected one (Tab reaches them) */
+    #convs .row-actions { display: none; gap: 2px; }
+    #convs li:hover .row-actions, #convs li[aria-selected=true] .row-actions, #convs li:focus-within .row-actions { display: inline-flex; }
+    #convs .row-actions .icon-btn { padding: 1px 4px; }
     #convs .unread { background: var(--accent); color: var(--on-accent); border-radius: 10px; padding: 0 7px; font-size: 12px; font-weight: 700; }
     .empty { color: var(--muted); padding: 10px 16px; font-size: 14px; }
 
     /* the conversation shown */
-    .conv { display: grid; grid-template-rows: auto 1fr auto auto; min-height: 0; background: var(--panel); }
-    .conv header { display: flex; align-items: center; gap: 10px; padding: 10px 14px 8px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-    .conv header .heading { min-width: 0; flex: 1 1 200px; }
-    .conv h1 { font-size: 18px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #subtitle { color: var(--muted); font-size: 13px; margin: 2px 0 0; min-height: 1.2em; }
-    .conv header .tools { display: flex; gap: 4px; flex-wrap: wrap; }
+    /* no header over the conversation (the owner, 2026-11-15): its controls are its row's */
+    .conv { display: grid; grid-template-rows: 1fr auto auto auto; min-height: 0; background: var(--panel); }
+    #typing-line { color: var(--muted); font-size: 13px; margin: 0; padding: 2px 14px 0; }
 
     #messages { list-style: none; margin: 0; padding: 10px 14px; overflow-y: auto; min-height: 0; }
     #messages li { display: grid; grid-template-columns: 30px 1fr; gap: 0 10px; padding: 5px 6px; border-radius: 8px; }
@@ -220,33 +223,21 @@
     <section class="side" aria-labelledby="convs-title">
       <div class="side-head">
         <h2 id="convs-title">Conversations</h2>
-        <button type="button" class="quiet icon-btn" id="act-join" title="Join a room (Alt+N)" aria-label="Join a room" aria-haspopup="dialog"><span class="icon" aria-hidden="true">&#xF002D;</span></button>
+        <button type="button" class="quiet icon-btn" id="act-join" title="New channel, or join one (Alt+N)" aria-label="New channel, or join one" aria-haspopup="dialog"><span class="icon" aria-hidden="true">&#xF002D;</span></button>
         <button type="button" class="quiet icon-btn" id="act-who" title="Who is here: message, block or unblock a peer (Alt+W)" aria-label="Who is here" aria-haspopup="dialog"><span class="icon" aria-hidden="true">&#xF003D;</span></button>
       </div>
       <ul id="convs" role="listbox" aria-labelledby="convs-title" tabindex="0"></ul>
-      <p class="empty" id="convs-empty" hidden>Nobody else is here yet. Join a room (Alt+N), or wait for people on this network to appear.</p>
+      <p class="empty" id="convs-empty" hidden>Nobody else is here yet. Join a channel (Alt+N), or wait for people on this network to appear.</p>
     </section>
 
-    <section class="conv" aria-labelledby="title">
-      <header>
-        <div class="heading">
-          <div class="title-row">
-            <h1 id="title">comms-chat-lan</h1>
-            <span class="count" id="room-count" hidden></span>
-            <button type="button" class="icon-btn" id="act-leave" title="Leave this room (Alt+L)" aria-label="Leave room" hidden><span class="icon" aria-hidden="true">&#xF0000;</span></button>
-          </div>
-          <p id="subtitle" aria-live="polite">Pick somebody on the left, or press Alt+N to join a room.</p>
-        </div>
-        <div class="tools" role="toolbar" aria-label="This conversation">
-          <button type="button" class="icon-btn" id="act-block" title="Block this peer (Alt+B)" aria-label="Block" hidden><span class="icon" aria-hidden="true">&#xF003A;</span></button>
-        </div>
-      </header>
+    <section class="conv" aria-label="Conversation">
       <ol id="messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages" tabindex="0"></ol>
       <div class="offer" id="offer" role="region" aria-label="A file offered to you" hidden>
         <span id="offer-text"></span>
         <button type="button" class="primary icon-btn" id="offer-accept" title="Accept the file" aria-label="Accept"><span class="icon" aria-hidden="true">&#xF002F;</span></button>
         <button type="button" class="icon-btn" id="offer-decline" title="Decline the file" aria-label="Decline"><span class="icon" aria-hidden="true">&#xF0004;</span></button>
       </div>
+      <p id="typing-line" aria-live="polite" hidden></p>
       <form class="composer" id="composer-form">
         <label class="sr" for="composer">Message</label>
         <textarea id="composer" rows="1" placeholder="Write a message…  (Enter sends, Shift+Enter a new line)" autocomplete="off"></textarea>
@@ -281,8 +272,8 @@
       <section role="tabpanel" id="pane-notify" aria-labelledby="tab-notify" hidden>
         <label class="check"><input type="checkbox" id="pf-enabled"> Tell me about new messages</label>
         <label class="check"><input type="checkbox" id="pf-desktop"> Put a notification on the desktop</label>
-        <label class="check"><input type="checkbox" id="pf-direct"> Only for one-to-one messages, not rooms</label>
-        <label class="check"><input type="checkbox" id="pf-mentions"> …but still when a room message names me</label>
+        <label class="check"><input type="checkbox" id="pf-direct"> Only for one-to-one messages, not channels</label>
+        <label class="check"><input type="checkbox" id="pf-mentions"> …but still when a channel message names me</label>
         <p class="lead" id="pf-browser-note"></p>
         <button type="button" id="pf-browser" hidden>Let this browser show notifications</button>
       </section>
@@ -325,13 +316,23 @@
 
   <dialog id="dlg-join" aria-labelledby="join-title">
     <form method="dialog" id="join-form">
-      <h2 id="join-title">Join a room</h2>
-      <p class="lead">Anyone on this network who joins a room of the same name is in it with you. There is nobody to ask: the name is the room.</p>
-      <label class="sr" for="join-name">Room name</label>
-      <input type="text" id="join-name" placeholder="general" maxlength="64">
+      <h2 id="join-title">Channel Name</h2>
+      <label class="sr" for="join-name">Channel name</label>
+      <input type="text" id="join-name" maxlength="64">
       <div class="buttons">
         <button type="button" data-close>Cancel</button>
         <button type="submit" class="primary">Join</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-delete" aria-labelledby="delete-title">
+    <form method="dialog" id="delete-form">
+      <h2 id="delete-title">Delete this channel?</h2>
+      <p class="lead">Everyone in it moves to #default.</p>
+      <div class="buttons">
+        <button type="button" id="delete-cancel" data-close>Cancel</button>
+        <button type="button" class="danger" id="delete-confirm">Delete</button>
       </div>
     </form>
   </dialog>

@@ -321,8 +321,8 @@ func TestThePageIsBuilt(t *testing.T) {
 	}
 	// Round 3 (the owner, 2026-11-14): no presence anywhere on the page;
 	// Settings' first page is "Me"; Attach is disabled, saying why, while
-	// nobody else is connected; a room's count and Leave sit on its title
-	// line; the bar on top carries the joined line alone, no counts.
+	// nobody else is connected; the bar on top carries the joined line
+	// alone, no counts.
 	for _, gone := range []string{"presence", "Presence", "SetPresence", `id="pf-presence"`, `id="my-where"`, "here of", "nobody else here yet", ">You<"} {
 		if strings.Contains(string(script)+text, gone) {
 			t.Errorf("the page still has %q", gone)
@@ -334,13 +334,6 @@ func TestThePageIsBuilt(t *testing.T) {
 	if !strings.Contains(string(script), "Nobody else is connected to the server, so there is no one to send a file to") ||
 		!strings.Contains(string(script), "aria-description") {
 		t.Error("Attach is not disabled, with its reason, while nobody else is connected")
-	}
-	row := text[strings.Index(text, `<div class="title-row">`):]
-	row = row[:strings.Index(row, "</div>")]
-	for _, needed := range []string{`id="title"`, `id="room-count"`, `id="act-leave"`} {
-		if !strings.Contains(row, needed) {
-			t.Errorf("the conversation's title line lacks %s:\n%s", needed, row)
-		}
 	}
 	if strings.Contains(bar, "here") || strings.Contains(bar, "known") {
 		t.Errorf("the bar on top counts people:\n%s", bar)
@@ -669,5 +662,69 @@ func TestCtrlCommaOpensSettings(t *testing.T) {
 		if !strings.Contains(string(script), needed) {
 			t.Errorf("app.js lacks %q", needed)
 		}
+	}
+}
+
+// Round 4 (the owner, 2026-11-15): no header over the conversation (its
+// controls are its row's: Leave and Delete for a channel, none Delete on
+// #default, Block for a peer; a channel's member count); "channel" where
+// the page said "room"; the join dialog is its title, its field and its
+// buttons; deleting asks first; who is typing is a line over the box.
+func TestThePageHasNoHeaderAndRowButtons(t *testing.T) {
+	index, err := frontend.Files.ReadFile("index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script, err := frontend.Files.ReadFile("app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, code := string(index), string(script)
+	for _, gone := range []string{`id="title"`, `id="subtitle"`, `class="title-row"`, `id="room-count"`, `id="act-leave"`, `id="act-block"`,
+		`role="toolbar"`, `<h1 id="title"`} {
+		if strings.Contains(text, gone) {
+			t.Errorf("index.html still has %s", gone)
+		}
+	}
+	conv := text[strings.Index(text, `<section class="conv"`):]
+	conv = conv[:strings.Index(conv, "</section>")]
+	if strings.Contains(conv, "<header") || strings.Contains(conv, "<h1") {
+		t.Errorf("the conversation still has a header:\n%s", conv)
+	}
+	if !strings.Contains(conv, `<p id="typing-line" aria-live="polite" hidden></p>`) {
+		t.Error("no typing line over the message box")
+	}
+	// the words a person sees say "channel", never "room"
+	visible := regexp.MustCompile(`(?i)>[^<]*\broom|title="[^"]*\broom|aria-label="[^"]*\broom|placeholder="[^"]*\broom`)
+	if found := visible.FindAllString(text, -1); len(found) > 0 {
+		t.Errorf("index.html shows \"room\": %q", found)
+	}
+	for _, said := range []string{"join a room", "this room", "a room", `"Rooms",""`, "room message", "The room was"} {
+		if strings.Contains(code, said) {
+			t.Errorf("app.js still says %q", said)
+		}
+	}
+	join := text[strings.Index(text, `<dialog id="dlg-join"`):]
+	join = join[:strings.Index(join, "</dialog>")]
+	if !strings.Contains(join, `<h2 id="join-title">Channel Name</h2>`) || strings.Contains(join, `class="lead"`) || strings.Contains(join, "placeholder") {
+		t.Errorf("the join dialog is not its title, its field and its buttons:\n%s", join)
+	}
+	for _, needed := range []string{`id="dlg-delete"`, `id="delete-confirm"`, `id="delete-cancel"`, "Everyone in it moves to #default."} {
+		if !strings.Contains(text, needed) {
+			t.Errorf("index.html lacks %s", needed)
+		}
+	}
+	for _, needed := range []string{`"row-leave"`, `"row-delete"`, `"row-block"`, `"row-actions"`, `"count"`, ".DeleteRoom(", `"typing-line"`,
+		"Delete #", "Leave #", `"Channels",""`} {
+		if !strings.Contains(code, needed) {
+			t.Errorf("app.js lacks %s", needed)
+		}
+	}
+	// no Delete on #default
+	if !regexp.MustCompile(`!=="default"&&\w+\("row-delete"`).MatchString(code) {
+		t.Error("#default's row offers Delete")
+	}
+	if !strings.Contains(text, `#convs li:hover .row-actions, #convs li[aria-selected=true] .row-actions`) {
+		t.Error("the row's buttons are not shown on hover and on the selected row")
 	}
 }

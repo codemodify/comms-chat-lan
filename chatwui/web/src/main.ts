@@ -48,6 +48,7 @@ const colours: [string, string][] = [
 // drawn in the font the page's server serves beside its faces.
 const icons = {
 	check: "\u{F002F}", close: "\u{F0004}", lock: "\u{F003A}", unlock: "\u{F003B}", chat: "\u{F006E}",
+	leave: "\u{F0000}", trash: "\u{F002C}",
 } as const;
 
 // iconButton is a button that is an icon alone: its title and its
@@ -387,7 +388,7 @@ function convTitle(c: Conversation): string {
 }
 
 function convSubtitle(c: Conversation): string {
-	if (c.room) return c.members ? `${c.members} here${c.last ? " · " + c.last : ""}` : c.last ?? "";
+	if (c.room) return c.last ?? "";
 	const parts = [hereWord(c.connected)];
 	if (c.last) parts.push(c.last);
 	return parts.join(" · ");
@@ -407,15 +408,28 @@ function drawConvs(): void {
 			title.className = "title";
 			title.textContent = convTitle(c);
 			item.append(title);
+			// the row's end: a channel's member count, the unread count, and
+			// the row's own buttons (on hover, and on the selected row)
+			const end = document.createElement("span");
+			end.className = "end";
+			if (c.room) {
+				const count = document.createElement("span");
+				count.className = "count";
+				const n = c.members ?? 0;
+				count.textContent = String(n);
+				count.title = `${n} in #${c.room}`;
+				count.setAttribute("aria-label", `${n} ${n === 1 ? "member" : "members"}`);
+				end.append(count);
+			}
 			if (c.unread > 0) {
 				const badge = document.createElement("span");
 				badge.className = "unread";
 				badge.textContent = String(c.unread);
 				badge.setAttribute("aria-label", `${c.unread} unread`);
-				item.append(badge);
-			} else {
-				item.append(document.createElement("span"));
+				end.append(badge);
 			}
+			end.append(rowActions(c));
+			item.append(end);
 			const sub = document.createElement("span");
 			sub.className = "sub";
 			sub.textContent = convSubtitle(c);
@@ -431,66 +445,52 @@ function drawConvs(): void {
 	if (focused) list.focus();
 }
 
+// rowActions are a row's own buttons: Leave and Delete for a channel
+// (no Delete on #default), Block or Unblock for a peer. A click on one
+// does not select the row.
+function rowActions(c: Conversation): HTMLElement {
+	const box = document.createElement("span");
+	box.className = "row-actions";
+	const add = (cls: string, icon: string, label: string, act: () => void, tip = label) => {
+		const b = iconButton(icon, label, act, false, tip);
+		b.classList.add("quiet", cls);
+		b.addEventListener("click", (event) => event.stopPropagation(), { capture: true });
+		box.append(b);
+	};
+	if (c.room) {
+		const room = c.room;
+		add("row-leave", icons.leave, `Leave #${room}`, () => leaveRoom(room), `Leave #${room}: you stop getting its messages; the others stay (Alt+L)`);
+		if (room !== "default") add("row-delete", icons.trash, `Delete #${room}`, () => deleteRoom(room), `Delete #${room}: everyone in it moves to #default`);
+	} else {
+		const id = peerOfConv(c.id);
+		const blocked = !!peer(id)?.blocked;
+		const name = c.title;
+		add("row-block", blocked ? icons.unlock : icons.lock, blocked ? `Unblock ${name}` : `Block ${name}`,
+			() => void setBlocked(id, !blocked),
+			blocked ? `Unblock ${name}: their messages and files reach you again (Alt+B)` : `Block ${name}: nothing of theirs reaches you (Alt+B)`);
+	}
+	return box;
+}
+
 function cssID(id: string): string {
 	return id.replace(/[^A-Za-z0-9_-]/g, "_");
 }
 
+// drawHeader draws what stands for the header there no longer is (the
+// owner, 2026-11-15: no header over the conversation): the attach button's
+// state and who is typing, in a line over the message box.
 function drawHeader(): void {
-	const block = $("act-block"), leave = $("act-leave"), count = $("room-count");
 	drawAttach();
-	if (!current) {
-		count.hidden = true;
-		$("subtitle").hidden = false;
-		$("title").textContent = "comms-chat-lan";
-		$("subtitle").textContent = convs.length
-			? "Pick somebody on the left, or press Alt+N to join a room."
-			: "Nobody is here yet: press Alt+N to join a room, or wait for people on this network.";
-		block.hidden = leave.hidden = true;
-		return;
-	}
-	const c = convs.find((each) => each.id === current);
-	$("title").textContent = c ? (c.room ? "#" + c.room : c.title) : current;
-	leave.hidden = !isRoom(current);
-	// A room's line is its name, how many are in it and Leave, with no
-	// details line under it (the owner, 2026-11-14).
-	count.hidden = !c?.room;
-	count.textContent = c?.room ? `${c.members ?? 0} ${c.members === 1 ? "member" : "members"}` : "";
-	const p = peerOfConv(current);
-	block.hidden = !p;
-	const blocked = !!peer(p)?.blocked;
-	block.querySelector(".icon")!.textContent = blocked ? icons.unlock : icons.lock;
-	block.setAttribute("aria-label", blocked ? "Unblock" : "Block");
-	block.title = blocked ? "Unblock this peer: their messages and files reach you again (Alt+B)" : "Block this peer: nothing of theirs reaches you (Alt+B)";
-	block.setAttribute("aria-pressed", String(blocked));
-	void drawSubtitle();
+	drawTyping();
 }
 
-async function drawSubtitle(): Promise<void> {
-	const conv = current;
-	if (!chat || !conv) return;
-	let parts: string[] = [];
-	try {
-		const view = await chat.Conversation(conv);
-		if (conv !== current) return;
-		const shown = view.peers ?? [];
-		if (isRoom(conv)) {
-			const count = $("room-count");
-			const n = view.conv.members ?? shown.length;
-			count.textContent = `${n} ${n === 1 ? "member" : "members"}`;
-		} else if (shown.length === 1) {
-			const p = shown[0];
-			parts.push(hereWord(p.connected));
-			if (p.addr) parts.push(p.addr);
-			if (p.blocked) parts.push("blocked");
-		}
-	} catch {
-		parts = [];
-	}
-	const who = [...(typing.get(conv) ?? [])].map(peerName).sort();
-	if (who.length) parts.push(`${who.join(", ")} ${who.length > 1 ? "are" : "is"} typing…`);
-	$("subtitle").textContent = parts.join("  ·  ");
-	// A room has no details line; only its typing note, while there is one.
-	$("subtitle").hidden = isRoom(conv) && who.length === 0;
+// drawTyping shows who is typing in the conversation open, over the
+// message box, only while somebody is.
+function drawTyping(): void {
+	const line = $("typing-line");
+	const who = current ? [...(typing.get(current) ?? [])].map(peerName).sort() : [];
+	line.textContent = who.length ? `${who.join(", ")} ${who.length > 1 ? "are" : "is"} typing…` : "";
+	line.hidden = who.length === 0;
 }
 
 function drawMessages(toEnd: boolean): void {
@@ -779,7 +779,7 @@ async function send(): Promise<void> {
 	const text = box.value.trim();
 	if (!text) return;
 	if (!current) {
-		toast("Nowhere to send it: pick a conversation on the left, or press Alt+N to join a room.");
+		toast("Nowhere to send it: pick a conversation on the left, or press Alt+N to join a channel.");
 		return;
 	}
 	const conv = current;
@@ -967,7 +967,7 @@ $("join-form").addEventListener("submit", async (event) => {
 	if (submitter && !submitter.classList.contains("primary")) return;
 	const name = $<HTMLInputElement>("join-name").value.trim();
 	if (!name) return;
-	const room = await run("The room was not joined", (c) => c.JoinRoom(name));
+	const room = await run("The channel was not joined", (c) => c.JoinRoom(name));
 	if (!room) return;
 	await reloadConvs();
 	select("room:" + room.room);
@@ -980,7 +980,7 @@ function showOffer(): void {
 	}
 	if (!current || isRoom(current)) {
 		showText("Files go to one person",
-			"A file is offered to a single peer, who accepts or declines it. Pick a peer on the left rather than a room.");
+			"A file is offered to a single peer, who accepts or declines it. Pick a peer on the left rather than a channel.");
 		return;
 	}
 	$("file-lead").textContent =
@@ -1015,7 +1015,7 @@ async function fillWho(): Promise<void> {
 	}
 	lead.textContent = "Blocking a peer keeps their messages and files from reaching you; they are not told.";
 	const head = document.createElement("tr");
-	for (const title of ["Name", "Here", "Where", "Rooms", ""]) {
+	for (const title of ["Name", "Here", "Where", "Channels", ""]) {
 		const th = document.createElement("th");
 		th.scope = "col";
 		th.textContent = title;
@@ -1101,14 +1101,14 @@ function showText(title: string, body: string): void {
 
 const keysText = `Enter         send (Shift+Enter: a new line)
 Ctrl+,        Settings
-Alt+N         join a room (Ctrl+N is the browser's own)
+Alt+N         a new channel, or join one (Ctrl+N is the browser's own)
 Ctrl+O        send a file to the peer in this conversation
 Ctrl+R        mark this conversation read (opening one marks it read)
 Alt+Up/Down   previous / next conversation
 Alt+W         who is here: message, block or unblock a peer
 Alt+B         block or unblock the peer in this conversation
 Alt+T         Settings, at Files: files offered and received
-Alt+L         leave this room
+Alt+L         leave this channel
 Page Up/Down  scroll the conversation
 Escape        put the cursor back in the message box
 F1 or ?       Settings, at Keyboard: this list (? outside the message box)
@@ -1204,7 +1204,7 @@ function onEvent(ev: Event): void {
 			if (ev.typing) who.add(ev.peer);
 			else who.delete(ev.peer);
 			typing.set(ev.conv, who);
-			if (ev.conv === current) void drawSubtitle();
+			if (ev.conv === current) drawTyping();
 			break;
 		}
 		case "chat.transfer":
@@ -1259,7 +1259,7 @@ function altLetter(code: string): boolean {
 			else toast("Blocking applies to one peer: pick somebody on the left first.");
 			return true;
 		}
-		case "KeyL": leaveRoom(); return true;
+		case "KeyL": leaveRoom(); return true; // the channel open
 	}
 	return false;
 }
@@ -1342,23 +1342,26 @@ $("composer-form").addEventListener("submit", (event) => {
 	void send();
 });
 
-function leaveRoom(): void {
-	if (!isRoom(current)) {
-		toast("Leaving applies to a room: pick one on the left first.");
+// leaveRoom leaves a channel (the one open when none is named): this
+// person alone; everyone else stays in it.
+function leaveRoom(name = ""): void {
+	if (!name && !isRoom(current)) {
+		toast("Leaving applies to a channel: pick one on the left first.");
 		return;
 	}
-	const room = roomOf(current);
+	const room = name || roomOf(current);
 	$("text-title").textContent = `Leave #${room}?`;
-	$("text-body").textContent = "You will stop receiving messages sent to this room. What has already been said stays in your history.";
+	$("text-body").textContent = "You will stop getting messages sent to this channel; everyone else stays in it. What has already been said stays in your history.";
 	const buttons = $("text-buttons");
 	const leave = button("Leave", async () => {
 		$<HTMLDialogElement>("dlg-text").close();
-		await run("The room was not left", (c) => c.LeaveRoom(room));
-		current = "";
+		await run("The channel was not left", (c) => c.LeaveRoom(room));
+		if (current === "room:" + room) current = "";
 		await reloadConvs();
 		await reloadMessages();
 		drawHeader();
 	}, true);
+	leave.id = "leave-confirm";
 	const cancel = button("Cancel", () => $<HTMLDialogElement>("dlg-text").close());
 	buttons.replaceChildren(cancel, leave);
 	const dialog = open("dlg-text");
@@ -1369,6 +1372,28 @@ function leaveRoom(): void {
 	}, { once: true });
 }
 
+// deleteRoom deletes a channel for everybody, once confirmed: the server
+// moves everyone in it into #default. #default itself cannot be deleted.
+let deleting = "";
+function deleteRoom(room: string): void {
+	if (room === "default") {
+		toast("#default cannot be deleted.");
+		return;
+	}
+	deleting = room;
+	$("delete-title").textContent = `Delete #${room}?`;
+	open("dlg-delete", "delete-cancel");
+}
+
+$("delete-confirm").addEventListener("click", async () => {
+	const room = deleting;
+	$<HTMLDialogElement>("dlg-delete").close();
+	if (!room) return;
+	await run("The channel was not deleted", (c) => c.DeleteRoom(room));
+	await reloadConvs();
+	select("room:default");
+});
+
 $("act-settings").addEventListener("click", () => showSettings());
 $("act-join").addEventListener("click", showJoin);
 $("attach").addEventListener("click", showOffer);
@@ -1376,11 +1401,6 @@ $("act-who").addEventListener("click", () => void showWho());
 $("keychange-compare").addEventListener("click", showKeyChange);
 $("security-compare").addEventListener("click", showKeyChange);
 $("key-accept").addEventListener("click", () => void acceptKey());
-$("act-leave").addEventListener("click", leaveRoom);
-$("act-block").addEventListener("click", () => {
-	const p = peerOfConv(current);
-	if (p) void setBlocked(p, !peer(p)?.blocked);
-});
 $("offer-accept").addEventListener("click", () => { const t = pendingOffer(); if (t) void answer(t, true); });
 $("offer-decline").addEventListener("click", () => { const t = pendingOffer(); if (t) void answer(t, false); });
 

@@ -45,7 +45,14 @@ try {
 	check(error instanceof RemoteError && String((error as Error).message).endsWith("no such peer"), "Block's error " + error);
 }
 const left = await chat.LeaveRoom("general");
-check(left.changed && ((await chat.Rooms()) ?? []).length === 0, "LeaveRoom");
+const after = (await chat.Rooms()) ?? [];
+check(left.changed && after.length === 1 && after[0].room === "default", "LeaveRoom: #default alone left " + JSON.stringify(after));
+try {
+	await chat.DeleteRoom("default");
+	check(false, "DeleteRoom of #default answered");
+} catch (error) {
+	check(error instanceof RemoteError && String((error as Error).message).includes("cannot be deleted"), "DeleteRoom's error " + error);
+}
 for (let i = 0; i < 100 && !heard.includes("hello from the page"); i++) await new Promise((done) => setTimeout(done, 20));
 check(heard.includes("hello from the page"), "the chat.message event, heard " + JSON.stringify(heard));
 connection.close();
