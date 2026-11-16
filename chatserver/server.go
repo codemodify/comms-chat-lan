@@ -401,6 +401,17 @@ func (s *Server) handleConn(ctx context.Context, raw net.Conn) {
 	rooms, gone := s.helloRooms(chat.CanonRooms(hello.Rooms))
 	s.setRooms(peer.ID, rooms)
 
+	// The connection is registered before its welcome, so that the moment
+	// a client has its welcome it can be sent to (an offer to it made just
+	// then used to be refused: "not connected"); what its arrival causes
+	// waits in its queue, which nothing writes out until the welcome is on
+	// the socket.
+	c := &clientConn{
+		peer: peer.ID, conn: raw,
+		out: make(chan chatwire.Frame, outQueue), closed: make(chan struct{}),
+	}
+	s.register(c)
+
 	// The welcome goes out before anything else, written straight to the
 	// socket rather than queued: it is the frame the client is waiting
 	// for, and it must not arrive behind a roster update that this
@@ -413,15 +424,15 @@ func (s *Server) handleConn(ctx context.Context, raw net.Conn) {
 		Server: s.ID(), ServerName: s.DisplayName(), Host: s.host,
 		Cursor: cursor, Reset: reset, Now: time.Now(), Peer: &self,
 	}); err != nil {
+		s.unregister(c)
+		c.close()
 		_ = raw.Close()
+		if s.connsOf(peer.ID) == 0 {
+			s.Store.SetConnected(peer.ID, false)
+			s.broadcastPeer(peer.ID)
+		}
 		return
 	}
-
-	c := &clientConn{
-		peer: peer.ID, conn: raw,
-		out: make(chan chatwire.Frame, outQueue), closed: make(chan struct{}),
-	}
-	s.register(c)
 	s.logf("enrolled %s (%s) from %s", chat.ShortID(peer.ID), peer.Nick, raw.RemoteAddr())
 
 	s.wg.Add(1)
