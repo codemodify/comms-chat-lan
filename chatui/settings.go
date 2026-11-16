@@ -131,8 +131,8 @@ func (s *session) showSettings(tab int) {
 	// Notifications.
 	notify := widgets.NewCheckbox("Tell me about new messages", prefs.Enabled, nil)
 	desktop := widgets.NewCheckbox("Put a notification on the desktop", prefs.Desktop, nil)
-	direct := widgets.NewCheckbox("Only for one-to-one messages, not rooms", prefs.DirectOnly, nil)
-	mention := widgets.NewCheckbox("…but still when a room message names me", prefs.Mentions, nil)
+	direct := widgets.NewCheckbox("Only for one-to-one messages, not channels", prefs.DirectOnly, nil)
+	mention := widgets.NewCheckbox("…but still when a channel message names me", prefs.Mentions, nil)
 	notices := widgets.NewColumn(notify, desktop, direct, mention).WithGap(8)
 
 	// Appearance: the program's own theme over the shared one (goframework

@@ -20,7 +20,6 @@ import (
 	"github.com/codemodify/comms-chat-lan/chatclient"
 	"goframework.io/desktop-ui"
 	"goframework.io/desktop-ui-widgets"
-	"goframework.io/desktop-ui/layout"
 	"goframework.io/desktop-ui/platform"
 	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
@@ -33,20 +32,19 @@ type session struct {
 	cli *chatclient.Client
 
 	// Widgets.
-	root      widget.Component
-	list      *widgets.ListView
-	script    *transcript
-	composer  *widgets.TextField
-	sendBtn   *widgets.IconButton
-	attachBtn *widgets.IconButton
-	title     *widgets.Label
-	subtitle  *widgets.Label
-	offerBar  *widgets.FlexBox
-	offerText *widgets.Label
-	keyBar    *widgets.FlexBox
-	keyText   *widgets.Label
-	acceptBtn *widgets.IconButton
-	declineBt *widgets.IconButton
+	root       widget.Component
+	list       *widgets.ListView
+	script     *transcript
+	composer   *widgets.TextField
+	sendBtn    *widgets.IconButton
+	attachBtn  *widgets.IconButton
+	typingLine *widgets.Label // who is typing, over the message box
+	offerBar   *widgets.FlexBox
+	offerText  *widgets.Label
+	keyBar     *widgets.FlexBox
+	keyText    *widgets.Label
+	acceptBtn  *widgets.IconButton
+	declineBt  *widgets.IconButton
 	// The title bar (titlebar.go): Join and Who at its start, the joined
 	// line in its middle, Settings at its end, just before the caption
 	// buttons; the problem strip under it while something is wrong.
@@ -57,11 +55,12 @@ type session struct {
 	settingsBtn *widgets.IconButton
 	problemBar  *widgets.FlexBox
 	problemText *widgets.Label
-	// The conversation's own actions, in its header: Leave for a room,
-	// Block or Unblock for a peer.
-	leaveBtn *widgets.IconButton
-	blockBtn *widgets.IconButton
-	members  *widgets.Label // a room's member count, on the name's line
+	// The list's row actions (rows.go): Leave and Delete for a channel,
+	// Block or Unblock for a peer, over the hovered row, else the selected.
+	rows      *rowActions
+	leaveBtn  *widgets.IconButton
+	deleteBtn *widgets.IconButton
+	blockBtn  *widgets.IconButton
 	// settings is the Settings dialog's pages while it is open.
 	settings *widgets.TabView
 
@@ -178,8 +177,9 @@ func (s *session) build() {
 	s.list.DisableTypeAhead = true
 	s.list.SetAccessibleName("Conversations")
 
-	s.title = widgets.NewTitle("comms-chat-lan")
-	s.subtitle = widgets.NewLabel("Looking for people on this network…")
+	s.typingLine = widgets.NewLabel("")
+	s.typingLine.Tone = widgets.ToneMuted
+	s.typingLine.SetVisible(false)
 
 	s.script = newTranscript()
 	s.script.nameOf = s.peerName
@@ -212,22 +212,12 @@ func (s *session) build() {
 	composerRow.Add(s.attachBtn)
 	composerRow.Add(s.sendBtn)
 
-	s.leaveBtn = widgets.NewIconButton(style.IconQuit, "Leave this room", s.leaveRoom)
-	s.leaveBtn.SetVisible(false)
-	s.blockBtn = widgets.NewIconButton(style.IconLock, "Block this peer", s.toggleBlocked)
-	s.blockBtn.SetVisible(false)
-	s.members = widgets.NewLabel("")
-	s.members.Tone = widgets.ToneMuted
-	s.members.SetVisible(false)
-	// The name's line: a room's member count and Leave sit beside it.
-	nameLine := widgets.NewRow(s.title, s.members, s.leaveBtn).WithGap(10).WithAlign(layout.AlignCenter)
-	heading := widgets.NewColumn(nameLine, s.subtitle).WithGap(2)
-	header := widgets.NewRow(heading).WithGap(8).WithPadding(12, 10, 12, 8).WithAlign(layout.AlignCenter)
-	header.AddFlex(heading, 1)
-	header.Add(s.blockBtn)
-
-	right := widgets.NewColumn(header, widgets.NewSeparator()).WithGap(0)
+	// No header over the conversation (the owner, 2026-11-15): a
+	// conversation's own controls are in its row of the list (rows.go);
+	// who is typing is a quiet line over the message box, while they do.
+	right := widgets.NewColumn().WithGap(0)
 	right.AddFlex(s.script, 1)
+	right.Add(widgets.NewPad(4, s.typingLine))
 	right.Add(s.offerBar)
 	right.Add(widgets.NewSeparator())
 	right.Add(composerRow)
@@ -236,7 +226,7 @@ func (s *session) build() {
 	// is the title bar's line (the identity strip that sat above the list
 	// went on 2026-11-14, the owner; Settings is the title bar's gear).
 	left := widgets.NewColumn().WithGap(0)
-	left.AddFlex(s.list, 1)
+	left.AddFlex(s.buildRowActions(), 1)
 
 	split := widgets.NewSplitter(widgets.SplitColumns, left, right)
 	split.Ratio = 0.26
@@ -401,6 +391,7 @@ func (s *session) reloadConvs() {
 	}
 	s.list.Invalidate()
 	s.win.RequestLayout()
+	s.drawRowActions()
 }
 
 func (s *session) convLabel(i int) string {
@@ -414,7 +405,7 @@ func (s *session) convLabel(i int) string {
 	if c.Room != "" {
 		label = "# " + c.Room
 		if c.Members > 0 {
-			label += fmt.Sprintf("   %d here", c.Members)
+			label += fmt.Sprintf("   %d", c.Members)
 		}
 	} else {
 		label = hereMark(c.Connected) + " " + c.Title
@@ -453,44 +444,19 @@ func (s *session) reloadMessages() {
 	s.drawOfferBar()
 }
 
+// drawHeader is what stands in for a header now: the row actions, and
+// who is typing in the open conversation, over the message box.
 func (s *session) drawHeader() {
-	conv := s.currentConv()
-	s.drawConvTools(conv)
-	if conv == "" {
-		s.title.SetText("comms-chat-lan")
-		s.subtitle.SetText("Pick somebody on the left, or press Ctrl+N to join a room.")
-		return
+	s.drawRowActions()
+	text := ""
+	if who := s.typingNames(s.currentConv()); who != "" {
+		text = who + " is typing…"
 	}
-	view, err := s.cli.Conversation(conv)
-	if err != nil {
-		return
+	if s.typingLine.Text != text {
+		s.typingLine.SetText(text)
 	}
-	s.title.SetText(view.Conv.Title)
-
-	// A room is one line: its name, how many are in it and Leave beside
-	// them (the owner, 2026-11-14); the line under it only while somebody
-	// types. A peer keeps the line under the name: here or not, the
-	// address, blocked.
-	if conv.IsRoom() {
-		s.members.SetText(fmt.Sprintf("%d in the room", view.Conv.Members))
-	}
-	var parts []string
-	if !conv.IsRoom() && len(view.Peers) == 1 {
-		p := view.Peers[0]
-		parts = append(parts, map[bool]string{true: "here", false: "not here"}[p.Connected])
-		if p.Addr != "" {
-			parts = append(parts, p.Addr)
-		}
-		if p.Blocked {
-			parts = append(parts, "blocked")
-		}
-	}
-	if who := s.typingNames(conv); who != "" {
-		parts = append(parts, who+" is typing…")
-	}
-	s.subtitle.SetText(strings.Join(parts, "  ·  "))
-	if show := len(parts) > 0; s.subtitle.Visible() != show {
-		s.subtitle.SetVisible(show)
+	if show := text != ""; s.typingLine.Visible() != show {
+		s.typingLine.SetVisible(show)
 		s.relayout()
 	}
 }
@@ -655,7 +621,7 @@ func (s *session) send() {
 	}
 	conv := s.currentConv()
 	if conv == "" {
-		s.info("Nowhere to send it", "Pick a conversation on the left, or press Ctrl+N to join a room.")
+		s.info("Nowhere to send it", "Pick a conversation on the left, or press Ctrl+N to join a channel.")
 		return
 	}
 	s.composer.SetText("")
@@ -678,7 +644,7 @@ func (s *session) attach() {
 	conv := s.currentConv()
 	if conv == "" || conv.IsRoom() {
 		s.info("Files go to one person",
-			"A file is offered to a single peer, who accepts or declines it. Pick a peer on the left rather than a room.")
+			"A file is offered to a single peer, who accepts or declines it. Pick a peer on the left rather than a channel.")
 		return
 	}
 	widgets.ShowFileDialog(s.root, widgets.FileDialogOptions{
@@ -770,9 +736,12 @@ func (s *session) markReadQuietly(conv chat.ConversationID) {
 	}
 }
 
+// promptJoinRoom is the new-channel dialog: its title, the name and the
+// buttons, nothing else (the owner, 2026-11-15). A name nobody uses yet
+// makes the channel; one in use joins it.
 func (s *session) promptJoinRoom() {
-	field := widgets.NewTextField("", "general", nil)
-	field.SetAccessibleName("Room name")
+	field := widgets.NewTextField("", "", nil)
+	field.SetAccessibleName("Channel name")
 	var overlay *widgets.Overlay
 	join := func() {
 		name := strings.TrimSpace(field.Text)
@@ -785,7 +754,7 @@ func (s *session) promptJoinRoom() {
 		}
 		s.async(func() (any, error) { return s.cli.JoinRoom(name) }, func(v any, err error) {
 			if err != nil {
-				s.warn("The room was not joined", err.Error())
+				s.warn("The channel was not joined", err.Error())
 				return
 			}
 			s.reloadConvs()
@@ -795,9 +764,7 @@ func (s *session) promptJoinRoom() {
 		})
 	}
 	field.OnSubmit = func(string) { join() }
-	lead := widgets.NewLabel("Anyone on this network who joins a room of the same name is in it with you.\nThere is nobody to ask: the name is the room.")
-	lead.Wrap = true
-	card := dialogCard("Join a room", widgets.NewColumn(lead, field).WithGap(10),
+	card := dialogCard("Channel Name", field,
 		widgets.NewButton("Cancel", func() { s.closeOverlay(overlay) }),
 		widgets.NewButton("Join", join))
 	overlay = widgets.NewOverlay(card)
@@ -806,37 +773,48 @@ func (s *session) promptJoinRoom() {
 	s.showOverlay(overlay)
 }
 
-func (s *session) leaveRoom() {
-	conv := s.currentConv()
-	if !conv.IsRoom() {
-		s.info("Not a room", "Leaving applies to a room. Pick one on the left first.")
-		return
-	}
-	room := conv.Room()
-	widgets.Confirm(s.root, "Leave #"+room+"?",
-		"You will stop receiving messages sent to this room. What has already been said stays in your history.",
-		func(yes bool) {
-			if !yes {
-				return
-			}
-			s.async(func() (any, error) { return nil, s.cli.LeaveRoom(room) }, func(any, error) {
-				s.mu.Lock()
-				s.current = ""
-				s.mu.Unlock()
-				s.reloadConvs()
-				s.reloadMessages()
-				s.drawHeader()
-			})
-		})
+// leaveRoom leaves channel room: this person alone; everyone else stays.
+func (s *session) leaveRoom(room string) {
+	s.async(func() (any, error) { return nil, s.cli.LeaveRoom(room) }, func(_ any, err error) {
+		if err != nil {
+			s.warn("The channel was not left", err.Error())
+			return
+		}
+		s.mu.Lock()
+		if s.current == chat.RoomConv(room) {
+			s.current = ""
+		}
+		s.mu.Unlock()
+		s.reloadConvs()
+		s.reloadMessages()
+		s.drawHeader()
+	})
 }
 
-func (s *session) setBlocked(blocked bool) {
-	conv := s.currentConv()
-	peer := convPeer(conv)
-	if peer == "" {
-		s.info("Not a peer", "Blocking applies to one peer. Pick somebody on the left first.")
-		return
-	}
+// deleteRoom asks, then deletes channel room for everybody: the server
+// moves everyone in it into #default (the owner, 2026-11-15). Cancel is
+// the default button: it is everybody's channel.
+func (s *session) deleteRoom(room string) {
+	widgets.Confirm(s.root, "Delete #"+room+"?", "Everyone in it moves to #default.", func(yes bool) {
+		if !yes {
+			return
+		}
+		s.async(func() (any, error) { return nil, s.cli.DeleteRoom(room) }, func(_ any, err error) {
+			if err != nil {
+				s.warn("The channel was not deleted", err.Error())
+				return
+			}
+			s.mu.Lock()
+			s.current = ""
+			s.mu.Unlock()
+			s.reloadConvs()
+			s.selectConv(chat.RoomConv(chat.DefaultRoom))
+		})
+	}, widgets.DefaultButton(widgets.ResultNo))
+}
+
+// setPeerBlocked blocks or unblocks peer on this machine.
+func (s *session) setPeerBlocked(peer chat.PeerID, blocked bool) {
 	s.async(func() (any, error) { return nil, s.cli.Block(peer, blocked) }, func(_ any, err error) {
 		if err != nil {
 			s.warn("The peer was not changed", err.Error())
@@ -846,16 +824,6 @@ func (s *session) setBlocked(blocked bool) {
 		s.reloadConvs()
 		s.drawHeader()
 	})
-}
-
-// toggleBlocked is the header's Block / Unblock button: the open peer's
-// state turned over.
-func (s *session) toggleBlocked() {
-	peer := convPeer(s.currentConv())
-	s.mu.Lock()
-	blocked := s.peers[peer].Blocked
-	s.mu.Unlock()
-	s.setBlocked(!blocked)
 }
 
 func convPeer(c chat.ConversationID) chat.PeerID {

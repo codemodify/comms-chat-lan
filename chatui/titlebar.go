@@ -3,7 +3,6 @@ package chatui
 import (
 	"strings"
 
-	"github.com/codemodify/comms-chat-lan/chat"
 	"goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/layout"
 	"goframework.io/desktop-ui/style"
@@ -20,8 +19,8 @@ import (
 // under it, there only while something is wrong.
 
 func (s *session) buildTitleBar() {
-	s.joinBtn = widgets.NewIconButton(style.IconPlus, "Join a room: type its name (Ctrl+N)", s.promptJoinRoom)
-	s.whoBtn = widgets.NewIconButton(style.IconUser, "Who is here: everyone on this server, whether they are connected, their address and rooms", s.showPeers)
+	s.joinBtn = widgets.NewIconButton(style.IconPlus, "New channel, or join one (Ctrl+N)", s.promptJoinRoom)
+	s.whoBtn = widgets.NewIconButton(style.IconUser, "Who is here: everyone on this server, whether they are connected, their address and channels", s.showPeers)
 	s.settingsBtn = widgets.NewIconButton(style.IconSettings, "Settings (Ctrl+,)", func() { s.showSettings(tabMe) })
 	start := widgets.NewRow(s.joinBtn, s.whoBtn).WithGap(4).WithAlign(layout.AlignCenter)
 	// The joined line is the window's title, which the header bar paints
@@ -92,29 +91,4 @@ func problemText(daemonUp, connected bool, server, note string, keyChange bool) 
 		text += " (" + reason + ")"
 	}
 	return text
-}
-
-// drawConvTools shows the open conversation's own buttons: Leave for a
-// room; Block, or Unblock, for a peer.
-func (s *session) drawConvTools(conv chat.ConversationID) {
-	room := conv.IsRoom()
-	peer := convPeer(conv)
-	s.mu.Lock()
-	blocked := s.peers[peer].Blocked
-	s.mu.Unlock()
-	icon, name := style.IconLock, "Block this peer: drop their messages on this machine"
-	if blocked {
-		icon, name = style.IconLockOpen, "Unblock this peer"
-	}
-	if s.blockBtn.Icon != icon || s.blockBtn.Action != name {
-		s.blockBtn.Icon, s.blockBtn.Action, s.blockBtn.Tip = icon, name, name
-		s.blockBtn.SetAccessibleName(name)
-		s.blockBtn.Invalidate()
-	}
-	if s.leaveBtn.Visible() != room || s.members.Visible() != room || s.blockBtn.Visible() != (peer != "") {
-		s.leaveBtn.SetVisible(room)
-		s.members.SetVisible(room)
-		s.blockBtn.SetVisible(peer != "")
-		s.relayout()
-	}
 }

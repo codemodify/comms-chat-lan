@@ -20,6 +20,7 @@ import (
 	"goframework.io/desktop-ui/platform"
 	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
+	"goframework.io/graphics-paint2d"
 )
 
 // These tests build the real window offscreen. They never open anything on
@@ -288,7 +289,7 @@ func TestTheButtonsAreNamedIcons(t *testing.T) {
 	_, w, _ := openWindow(t, style.DarkLook())
 	s := sessionOf(t, w)
 	for _, b := range []*widgets.IconButton{s.sendBtn, s.attachBtn, s.joinBtn, s.whoBtn, s.settingsBtn,
-		s.acceptBtn, s.declineBt, s.leaveBtn, s.blockBtn} {
+		s.acceptBtn, s.declineBt, s.leaveBtn, s.deleteBtn, s.blockBtn} {
 		if b.Icon == style.IconNone || strings.TrimSpace(b.Action) == "" || strings.TrimSpace(b.Tip) == "" {
 			t.Errorf("an icon button with icon %v, name %q, tip %q", b.Icon, b.Action, b.Tip)
 		}
@@ -493,20 +494,73 @@ func TestAttachWaitsForSomebodyToSendTo(t *testing.T) {
 	}
 }
 
-// A room's header is one line: the name, the member count and Leave.
-func TestARoomsHeaderIsOneLine(t *testing.T) {
+// No header over the conversation (the owner, 2026-11-15): a channel's
+// Leave and Delete, a peer's Block, are in its row of the list, on the
+// hovered row, else the selected; #default has no Delete; the new-channel
+// dialog is its title, the field and the buttons.
+func TestNoHeaderAndTheRowsActions(t *testing.T) {
 	a, w, _ := openWindow(t, style.DarkLook())
 	s := sessionOf(t, w)
+	var texts []string
+	widget.Walk(w.Content(), func(c widget.Component) {
+		if l, ok := c.(*widgets.Label); ok && l.Visible() && l != s.typingLine {
+			texts = append(texts, l.Text)
+		}
+	})
+	for _, t2 := range texts {
+		if strings.Contains(t2, "in the room") || strings.Contains(t2, "Pick somebody") {
+			t.Fatalf("a header line is still there: %q", t2)
+		}
+	}
+	rowOf := func(conv chat.ConversationID) int {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for i, c := range s.convs {
+			if c.ID == conv {
+				return i
+			}
+		}
+		return -1
+	}
 	s.selectConv(chat.RoomConv("general"))
-	s.drawHeader()
 	a.PumpOnce()
-	if !s.leaveBtn.Visible() || !s.members.Visible() || !strings.Contains(s.members.Text, "in the room") {
-		t.Fatalf("leave %v, members %v %q", s.leaveBtn.Visible(), s.members.Visible(), s.members.Text)
+	s.drawRowActions()
+	if s.rows.target != rowOf(chat.RoomConv("general")) || !s.leaveBtn.Visible() || !s.deleteBtn.Visible() || s.blockBtn.Visible() {
+		t.Fatalf("on #general: target %d, leave %v delete %v block %v", s.rows.target, s.leaveBtn.Visible(), s.deleteBtn.Visible(), s.blockBtn.Visible())
 	}
-	if s.subtitle.Visible() {
-		t.Fatalf("a second line under a room's name: %q", s.subtitle.Text)
+	if s.leaveBtn.Action != "Leave #general" || !strings.HasPrefix(s.deleteBtn.Action, "Delete #general") {
+		t.Fatalf("named %q, %q", s.leaveBtn.Action, s.deleteBtn.Action)
 	}
-	if s.leaveBtn.Parent() != s.title.Parent() {
-		t.Fatal("Leave is not on the name's line")
+	// Hovering another row moves the strip there: #default has no Delete.
+	def := rowOf(chat.RoomConv(chat.DefaultRoom))
+	if def < 0 {
+		t.Fatal("no #default in the list")
+	}
+	r := s.list.RowRect(def)
+	s.list.MouseMove(widget.MouseEvent{Pos: paint2d.Pt(r.Min.X+4, r.Min.Y+r.Dy()/2)})
+	if s.rows.target != def || !s.leaveBtn.Visible() || s.deleteBtn.Visible() {
+		t.Fatalf("on #default: target %d, leave %v delete %v", s.rows.target, s.leaveBtn.Visible(), s.deleteBtn.Visible())
+	}
+	s.list.MouseExit()
+	if s.rows.target != rowOf(chat.RoomConv("general")) {
+		t.Fatalf("the pointer gone: the strip is on %d, want the selected row", s.rows.target)
+	}
+	// A peer's row: Block.
+	s.selectConv(chat.DirectConv("11112222333344445555666677778888"))
+	s.drawRowActions()
+	if !s.blockBtn.Visible() || s.leaveBtn.Visible() || !strings.HasPrefix(s.blockBtn.Action, "Block nadia") {
+		t.Fatalf("on nadia: block %v %q, leave %v", s.blockBtn.Visible(), s.blockBtn.Action, s.leaveBtn.Visible())
+	}
+	// The new-channel dialog: "Channel Name", the field, Cancel and Join.
+	s.promptJoinRoom()
+	a.PumpOnce()
+	var shown []string
+	widget.Walk(w.Overlay(), func(c widget.Component) {
+		if l, ok := c.(*widgets.Label); ok && l.Visible() && strings.TrimSpace(l.Text) != "" {
+			shown = append(shown, l.Text)
+		}
+	})
+	if strings.Join(shown, "|") != "" {
+		t.Fatalf("words in the dialog besides its title and buttons: %q", shown)
 	}
 }

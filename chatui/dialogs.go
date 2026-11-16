@@ -59,7 +59,7 @@ func (s *session) showPeers() {
 			b.WriteString("  at " + p.Addr)
 		}
 		if len(p.Rooms) > 0 {
-			b.WriteString("  in #" + strings.Join(p.Rooms, " #"))
+			b.WriteString("  in #" + strings.Join(p.Rooms, " #")) // channels
 		}
 		if p.Blocked {
 			b.WriteString("\n    blocked")
@@ -73,7 +73,7 @@ func (s *session) showPeers() {
 // 2026-11-15; Ctrl+P went in the 2026-11-13 round) and the gear in the
 // title bar; the window has no menu since 2026-11-14.
 var keysText = strings.TrimSpace(`
-Ctrl+N        join a room
+Ctrl+N        a new channel, or join one
 Ctrl+O        send a file to the peer in this conversation
 Ctrl+R        mark this conversation read
 Ctrl+Q        quit
@@ -84,10 +84,10 @@ Escape        put the cursor back in the composer
 Tab           move between the composer, the list, the transcript and the buttons
 Return        send, or open the file on the selected line
 
-Every action has a button as well (the title bar: join a room, who is
-here, Settings; the conversation's header: leave the room, block or
-unblock; the message box: attach, send): nothing in this window can only
-be reached with a key.
+Every action has a button as well (the title bar: a new channel, who is
+here, Settings; a channel's row in the list: leave, delete; a peer's:
+block or unblock; the message box: attach, send): nothing in this window
+can only be reached with a key.
 `)
 
 // securityText is Settings › Security's account of what the chat does and
