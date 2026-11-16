@@ -73,6 +73,7 @@ export interface Identity {
 	color: string;
 	rooms?: string[] | null;
 	autoAcceptFiles?: number;
+	defaultJoined?: boolean;
 }
 
 export interface KeyChange {
@@ -167,7 +168,7 @@ export interface Typing {
 }
 
 export const ChatAPI = "github.com/codemodify/comms-chat-lan/chatapi.Chat";
-export const ChatVersion = "2.0.0";
+export const ChatVersion = "2.1.0";
 
 export interface Chat {
 	AcceptFile(input: string, options?: CallOptions): Promise<void>;
@@ -176,6 +177,7 @@ export interface Chat {
 	Conversation(input: string, options?: CallOptions): Promise<ConvView>;
 	Conversations(options?: CallOptions): Promise<Conversation[] | null>;
 	DeclineFile(input: Decline, options?: CallOptions): Promise<void>;
+	DeleteRoom(input: string, options?: CallOptions): Promise<void>;
 	Identity(options?: CallOptions): Promise<Identity>;
 	JoinRoom(input: string, options?: CallOptions): Promise<Room>;
 	LeaveRoom(input: string, options?: CallOptions): Promise<Room>;
@@ -203,6 +205,7 @@ export function newChat(caller: Caller): Chat {
 		Conversation: (input: string, options?: CallOptions) => caller.call(ChatAPI + ".Conversation", { value: input }, "value", options) as Promise<ConvView>,
 		Conversations: (options?: CallOptions) => caller.call(ChatAPI + ".Conversations", {}, "value", options) as Promise<Conversation[] | null>,
 		DeclineFile: (input: Decline, options?: CallOptions) => caller.call(ChatAPI + ".DeclineFile", { value: input }, "none", options) as Promise<void>,
+		DeleteRoom: (input: string, options?: CallOptions) => caller.call(ChatAPI + ".DeleteRoom", { value: input }, "none", options) as Promise<void>,
 		Identity: (options?: CallOptions) => caller.call(ChatAPI + ".Identity", {}, "value", options) as Promise<Identity>,
 		JoinRoom: (input: string, options?: CallOptions) => caller.call(ChatAPI + ".JoinRoom", { value: input }, "value", options) as Promise<Room>,
 		LeaveRoom: (input: string, options?: CallOptions) => caller.call(ChatAPI + ".LeaveRoom", { value: input }, "value", options) as Promise<Room>,
@@ -256,6 +259,7 @@ export interface ChatImplementation {
 	Conversation(input: string, context: HandlerContext): Promise<ConvView> | ConvView;
 	Conversations(context: HandlerContext): Promise<Conversation[] | null> | Conversation[] | null;
 	DeclineFile(input: Decline, context: HandlerContext): Promise<void> | void;
+	DeleteRoom(input: string, context: HandlerContext): Promise<void> | void;
 	Identity(context: HandlerContext): Promise<Identity> | Identity;
 	JoinRoom(input: string, context: HandlerContext): Promise<Room> | Room;
 	LeaveRoom(input: string, context: HandlerContext): Promise<Room> | Room;
@@ -285,6 +289,7 @@ export function implementChat(implementation: ChatImplementation): Implementatio
 			Conversation: { input: true, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.Conversation(input as string, context) },
 			Conversations: { input: false, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.Conversations(context) },
 			DeclineFile: { input: true, result: "none", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.DeclineFile(input as Decline, context) },
+			DeleteRoom: { input: true, result: "none", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.DeleteRoom(input as string, context) },
 			Identity: { input: false, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.Identity(context) },
 			JoinRoom: { input: true, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.JoinRoom(input as string, context) },
 			LeaveRoom: { input: true, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.LeaveRoom(input as string, context) },

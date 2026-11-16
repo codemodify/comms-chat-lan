@@ -369,7 +369,7 @@ func TestAFrontEndCanDoEverythingOverTheSocket(t *testing.T) {
 	if room != "general" {
 		t.Fatalf("room %q, want general", room)
 	}
-	if rooms, err := cli.Rooms(); err != nil || len(rooms) != 1 {
+	if rooms, err := cli.Rooms(); err != nil || len(rooms) != 2 { // #default and general
 		t.Fatalf("rooms %#v: %v", rooms, err)
 	}
 
@@ -401,7 +401,7 @@ func TestAFrontEndCanDoEverythingOverTheSocket(t *testing.T) {
 	if err := cli.LeaveRoom("general"); err != nil {
 		t.Fatal(err)
 	}
-	if rooms, err := cli.Rooms(); err != nil || len(rooms) != 0 {
+	if rooms, err := cli.Rooms(); err != nil || len(rooms) != 1 {
 		t.Fatalf("rooms after leaving %#v: %v", rooms, err)
 	}
 }
@@ -719,4 +719,56 @@ func TestAFailedWriteEndsTheTransferAtBothEnds(t *testing.T) {
 		got, _ := alice.Transfer(tr.ID)
 		return got.State != chat.TransferRunning && got.State != chat.TransferOffered
 	})
+}
+
+// A deleted channel: both members are moved into #default, the room and
+// its history gone from both daemons; and every client starts in #default.
+func TestADeletedRoomMovesBothIntoDefault(t *testing.T) {
+	home := tempHome(t)
+	addr, stopServer := startServer(t)
+	defer stopServer()
+	alice := startClient(t, addr, filepath.Join(home, "alice"), "alice")
+	bob := startClient(t, addr, filepath.Join(home, "bob"), "bob")
+	for _, c := range []*client{alice, bob} {
+		if !hasString(c.Store.Self().Rooms, chat.DefaultRoom) {
+			t.Fatalf("%s did not start in #default: %v", c.Store.Self().Nick, c.Store.Self().Rooms)
+		}
+		if _, _, err := c.JoinRoom("lobby"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := alice.cli.Send(chat.RoomConv("lobby"), "soon gone"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "bob to read it", func() bool { return hasBody(t, bob, chat.RoomConv("lobby"), "soon gone") })
+	if err := bob.cli.DeleteRoom(chat.DefaultRoom); err == nil {
+		t.Fatal("#default was deleted")
+	}
+	if err := bob.cli.DeleteRoom("lobby"); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []*client{alice, bob} {
+		c := c
+		waitUntil(t, c.Store.Self().Nick+" to leave lobby", func() bool { return !hasString(c.Store.Self().Rooms, "lobby") })
+		if len(c.Store.Messages(chat.RoomConv("lobby"), 0)) != 0 {
+			t.Fatalf("%s kept lobby's history", c.Store.Self().Nick)
+		}
+		waitUntil(t, "the note in #default", func() bool {
+			for _, b := range bodiesIn(t, c, chat.RoomConv(chat.DefaultRoom)) {
+				if strings.Contains(b, "deleted #lobby") {
+					return true
+				}
+			}
+			return false
+		})
+	}
+}
+
+func hasString(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }

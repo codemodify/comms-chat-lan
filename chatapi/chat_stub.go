@@ -30,6 +30,7 @@ func init() {
 		protocol.Method{Name: "Conversation", Func: Chat.Conversation},
 		protocol.Method{Name: "Conversations", Func: Chat.Conversations},
 		protocol.Method{Name: "DeclineFile", Func: Chat.DeclineFile},
+		protocol.Method{Name: "DeleteRoom", Func: Chat.DeleteRoom},
 		protocol.Method{Name: "Identity", Func: Chat.Identity},
 		protocol.Method{Name: "JoinRoom", Func: Chat.JoinRoom},
 		protocol.Method{Name: "LeaveRoom", Func: Chat.LeaveRoom},
@@ -126,6 +127,10 @@ func (thisRef chatStub) LeaveRoom(ctx context.Context, in string) (Room, error) 
 	var out Room
 	err := thisRef.caller.Invoke(ctx, chatAPI+".LeaveRoom", in, &out)
 	return out, err
+}
+
+func (thisRef chatStub) DeleteRoom(ctx context.Context, in string) error {
+	return thisRef.caller.Invoke(ctx, chatAPI+".DeleteRoom", in, nil)
 }
 
 func (thisRef chatStub) OfferFile(ctx context.Context, in Offer) (chat.Transfer, error) {

@@ -22,6 +22,7 @@ package chatapi
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/codemodify/comms-chat-lan/chat"
 	"goframework.io/app-spec/protocol"
@@ -31,7 +32,7 @@ import (
 //go:generate go run goframework.io/app-plugin/stub -typescript ../chatwui/web/src/chatapi.ts -client app-client-typescript -events Chat=ChatEvents Chat
 
 // Version is the API's version.
-const Version = "2.0.0"
+const Version = "2.1.0"
 
 // Chat is offered by comms-chat-lan-clientd to its front ends.
 type Chat interface {
@@ -71,6 +72,9 @@ type Chat interface {
 	// LeaveRoom leaves a room, its history kept: Changed false when it was
 	// not joined.
 	LeaveRoom(ctx context.Context, room string) (Room, error)
+	// DeleteRoom deletes a room for everybody: the server moves everyone
+	// in it into #default (chatapi 2.1.0). #default cannot be deleted.
+	DeleteRoom(ctx context.Context, room string) error
 	// OfferFile offers a file to a conversation's peer, through the
 	// server. Its path is read by clientd, which runs as the same user as
 	// every front end that reaches it.
@@ -176,3 +180,17 @@ const (
 	DefaultWebSocket = "ws://127.0.0.1:47774/clients"
 	DefaultWUI       = "127.0.0.1:47775"
 )
+
+// WebSocketAddress is clientd's WebSocket for the profile in use
+// (chat.Profile, chat.WebPorts): DefaultWebSocket for "default".
+func WebSocketAddress() string {
+	port, _ := chat.WebPorts(chat.Profile())
+	return "ws://127.0.0.1:" + strconv.Itoa(port) + "/clients"
+}
+
+// WUIAddress is where the web UI serves its page for the profile in use:
+// DefaultWUI for "default".
+func WUIAddress() string {
+	_, port := chat.WebPorts(chat.Profile())
+	return "127.0.0.1:" + strconv.Itoa(port)
+}

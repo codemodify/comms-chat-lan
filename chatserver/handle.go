@@ -30,6 +30,9 @@ func (s *Server) handle(c *clientConn, f chatwire.Frame) {
 	case chatwire.FrameLeave:
 		s.onLeave(c, f)
 
+	case chatwire.FrameDelete:
+		s.onDelete(c, f)
+
 	case chatwire.FrameOffer:
 		s.onOffer(c, f)
 
@@ -177,6 +180,7 @@ func (s *Server) onJoin(c *clientConn, f chatwire.Frame) {
 		c.send(chatwire.ErrorFrame(chatwire.ErrBadFrame, "a room name is 1-48 characters"))
 		return
 	}
+	s.undelete(room) // a name joined again is a new room
 	rooms := s.roomsOf(c.peer)
 	if !hasRoom(rooms, room) {
 		s.setRooms(c.peer, append(append([]string{}, rooms...), room))
@@ -199,6 +203,50 @@ func (s *Server) onLeave(c *clientConn, f chatwire.Frame) {
 	}
 	s.setRooms(c.peer, left)
 	s.broadcastPeer(c.peer)
+}
+
+// onDelete deletes a room: everyone in it, connected or not, is moved into
+// #default (and told, when connected: FrameMoved), its history is
+// forgotten, and its name is kept as deleted, so a client that was away
+// and names it in its hello is moved too (deleted.go). Anyone may delete a
+// room: there are no owners or admins on a LAN chat. #default cannot be.
+func (s *Server) onDelete(c *clientConn, f chatwire.Frame) {
+	room := chat.CanonRoom(f.Room)
+	if room == "" || len(room) > 48 {
+		c.send(chatwire.ErrorFrame(chatwire.ErrBadFrame, "a room name is 1-48 characters"))
+		return
+	}
+	if room == chat.DefaultRoom {
+		c.send(chatwire.ErrorFrame(chatwire.ErrBadFrame, "#default cannot be deleted"))
+		return
+	}
+	s.markDeleted(room)
+	for _, p := range s.Store.Peers() {
+		if !hasRoom(p.Rooms, room) {
+			continue
+		}
+		s.setRooms(p.ID, movedRooms(p.Rooms, room))
+		s.broadcastPeer(p.ID)
+		s.sendTo(p.ID, chatwire.Frame{Type: chatwire.FrameMoved, Room: room, From: c.peer})
+	}
+	if err := s.Store.DropConversation(chat.RoomConv(room)); err != nil {
+		s.logf("deleting #%s's history: %v", room, err)
+	}
+	s.logf("#%s deleted by %s", room, chat.ShortID(c.peer))
+}
+
+// movedRooms is rooms without room, with #default.
+func movedRooms(rooms []string, room string) []string {
+	out := []string{}
+	for _, r := range rooms {
+		if r != room {
+			out = append(out, r)
+		}
+	}
+	if !hasRoom(out, chat.DefaultRoom) {
+		out = append(out, chat.DefaultRoom)
+	}
+	return out
 }
 
 // broadcastPeer tells everybody about one changed roster entry. Whether

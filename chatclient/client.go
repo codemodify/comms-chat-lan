@@ -354,6 +354,14 @@ func (c *Client) LeaveRoom(name string) error {
 	return err
 }
 
+// DeleteRoom deletes a room for everybody; its members go to #default.
+func (c *Client) DeleteRoom(name string) error {
+	_, err := call(c, callTimeout, func(ctx context.Context, api chatapi.Chat) (struct{}, error) {
+		return struct{}{}, api.DeleteRoom(ctx, name)
+	})
+	return err
+}
+
 // OfferFile offers a local file to a peer, through the server. The path
 // is opened by clientd, which runs as the same user as the front end, so
 // this is not a way to read somebody else's files.

@@ -660,3 +660,47 @@ func TestAnOfferOfAnySizeIsRelayed(t *testing.T) {
 		t.Fatalf("relayed size %d", f.Size)
 	}
 }
+
+// Deleting a room moves everyone in it into #default and tells them; a
+// member away at the time is moved at their next hello; #default cannot
+// be deleted; joining the name again makes a new room.
+func TestDeletingARoomMovesEveryoneIntoDefault(t *testing.T) {
+	tempHome(t)
+	srv := startServer(t)
+	a := enroll(t, srv, "alice", id('a'), 0, "lobby", "default")
+	b := enroll(t, srv, "bob", id('b'), 0, "lobby")
+	c := enroll(t, srv, "carol", id('c'), 0, "lobby")
+	c.close()
+	waitUntil(t, "carol to be gone", func() bool { return srv.Clients() == 2 })
+
+	a.send(chatwire.Frame{Type: chatwire.FrameDelete, Room: "lobby"})
+	for _, who := range []*testClient{a, b} {
+		f := who.waitFor("moved", func(f chatwire.Frame) bool { return f.Type == chatwire.FrameMoved })
+		if f.Room != "lobby" || f.From != id('a') {
+			t.Fatalf("moved %+v", f)
+		}
+	}
+	for _, peer := range []chat.PeerID{id('a'), id('b'), id('c')} {
+		p, _ := srv.Store.Peer(peer)
+		if hasRoom(p.Rooms, "lobby") || !hasRoom(p.Rooms, chat.DefaultRoom) {
+			t.Fatalf("%s's rooms after the delete: %v", p.Nick, p.Rooms)
+		}
+	}
+	// carol, away, names lobby at her hello: #default in its place, told.
+	c2 := enroll(t, srv, "carol", id('c'), 0, "lobby")
+	c2.waitFor("moved", func(f chatwire.Frame) bool { return f.Type == chatwire.FrameMoved && f.Room == "lobby" })
+	if p, _ := srv.Store.Peer(id('c')); hasRoom(p.Rooms, "lobby") || !hasRoom(p.Rooms, chat.DefaultRoom) {
+		t.Fatalf("carol's rooms after her hello: %v", p.Rooms)
+	}
+	// #default stays.
+	a.send(chatwire.Frame{Type: chatwire.FrameDelete, Room: chat.DefaultRoom})
+	if f := a.waitFor("the refusal", func(f chatwire.Frame) bool { return f.Type == chatwire.FrameError }); !strings.Contains(f.Reason, "cannot be deleted") {
+		t.Fatalf("refused with %q", f.Reason)
+	}
+	// Joined again: a new room, nobody moved out of it at a hello.
+	b.send(chatwire.Frame{Type: chatwire.FrameJoin, Room: "lobby"})
+	b.waitFor("synced", func(f chatwire.Frame) bool { return f.Type == chatwire.FrameSynced && f.Room == "lobby" })
+	if kept, gone := srv.helloRooms([]string{"lobby"}); len(gone) != 0 || !hasRoom(kept, "lobby") {
+		t.Fatalf("lobby still deleted: kept %v gone %v", kept, gone)
+	}
+}

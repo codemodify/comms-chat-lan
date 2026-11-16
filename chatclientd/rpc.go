@@ -204,6 +204,10 @@ func (s *service) Identity(context.Context) (chat.Identity, error) {
 }
 
 func (s *service) SetIdentity(_ context.Context, id chat.Identity) (chat.Identity, error) {
+	// The channels are JoinRoom's, LeaveRoom's and DeleteRoom's: a front
+	// end's copy of the identity, read before a join, must not undo it.
+	cur := s.daemon.Store.Self()
+	id.Rooms, id.DefaultJoined = cur.Rooms, cur.DefaultJoined
 	out, err := s.daemon.Store.SetSelf(id)
 	if err != nil {
 		return out, err
@@ -291,6 +295,10 @@ func (s *service) LeaveRoom(_ context.Context, name string) (chatapi.Room, error
 		s.publish(chat.Event{Kind: chat.EventPeers, Conv: chat.RoomConv(name)})
 	}
 	return chatapi.Room{Room: chat.CanonRoom(name), Changed: left}, nil
+}
+
+func (s *service) DeleteRoom(_ context.Context, name string) error {
+	return s.daemon.DeleteRoom(name)
 }
 
 func (s *service) OfferFile(_ context.Context, offer chatapi.Offer) (chat.Transfer, error) {

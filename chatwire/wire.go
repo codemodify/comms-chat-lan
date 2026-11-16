@@ -40,8 +40,10 @@ const (
 	// beacon carries the server's key. Version 4 (2026-11-14) has no
 	// presence: a roster entry says whether the peer is connected
 	// ("connected"), and a client's changed nickname or colour is a
-	// "profile" frame (it was "presence", with "pres").
-	ProtocolVersion = 4
+	// "profile" frame (it was "presence", with "pres"). Version 5
+	// (2026-11-15) deletes channels: "delete" (a client's), "moved" (the
+	// server's, to each member: the channel is gone, they are in #default).
+	ProtocolVersion = 5
 
 	// DefaultServerPort is where comms-chat-lan-server listens. It is
 	// fixed rather than ephemeral because a client that cannot hear the
@@ -98,6 +100,12 @@ const (
 	// server answers a join with the room's recent history. Client only.
 	FrameJoin  = "join"
 	FrameLeave = "leave"
+	// FrameDelete is a client deleting a room (a "channel" to the person):
+	// the server moves everyone in it into #default and forgets it. Any
+	// client may; #default cannot be. FrameMoved is the server telling
+	// each of its members (From: who deleted it, Room: the room).
+	FrameDelete = "delete"
+	FrameMoved  = "moved"
 
 	// FrameOffer offers a file. Nothing moves until it is accepted.
 	FrameOffer = "offer"

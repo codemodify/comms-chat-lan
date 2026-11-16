@@ -67,6 +67,9 @@ type Server struct {
 	// Store holds the roster, the rooms and the history. It is the
 	// authority, not a cache.
 	Store *chat.Store
+	// deleted are the rooms deleted and not joined again (deleted.go).
+	delMu   sync.Mutex
+	deleted map[string]bool
 	// Disc announces this server on the LAN. Nil means [chatwire.NoDiscovery].
 	Disc chatwire.Discovery
 	// Port is the TCP port clients connect to. Zero means
@@ -395,7 +398,8 @@ func (s *Server) handleConn(ctx context.Context, raw net.Conn) {
 	peer := chatwire.PeerFromHello(hello, raw.RemoteAddr().String())
 	s.Store.PutPeer(peer)
 	s.Store.SetConnected(peer.ID, true)
-	s.setRooms(peer.ID, chat.CanonRooms(hello.Rooms))
+	rooms, gone := s.helloRooms(chat.CanonRooms(hello.Rooms))
+	s.setRooms(peer.ID, rooms)
 
 	// The welcome goes out before anything else, written straight to the
 	// socket rather than queued: it is the frame the client is waiting
@@ -436,6 +440,7 @@ func (s *Server) handleConn(ctx context.Context, raw net.Conn) {
 		}
 	}()
 
+	s.tellMoved(c, gone)
 	s.backfill(c, hello.Cursor, reset, cursor)
 	s.readLoop(ctx, c)
 }

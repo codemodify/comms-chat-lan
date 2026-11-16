@@ -28,10 +28,19 @@ import (
 )
 
 func main() {
-	sock := flag.String("socket", chat.DefaultSocket(), "comms-chat-lan-clientd Unix socket")
+	profile := flag.String("profile", "", "the profile: its clientd, socket and data (default: default; COMMS_CHAT_LAN_PROFILE)")
+	sock := flag.String("socket", "", "comms-chat-lan-clientd Unix socket (default: the profile's)")
 	wait := flag.Duration("wait", 3*time.Second, "how long to wait for the daemon at startup")
 	version := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
+	// The profile before the socket and any clientd started: it passes
+	// COMMS_CHAT_LAN_PROFILE on (chatclient.EnsureDaemon).
+	if err := chat.SetProfile(*profile); err != nil {
+		log.Fatalf("comms-chat-lan-client-%s: %v", "tui", err)
+	}
+	if *sock == "" {
+		*sock = chat.DefaultSocket()
+	}
 	if *version {
 		fmt.Println("comms-chat-lan-client-tui", chat.Version)
 		return

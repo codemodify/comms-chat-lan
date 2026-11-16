@@ -257,6 +257,9 @@ type Identity struct {
 	// AutoAcceptFiles under this many bytes are saved without asking.
 	// Zero (the default) asks about every file.
 	AutoAcceptFiles int64 `json:"autoAcceptFiles,omitempty"`
+	// DefaultJoined: this identity was put in #default once
+	// (Store.EnsureDefaultRoom); leaving it afterwards is kept.
+	DefaultJoined bool `json:"defaultJoined,omitempty"`
 }
 
 // Peer is the roster entry this identity implies.

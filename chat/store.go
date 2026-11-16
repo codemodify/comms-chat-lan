@@ -178,6 +178,75 @@ func (s *Store) SetSelf(id Identity) (Identity, error) {
 	return out, SaveIdentityTo(dir, keep)
 }
 
+// keptSelfLocked is self as identity.json keeps it: the run's nickname
+// override (EnvNick) not written. s.mu is held.
+func (s *Store) keptSelfLocked() Identity {
+	keep := s.self
+	if s.nickOverride != "" && keep.Nick == s.nickOverride {
+		keep.Nick = s.savedNick
+	}
+	return keep
+}
+
+// DefaultRoom is #default (the owner, 2026-11-15): everybody is in it
+// from their first start on a server; it cannot be deleted.
+const DefaultRoom = "default"
+
+// EnsureDefaultRoom puts the identity in #default once: at its first start,
+// or the first start of an install made before #default. Leaving it later
+// is kept. It reports whether it joined.
+func (s *Store) EnsureDefaultRoom() (bool, error) {
+	s.mu.Lock()
+	if s.self.DefaultJoined {
+		s.mu.Unlock()
+		return false, nil
+	}
+	s.self.DefaultJoined = true
+	joined := !hasString(s.self.Rooms, DefaultRoom)
+	if joined {
+		s.self.Rooms = append(s.self.Rooms, DefaultRoom)
+		sort.Strings(s.self.Rooms)
+	}
+	keep := s.keptSelfLocked()
+	dir := s.dir
+	s.mu.Unlock()
+	if dir == "" {
+		return joined, nil
+	}
+	return joined, SaveIdentityTo(dir, keep)
+}
+
+func hasString(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// DropConversation forgets a conversation: its messages, its unread
+// count and its history file (a deleted channel).
+func (s *Store) DropConversation(conv ConversationID) error {
+	s.mu.Lock()
+	for _, m := range s.msgs[conv] {
+		delete(s.seen, m.ID)
+	}
+	delete(s.msgs, conv)
+	delete(s.unread, conv)
+	dir := s.dir
+	s.mu.Unlock()
+	if dir == "" {
+		return nil
+	}
+	s.appending.Lock()
+	defer s.appending.Unlock()
+	if err := os.Remove(s.historyPath(conv)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
 // NotifyPrefs is the shared notification setting.
 func (s *Store) NotifyPrefs() NotifyPrefs {
 	s.mu.RLock()
@@ -383,7 +452,7 @@ func (s *Store) JoinRoom(name string) (string, bool, error) {
 	}
 	s.self.Rooms = append(s.self.Rooms, name)
 	sort.Strings(s.self.Rooms)
-	self := s.self
+	self := s.keptSelfLocked()
 	dir := s.dir
 	s.mu.Unlock()
 	if dir == "" {
@@ -396,7 +465,8 @@ func (s *Store) JoinRoom(name string) (string, bool, error) {
 func (s *Store) LeaveRoom(name string) (bool, error) {
 	name = CanonRoom(name)
 	s.mu.Lock()
-	out := s.self.Rooms[:0]
+	// A fresh slice: Self's copies share the old one's array.
+	out := make([]string, 0, len(s.self.Rooms))
 	found := false
 	for _, r := range s.self.Rooms {
 		if r == name {
@@ -406,7 +476,7 @@ func (s *Store) LeaveRoom(name string) (bool, error) {
 		out = append(out, r)
 	}
 	s.self.Rooms = append([]string(nil), out...)
-	self := s.self
+	self := s.keptSelfLocked()
 	dir := s.dir
 	s.mu.Unlock()
 	if !found || dir == "" {

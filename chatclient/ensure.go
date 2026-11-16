@@ -38,12 +38,15 @@ func EnsureDaemon(ctx context.Context, socket string, starting func()) error {
 	options := ensure.Options{
 		Name:    DaemonName,
 		Address: address,
-		Env:     []string{chat.EnvSock + "=" + path},
+		Env:     []string{chat.EnvSock + "=" + path, chat.EnvProfile + "=" + chat.Profile()},
 	}
 	if places, err := disk.UserPlaces("comms-chat-lan"); err == nil {
 		options.Logs = places.Logs
+		if profile := chat.Profile(); profile != chat.DefaultProfile {
+			options.Logs = filepath.Join(places.Logs, profile)
+		}
 	}
-	if filepath.Clean(path) == filepath.Clean(chat.DefaultSocket()) {
+	if chat.Profile() == chat.DefaultProfile && filepath.Clean(path) == filepath.Clean(chat.DefaultSocket()) {
 		// a user service listens on the default socket alone
 		options.Service = userservice.Starter(DaemonName)
 	}

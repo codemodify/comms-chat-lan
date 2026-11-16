@@ -291,6 +291,9 @@ func (d *Daemon) apply(f chatwire.Frame) {
 	case chatwire.FrameRoster:
 		d.onRoster(f)
 
+	case chatwire.FrameMoved:
+		d.onMoved(f)
+
 	case chatwire.FrameTyping:
 		if f.From != "" {
 			d.onTyping(f.From, f.Conv, f.Typing)

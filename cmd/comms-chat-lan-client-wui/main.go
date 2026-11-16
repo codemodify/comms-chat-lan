@@ -61,8 +61,9 @@ const KeyName = "comms-chat-lan-client-wui.key"
 
 // Flags are the web UI's command line.
 type Flags struct {
-	Listen  string `flagName:"listen" flagDescription:"Where the page is served (default: 127.0.0.1:47775); give clientd the same with --wui"`
-	Daemon  string `flagName:"daemon" flagDescription:"clientd's WebSocket (default: ws://127.0.0.1:47774/clients)"`
+	Profile string `flagName:"profile" flagDescription:"The profile whose clientd this page reaches, and the ports of its own (default: default; COMMS_CHAT_LAN_PROFILE)"`
+	Listen  string `flagName:"listen" flagDescription:"Where the page is served (default: 127.0.0.1:47775 for the default profile, a port of its own for another); give clientd the same with --wui"`
+	Daemon  string `flagName:"daemon" flagDescription:"clientd's WebSocket (default: ws://127.0.0.1:47774/clients for the default profile, a port of its own for another)"`
 	Hosts   string `flagName:"hosts" flagDescription:"More names the page is reached by, comma-separated (chat.lan:47775); any other is refused; give clientd the same with --wui-hosts"`
 	Socket  string `flagName:"socket" flagDescription:"clientd's socket, beside which its token and the links' key are (default: comms-chat-lan-clientd.sock in $XDG_RUNTIME_DIR)"`
 	Token   string `flagName:"token" flagDescription:"The token clientd admits this server by, for a clientd whose token file is not beside the socket (default: that file's)"`
@@ -114,7 +115,8 @@ func main() {
 // settings are the flags with their defaults filled in.
 type settings struct {
 	Flags
-	hosts []string
+	hosts      []string
+	profileErr error
 }
 
 // withFile turns sign-in on when the config file (or the environment)
@@ -140,11 +142,12 @@ func settingsOf(invocation *cliflags.Invocation) settings {
 		}
 	}
 	out := settings{Flags: *flags}
+	out.profileErr = chat.SetProfile(out.Profile)
 	if out.Listen == "" {
-		out.Listen = chatapi.DefaultWUI
+		out.Listen = chatapi.WUIAddress()
 	}
 	if out.Daemon == "" {
-		out.Daemon = chatapi.DefaultWebSocket
+		out.Daemon = chatapi.WebSocketAddress()
 	}
 	if out.Socket == "" {
 		out.Socket = chat.DefaultSocket()
@@ -171,6 +174,9 @@ func (thisRef settings) token() func() (string, error) {
 
 func serve(invocation *cliflags.Invocation) error {
 	given, err := settingsOf(invocation).withFile()
+	if err == nil {
+		err = given.profileErr
+	}
 	if err != nil {
 		return err
 	}
@@ -195,7 +201,7 @@ func serve(invocation *cliflags.Invocation) error {
 			// default one alone: another --daemon is not this program's to
 			// start; the page shows why when it could not be
 			var ensure func(ctx context.Context, starting func()) error
-			if given.Daemon == chatapi.DefaultWebSocket {
+			if given.Daemon == chatapi.WebSocketAddress() {
 				ensure = func(ctx context.Context, starting func()) error {
 					err := chatclient.EnsureDaemon(ctx, given.Socket, starting)
 					if err != nil {

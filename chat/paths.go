@@ -44,30 +44,38 @@ const (
 	EnvDownloads = "COMMS_CHAT_LAN_DOWNLOADS"
 )
 
-// DataDir is where history, the roster and identity.json live:
-// $COMMS_CHAT_LAN_HOME, else the data folder of vfs-source-disk's
-// UserPlaces, ~/.data/comms-chat-lan on every system.
+// DataDir is where history, the roster and identity.json live: the
+// profile's folder, $COMMS_CHAT_LAN_HOME, else
+// ~/.data/comms-chat-lan/<profile> (DataRoot, Profile; profile.go).
 func DataDir() string {
 	if p := strings.TrimSpace(os.Getenv(EnvHome)); p != "" {
 		return p
 	}
-	if places, err := disk.UserPlaces("comms-chat-lan"); err == nil {
-		return places.Data
-	}
-	return filepath.Join(os.TempDir(), "comms-chat-lan-"+strconv.Itoa(os.Getuid()))
+	return filepath.Join(DataRoot(), Profile())
 }
 
 // DefaultSocket is where comms-chat-lan-clientd listens for front ends:
 // $COMMS_CHAT_LAN_SOCK, else $XDG_RUNTIME_DIR/comms-chat-lan-clientd.sock,
-// else a per-uid path under the temp directory.
+// else a per-uid path under the temp directory. Another profile than
+// "default" has a folder of its own there, comms-chat-lan-<profile>
+// (-<uid> under the temp directory), so its socket, token and web UI key
+// never meet another profile's.
 func DefaultSocket() string {
 	if p := strings.TrimSpace(os.Getenv(EnvSock)); p != "" {
 		return p
 	}
+	profile := Profile()
 	if dir := strings.TrimSpace(os.Getenv("XDG_RUNTIME_DIR")); dir != "" {
+		if profile != DefaultProfile {
+			return filepath.Join(dir, "comms-chat-lan-"+profile, "comms-chat-lan-clientd.sock")
+		}
 		return filepath.Join(dir, "comms-chat-lan-clientd.sock")
 	}
-	return filepath.Join(os.TempDir(), "comms-chat-lan-clientd-"+strconv.Itoa(os.Getuid())+".sock")
+	uid := strconv.Itoa(os.Getuid())
+	if profile != DefaultProfile {
+		return filepath.Join(os.TempDir(), "comms-chat-lan-"+profile+"-"+uid, "comms-chat-lan-clientd.sock")
+	}
+	return filepath.Join(os.TempDir(), "comms-chat-lan-clientd-"+uid+".sock")
 }
 
 // RuntimeFile is the file name beside socket (DefaultSocket's, when it is

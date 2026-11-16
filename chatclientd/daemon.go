@@ -90,6 +90,11 @@ func New(store *chat.Store, disc chatwire.Discovery) *Daemon {
 		disc = chatwire.NoDiscovery()
 	}
 	host, _ := os.Hostname()
+	// Everybody is in #default from their first start (the owner,
+	// 2026-11-15), an install made before it too; leaving it is kept.
+	if store != nil {
+		_, _ = store.EnsureDefaultRoom()
+	}
 	return &Daemon{
 		Store: store, Disc: disc,
 		typing:       map[chat.PeerID]map[chat.ConversationID]time.Time{},
@@ -373,6 +378,49 @@ func (d *Daemon) JoinRoom(name string) (string, bool, error) {
 	}
 	d.write(chatwire.Frame{Type: chatwire.FrameJoin, Room: room})
 	return room, changed, nil
+}
+
+// DeleteRoom deletes a room for everybody (a "channel" to the person):
+// the server moves everyone in it into #default and forgets it, and tells
+// each member (onMoved), this daemon included. Anyone may; #default
+// cannot be deleted, and the server must be connected.
+func (d *Daemon) DeleteRoom(name string) error {
+	room := chat.CanonRoom(name)
+	if room == "" {
+		return fmt.Errorf("chat: which channel?")
+	}
+	if room == chat.DefaultRoom {
+		return fmt.Errorf("chat: #default cannot be deleted")
+	}
+	if !d.write(chatwire.Frame{Type: chatwire.FrameDelete, Room: room}) {
+		return fmt.Errorf("chat: the server is unreachable, so #%s cannot be deleted right now", room)
+	}
+	return nil
+}
+
+// onMoved is the server saying a room this identity was in is deleted:
+// it leaves it here too, forgets its history, and is in #default.
+func (d *Daemon) onMoved(f chatwire.Frame) {
+	room := chat.CanonRoom(f.Room)
+	if room == "" || room == chat.DefaultRoom {
+		return
+	}
+	_ = d.Store.DropConversation(chat.RoomConv(room))
+	_, _ = d.Store.LeaveRoom(room)
+	if _, changed, err := d.Store.JoinRoom(chat.DefaultRoom); err == nil && changed {
+		d.write(chatwire.Frame{Type: chatwire.FrameJoin, Room: chat.DefaultRoom})
+	}
+	who := "Someone"
+	if f.From != "" {
+		if f.From == d.Store.Self().ID {
+			who = "You"
+		} else if p, ok := d.Store.Peer(f.From); ok {
+			who = p.DisplayName()
+		}
+	}
+	d.systemMessage(chat.RoomConv(chat.DefaultRoom), who+" deleted #"+room+": everyone in it is in #default now")
+	d.emit(chat.Event{Kind: chat.EventPeers, Conv: chat.RoomConv(room)})
+	d.emit(chat.Event{Kind: chat.EventState, Conv: chat.RoomConv(chat.DefaultRoom)})
 }
 
 // LeaveRoom leaves a room. Its history stays in the cache and on the
