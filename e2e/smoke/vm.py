@@ -11,6 +11,7 @@ checks the window fits the screen and keeps its first size.
 """
 
 import json
+import time
 
 SERVER = "127.0.0.1:47772"
 ATTACH = "Send a file to the peer in this conversation (Ctrl+O)"
@@ -228,7 +229,7 @@ def smoke(s):
         gui.key("w", mods=["alt"])
         s.wait("Alt+W showed them", lambda: gui.find("Channels", "list") and gui.find("Users", "list"), timeout=8)
     with s.step("GUI: the window shrinks to its floor (320x300, the list hidden) with nothing overlapping; showing the list grows it"):
-        first = gui.first
+        before = gui.size()
 
         def boxes(*names):
             out = {}
@@ -262,9 +263,27 @@ def smoke(s):
             return seen[-1]
         gui.key("w", mods=["alt"])
         s.wait("the list hidden", lambda: gui.find("Show the list (Alt+W)"), timeout=8)
-        s.session.msg(f"[con_id={gui.window()['id']}] resize set 200 200")
-        width, height = settled_size()
-        s.note(f"asked for 200x200, the window is {width}x{height}")
+        # a person's way: the window's bottom-right corner dragged up and
+        # left past its floor (sway's interactive resize holds a window to
+        # the minimum it states; its `resize set` command does not)
+        # the band is outside the visible window where a shadow is drawn,
+        # else just inside its edge: tried in that order
+        pointer = s.pointer()
+        for inset in (-3, 2):
+            cx, cy, cw, ch = gui.window()["client"]
+            x0, y0 = cx + cw - inset, cy + ch - inset
+            pointer.move(x0, y0)
+            time.sleep(0.3)
+            pointer.button(True)
+            for i in range(1, 11):
+                pointer.move(x0 - (cw - 120) * i // 10, y0 - (ch - 120) * i // 10)
+                time.sleep(0.05)
+            pointer.button(False)
+            width, height = settled_size()
+            if (width, height) != tuple(before):
+                break
+            s.note(f"a drag from {inset} px inside the corner resized nothing")
+        s.note(f"dragged to about 120x120, the window is {width}x{height}")
         if not (320 <= width <= 340 and 300 <= height <= 320):
             raise AssertionError(f"the floor with the list hidden: {width}x{height}, want about 320x300")
         check("the floor, the list hidden", boxes("Message", ATTACH, "Send the message (Return)", "Show the list (Alt+W)", "Settings (Ctrl+,)", "Maximize", "Close"), width, height)
@@ -278,8 +297,15 @@ def smoke(s):
         found["Channels"] = gui.find("Channels", "list")[0]["box"]
         check("the floor, the list shown", found, width, height)
         gui.shot("small-list", may_grow=True)
-        s.session.msg(f"[con_id={gui.window()['id']}] resize set {first[0]} {first[1]}")
-        s.wait("back to its first size", lambda: gui.size() == tuple(first), timeout=8, seen=lambda: gui.size())
+    with s.step("GUI: back to its first size, the list shown"):
+        if not gui.find("Channels", "list"):
+            gui.key("w", mods=["alt"])
+            s.wait("the list shown", lambda: gui.find("Channels", "list"), timeout=8)
+        s.session.msg(f"[con_id={gui.window()['id']}] resize set {before[0]} {before[1]}")
+        s.wait("back to its size", lambda: gui.size() == tuple(before), timeout=8, seen=lambda: gui.size())
+        # sway grows a floating window about its centre: back to the top left
+        s.session.msg(f"[con_id={gui.window()['id']}] move position 0 0")
+        s.wait("at the top left", lambda: gui.window()["frame"][:2] == [0, 0], timeout=8, seen=lambda: gui.window()["frame"])
     with s.step("web: bob joins the same channel; its row says two"):
         page_join(bob_page, "lobby")
         bob_page.wait("the channel open", f"{row_js('lobby')}?.getAttribute('aria-selected') === 'true'")
