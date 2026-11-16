@@ -593,7 +593,9 @@ func TestTheTitleBarAndThePane(t *testing.T) {
 		}
 	})
 	// all three at the end, the toggle just before New channel (2026-11-16)
-	if len(order) != 3 || order[0] != s.paneBtn.Action || order[1] != s.joinBtn.Action || order[2] != s.settingsBtn.Action || len(s.head.Children()) == 0 {
+	// the toggle and Settings at the end; New channel is in the Channels
+	// header (2026-11-16)
+	if len(order) != 2 || order[0] != s.paneBtn.Action || order[1] != s.settingsBtn.Action || s.joinBtn.Parent() == nil || s.joinBtn.Parent().Parent() != s.channelRows.Parent() {
 		t.Fatalf("the title bar's buttons: %q", order)
 	}
 	if s.channelList.Count < 2 || s.userList.Count != 2 { // #default, #general; nadia and theo

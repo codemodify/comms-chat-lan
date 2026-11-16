@@ -11,7 +11,9 @@ import (
 
 	"github.com/codemodify/comms-chat-lan/chat"
 	"goframework.io/desktop-ui-widgets"
+	"goframework.io/desktop-ui/layout"
 	"goframework.io/desktop-ui/style"
+	"goframework.io/desktop-ui/widget"
 	"goframework.io/graphics-paint2d"
 	"goframework.io/vfs"
 	disk "goframework.io/vfs-source-disk"
@@ -41,14 +43,23 @@ func (s *session) buildLists() {
 	s.deleteBtn = s.channelRows.add(style.IconTrash, "Delete the channel", "delete")
 	s.blockBtn = s.userRows.add(style.IconLock, "Block", "block")
 
-	section := func(title string, rows *rowActions) *widgets.FlexBox {
+	// The Channels header carries New channel, a + at its end (the owner,
+	// 2026-11-16: it left the title bar).
+	s.joinBtn = widgets.NewIconButton(style.IconPlus, "New channel, or join one (Ctrl+N)", s.promptJoinRoom)
+	s.joinBtn.Flat = true
+	section := func(title string, rows *rowActions, end widget.Component) *widgets.FlexBox {
 		head := widgets.NewLabel(title)
 		head.Tone = widgets.ToneMuted
-		col := widgets.NewColumn(widgets.NewPad(6, head)).WithGap(0)
+		row := widgets.NewRow(head).WithAlign(layout.AlignCenter).WithPadding(6, 2, 4, 2)
+		row.AddFlex(widgets.NewSpacer(), 1)
+		if end != nil {
+			row.Add(end)
+		}
+		col := widgets.NewColumn(row).WithGap(0)
 		col.AddFlex(rows, 1)
 		return col
 	}
-	lists := widgets.NewSplitter(widgets.SplitRows, section("Channels", s.channelRows), section("Users", s.userRows))
+	lists := widgets.NewSplitter(widgets.SplitRows, section("Channels", s.channelRows, s.joinBtn), section("Users", s.userRows, nil))
 	lists.Ratio = 0.5
 	s.left = widgets.NewColumn().WithGap(0)
 	s.left.AddFlex(lists, 1)
@@ -77,6 +88,9 @@ func (s *session) setConvs(convs []chat.Conversation) {
 		}
 		c := last[id]
 		c.ID, c.Peer, c.Title, c.Connected, c.Color = chat.DirectConv(id), id, p.DisplayName(), p.Connected, p.Color
+		if !c.Connected && c.Last == "" {
+			continue // a stranger: neither here nor a conversation (2026-11-16)
+		}
 		users = append(users, c)
 	}
 	// Those here first, then by name: the list is who is around.

@@ -421,6 +421,9 @@ function users(): Conversation[] {
 			const c = byPeer.get(p.id);
 			return { id: "peer:" + p.id, title: displayName(p), peer: p.id, unread: c?.unread ?? 0, last: c?.last, connected: !!p.connected, color: p.color };
 		})
+		// a stranger, neither connected nor with a conversation here, is
+		// not listed (the owner, 2026-11-16)
+		.filter((c) => c.connected || !!c.last)
 		.sort((a, b) => (a.connected === b.connected ? a.title.localeCompare(b.title) : a.connected ? -1 : 1));
 }
 

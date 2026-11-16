@@ -39,6 +39,7 @@ type UI struct {
 	nChannels             int // u.convs holds the channels, then the users
 	left                  *ui.Flex
 	paneBtn               *widgets.Button
+	newBtn                *widgets.Button
 	pane                  *transcript.Transcript
 	composer              *text.TextArea
 	// typingLine is who is typing, over the composer, while they do (no
@@ -167,7 +168,20 @@ func (u *UI) build() {
 	right.SetWidth(ui.Fill(1))
 	u.channelList.SetHeight(ui.Fill(1))
 	u.userList.SetHeight(ui.Fill(1))
-	left := ui.Column(u.channelList, u.userList, u.actions)
+	// The Channels header carries New channel (the owner, 2026-11-16): a
+	// row over the list, its name and a + button at its end.
+	u.newBtn = iconButton(goframeworkglyphs.Plus, "New", func() {
+		u.prompt("Channel Name", "", func(s string) { u.submit("/join " + s) })
+	})
+	u.newBtn.SetFlat(true)
+	channelsHead := widgets.NewLabel(" Channels")
+	channelsHead.SetTone(widgets.ToneMuted)
+	channelsHead.SetWidth(ui.Fill(1))
+	usersHead := widgets.NewLabel(" Users")
+	usersHead.SetTone(widgets.ToneMuted)
+	u.channelList.SetBorder(true, "")
+	u.userList.SetBorder(true, "")
+	left := ui.Column(ui.Row(channelsHead, u.newBtn), u.channelList, usersHead, u.userList, u.actions)
 	left.SetWidth(ui.Cells(listWidth))
 	u.left = left
 	if p, _ := LoadPrefs(prefsFile); p.PaneHidden {
@@ -770,6 +784,9 @@ func (u *UI) reloadConvs() {
 	for _, p := range peers {
 		c := byPeer[p.ID]
 		c.ID, c.Peer, c.Title, c.Connected = chat.DirectConv(p.ID), p.ID, p.DisplayName(), p.Connected
+		if !c.Connected && c.Last == "" {
+			continue // a stranger: neither here nor a conversation (2026-11-16)
+		}
 		users = append(users, c)
 	}
 	sort.SliceStable(users, func(i, j int) bool {
