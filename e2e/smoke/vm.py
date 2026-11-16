@@ -189,8 +189,25 @@ def smoke(s):
         gui.press("Accept the file")
         landed = ana.folder / "Downloads" / "note.txt"
         s.wait("the file in ana's Downloads", lambda: landed.exists() and landed.read_text() == "a small file from bob\n", timeout=10)
+    with s.step("GUI: Ctrl+, opens Settings, Escape closes it"):
+        gui.key("comma", mods=["ctrl"])
+        s.wait("Settings shown", lambda: len(gui.windows()) > 1 or gui.find("Nickname"), timeout=8)
+        gui.key("Escape")
+        s.wait("Settings closed", lambda: len(gui.windows()) == 1 and not gui.find("Nickname"), timeout=8)
+    with s.step("web: Ctrl+, opens ana's Settings"):
+        ana_page.eval("document.querySelector('#composer').focus(); true")
+        ana_page.key(",", modifiers=2, code="Comma")
+        ana_page.wait("Settings open", "document.querySelector('#dlg-settings')?.open === true")
+        ana_page.key("Escape")
+        ana_page.wait("Settings closed", "document.querySelector('#dlg-settings')?.open !== true")
+    with s.step("TUI: Ctrl+, opens Settings, Escape closes it"):
+        tui.key("comma", mods=["ctrl"])
+        s.wait("Settings shown", lambda: "Settings" in tui.screen_text() and "Nickname" in tui.screen_text(), timeout=8, seen=lambda: tui.screen_text()[:300])
+        tui.shot("settings")
+        tui.key("Escape")
+        s.wait("Settings closed", lambda: "Nickname" not in tui.screen_text(), timeout=8)
     with s.step("GUI: Settings opens within the screen"):
-        gui.press("Settings")
+        gui.press("Settings", exact=False)
         s.wait("Settings shown", lambda: len(gui.windows()) > 1 or gui.find("Nickname"), timeout=8)
         gui.dump("settings")
         gui.shot("settings", window="all")

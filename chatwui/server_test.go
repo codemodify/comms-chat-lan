@@ -656,3 +656,18 @@ func TestThePageIsLightByDefault(t *testing.T) {
 		t.Error("the bundle's theme does not default to light")
 	}
 }
+
+// Ctrl+, opens Settings (the owner, 2026-11-15): the bundle's key handler
+// has it, the keys list says it, the gear's title and aria-keyshortcuts too.
+func TestCtrlCommaOpensSettings(t *testing.T) {
+	index, _ := frontend.Files.ReadFile("index.html")
+	script, _ := frontend.Files.ReadFile("app.js")
+	if !strings.Contains(string(index), `title="Settings (Ctrl+,)`) || !strings.Contains(string(index), `aria-keyshortcuts="Control+Comma"`) {
+		t.Error("the gear does not name Ctrl+,")
+	}
+	for _, needed := range []string{`case",":`, "Ctrl+,        Settings"} {
+		if !strings.Contains(string(script), needed) {
+			t.Errorf("app.js lacks %q", needed)
+		}
+	}
+}

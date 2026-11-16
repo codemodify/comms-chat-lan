@@ -22,7 +22,7 @@ import (
 func (s *session) buildTitleBar() {
 	s.joinBtn = widgets.NewIconButton(style.IconPlus, "Join a room: type its name (Ctrl+N)", s.promptJoinRoom)
 	s.whoBtn = widgets.NewIconButton(style.IconUser, "Who is here: everyone on this server, whether they are connected, their address and rooms", s.showPeers)
-	s.settingsBtn = widgets.NewIconButton(style.IconSettings, "Settings", func() { s.showSettings(tabMe) })
+	s.settingsBtn = widgets.NewIconButton(style.IconSettings, "Settings (Ctrl+,)", func() { s.showSettings(tabMe) })
 	start := widgets.NewRow(s.joinBtn, s.whoBtn).WithGap(4).WithAlign(layout.AlignCenter)
 	// The joined line is the window's title, which the header bar paints
 	// in its free space as the look paints a caption's title (its ink on

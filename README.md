@@ -147,7 +147,9 @@ No menus and no status bar, in all three (the owner, 2026-11-14):
 * **Keys** are those of before: Ctrl+N, Ctrl+O, Ctrl+R, Ctrl+Q,
   Alt+Up/Down, Page Up/Down, Escape in the window (Ctrl+G and the slash
   commands in the terminal; the page's Alt keys and F1, which opens
-  Settings › Keyboard). Settings has no key.
+  Settings › Keyboard). Settings is Ctrl+, in all three (the owner,
+  2026-11-15; in a terminal where it tells Ctrl+, from ",": the kitty
+  keyboard protocol).
 
 ```sh
 comms-chat-lan-server --name "the office"      # what it calls itself

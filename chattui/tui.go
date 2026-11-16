@@ -163,6 +163,11 @@ func (u *UI) build() {
 			u.prompt("Join room", "", func(s string) { u.submit("/join " + s) })
 		}},
 		{Name: "chat.help", Title: "Keys and commands", Keys: []string{"ctrl+g"}, Run: u.showHelp},
+		// Settings (the owner, 2026-11-15). A terminal sends Ctrl+, apart
+		// from "," only under the kitty keyboard protocol (or
+		// modifyOtherKeys): elsewhere the key types a comma, and the button
+		// at the top bar's right end is the way.
+		{Name: "chat.settings", Title: "Settings", Keys: []string{"ctrl+,"}, Run: u.showSettings},
 		{Name: "chat.scrollUp", Title: "Scroll up", Keys: []string{"ctrl+u"}, Hidden: true, Run: func() { u.pane.Scroll(-scrollStep) }},
 		{Name: "chat.scrollDown", Title: "Scroll down", Keys: []string{"ctrl+d"}, Hidden: true, Run: func() { u.pane.Scroll(scrollStep) }},
 		// Alt+Up / Alt+Down move between conversations from anywhere, so
@@ -543,6 +548,7 @@ const helpText = `Keys
   Alt+Up / Alt+Down previous / next conversation, without leaving the composer
   Ctrl+U / Ctrl+D   scroll the transcript up / down
   Ctrl+N            join a room
+  Ctrl+,            Settings (where the terminal tells it from ","; else the button top right)
   Ctrl+G            this help
   Ctrl+C            quit
   Escape            close a panel

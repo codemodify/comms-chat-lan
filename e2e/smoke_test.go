@@ -130,6 +130,15 @@ func TestSmoke(t *testing.T) {
 		anaTUI.waitFor(t, "joined line", smokeWait, "ana @ 127.0.0.1")
 		anaTUI.save("main")
 	})
+	step(t, "ana's terminal UI: Ctrl+, opens Settings, Escape closes it", func(t *testing.T) {
+		// Ctrl+, as a terminal with the kitty keyboard protocol sends it
+		// (CSI 44;5u): a legacy one cannot tell it from ","
+		anaTUI.send(t, "\x1b[44;5u")
+		anaTUI.waitFor(t, "Settings", smokeWait, "Settings — Escape cancels", "Nickname")
+		anaTUI.save("settings")
+		anaTUI.send(t, keyEscape)
+		anaTUI.waitUntil(t, "Settings closed", smokeWait, func(screen string) bool { return !strings.Contains(screen, "Settings — Escape cancels") })
+	})
 	step(t, "ana's terminal UI: /join a room", func(t *testing.T) {
 		anaTUI.typeText(t, "/join lobby")
 		anaTUI.send(t, keyEnter)
@@ -193,7 +202,7 @@ func TestSmoke(t *testing.T) {
 		if err := os.WriteFile(path, sent, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		bobTUI.typeText(t, "/send " + path)
+		bobTUI.typeText(t, "/send "+path)
 		bobTUI.send(t, keyEnter)
 		anaTUI.waitFor(t, "the offer", smokeWait, "note.txt")
 		anaTUI.typeText(t, "/accept")

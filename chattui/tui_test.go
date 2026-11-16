@@ -392,3 +392,23 @@ func closed(ch chan struct{}) func() bool {
 		}
 	}
 }
+
+// Ctrl+, opens Settings (the owner, 2026-11-15), from the composer, and
+// types nothing there; Escape closes it. The help lists it.
+func TestCtrlCommaOpensSettings(t *testing.T) {
+	u, _, driver := newTestUI(t)
+	driver.Start(u.Root())
+	driver.App.Do(u.Start)
+	driver.Wait(shows(driver, "Ctrl+G keys and commands"))
+	driver.Wait(u.composer.Focused)
+	driver.Press("ctrl+,")
+	driver.Wait(shows(driver, "Settings — Escape cancels", "Nickname"))
+	driver.Press("escape")
+	driver.Wait(func() bool { return !strings.Contains(driver.Screen(), "Settings — Escape cancels") })
+	if got := u.composer.Text(); got != "" {
+		t.Fatalf("Ctrl+, typed %q into the composer", got)
+	}
+	if !strings.Contains(helpText, "Ctrl+,") {
+		t.Error("the help does not list Ctrl+,")
+	}
+}

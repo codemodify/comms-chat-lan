@@ -435,17 +435,32 @@ func sessionOfWindow(w *ui.Window) *session {
 	return root.session
 }
 
-// Ctrl+P is no key of the window's (the 2026-11-13 round), and Settings
-// has none either (the owner approves every key): the Keyboard page does
-// not list one.
+// Ctrl+P is no key of the window's (the 2026-11-13 round): the Keyboard
+// page does not list it.
 func TestPreferencesHasNoCtrlP(t *testing.T) {
 	if strings.Contains(keysText, "Ctrl+P") {
 		t.Error("the Keyboard page still lists Ctrl+P")
 	}
-	for _, line := range strings.Split(keysText, "\n") {
-		if strings.Contains(strings.ToLower(line), "settings") && strings.Contains(line, "Ctrl+") {
-			t.Errorf("a key for Settings: %q", line)
-		}
+}
+
+// Ctrl+, opens Settings (the owner, 2026-11-15), from the composer too;
+// the Keyboard page and the gear's tip say so.
+func TestCtrlCommaOpensSettings(t *testing.T) {
+	a, w, _ := openWindow(t, style.DarkLook())
+	s := sessionOf(t, w)
+	s.composer.RequestFocus()
+	a.PumpOnce()
+	w.Inject(platform.Event{Kind: platform.EventKeyDown, Key: platform.KeyComma, Mods: platform.ModCtrl})
+	w.Inject(platform.Event{Kind: platform.EventKeyUp, Key: platform.KeyComma, Mods: platform.ModCtrl})
+	a.PumpOnce()
+	if w.Overlay() == nil || s.settings == nil || s.settings.Selected() != tabMe {
+		t.Fatal("Ctrl+, did not open Settings at Me")
+	}
+	if s.composer.Text != "" {
+		t.Fatalf("Ctrl+, typed into the composer: %q", s.composer.Text)
+	}
+	if !strings.Contains(keysText, "Ctrl+,        Settings") || !strings.Contains(s.settingsBtn.Tip, "(Ctrl+,)") {
+		t.Fatalf("Keyboard page or tip lacks Ctrl+,: tip %q", s.settingsBtn.Tip)
 	}
 }
 

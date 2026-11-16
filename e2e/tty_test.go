@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"goframework.io/terminal/terminaltest"
 	pty "goframework.io/terminal-pty"
+	"goframework.io/terminal/terminaltest"
 )
 
 // tty is a terminal UI in a pseudo-terminal.
@@ -108,7 +108,7 @@ const (
 )
 
 // ctrl is Ctrl and a letter.
-func ctrl(letter byte) string { return string(rune(letter&0x1f)) }
+func ctrl(letter byte) string { return string(rune(letter & 0x1f)) }
 
 // waitFor waits until the screen holds every one of want, or fails the
 // test after timeout with the screen as it is.

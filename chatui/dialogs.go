@@ -69,14 +69,15 @@ func (s *session) showPeers() {
 	s.showText("Who is here", b.String())
 }
 
-// keysText is Settings › Keyboard. Settings has no key (Ctrl+P went in
-// the 2026-11-13 round; the gear in the title bar opens it), and the
-// window has no menu since 2026-11-14.
+// keysText is Settings › Keyboard. Settings is Ctrl+, (the owner,
+// 2026-11-15; Ctrl+P went in the 2026-11-13 round) and the gear in the
+// title bar; the window has no menu since 2026-11-14.
 var keysText = strings.TrimSpace(`
 Ctrl+N        join a room
 Ctrl+O        send a file to the peer in this conversation
 Ctrl+R        mark this conversation read
 Ctrl+Q        quit
+Ctrl+,        Settings
 Alt+Up/Down   previous / next conversation
 Page Up/Down  scroll the conversation
 Escape        put the cursor back in the composer

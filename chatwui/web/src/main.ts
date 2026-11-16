@@ -1100,6 +1100,7 @@ function showText(title: string, body: string): void {
 }
 
 const keysText = `Enter         send (Shift+Enter: a new line)
+Ctrl+,        Settings
 Alt+N         join a room (Ctrl+N is the browser's own)
 Ctrl+O        send a file to the peer in this conversation
 Ctrl+R        mark this conversation read (opening one marks it read)
@@ -1282,6 +1283,7 @@ document.addEventListener("keydown", (event) => {
 	} else if (ctrl && !event.altKey && !event.shiftKey) {
 		switch (key) {
 			case "o": case "O": showOffer(); break;
+			case ",": showSettings("you"); break; // Settings (the owner, 2026-11-15)
 			case "r": case "R": void markRead(current).then(() => reloadConvs()); break;
 			default: handled = false;
 		}

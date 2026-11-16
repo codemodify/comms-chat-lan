@@ -52,7 +52,7 @@ func (s *shortcutRoot) Paint(*paint2d.Context) {}
 
 // HandleAcceleratorKey runs the window's shortcuts, the ones its menus
 // had: Ctrl+N joins a room, Ctrl+O offers a file, Ctrl+R marks the
-// conversation read, Ctrl+Q quits. The window does not offer it a key
+// conversation read, Ctrl+Q quits; and Ctrl+, opens Settings. The window does not offer it a key
 // while a modal dialog is up.
 func (s *shortcutRoot) HandleAcceleratorKey(e widget.KeyEvent) bool {
 	if s.session == nil {
@@ -77,6 +77,9 @@ func (s *session) accelerator(e widget.KeyEvent) bool {
 		s.markRead(s.currentConv())
 	case e.Matches("ctrl+q"):
 		s.quit()
+	case e.Matches("ctrl+,"):
+		// Settings (the owner, 2026-11-15)
+		s.showSettings(tabMe)
 	default:
 		return false
 	}
