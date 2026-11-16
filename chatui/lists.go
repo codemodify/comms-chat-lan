@@ -12,6 +12,7 @@ import (
 	"github.com/codemodify/comms-chat-lan/chat"
 	"goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/style"
+	"goframework.io/graphics-paint2d"
 	"goframework.io/vfs"
 	disk "goframework.io/vfs-source-disk"
 )
@@ -26,6 +27,7 @@ import (
 func (s *session) buildLists() {
 	s.channelList = widgets.NewListView(0, s.channelLabel, func(i int) { s.selectIndex(i) })
 	s.userList = widgets.NewListView(0, s.userLabel, func(i int) { s.selectIndex(s.nChannels + i) })
+	s.userList.RowPaint = s.paintUser
 	for list, name := range map[*widgets.ListView]string{s.channelList: "Channels", s.userList: "Users"} {
 		list.Sidebar = true
 		// The letters in this window are shortcuts and text, never a
@@ -145,29 +147,81 @@ func (s *session) channelLabel(i int) string {
 	return label
 }
 
-func (s *session) userLabel(i int) string {
+// A user's status (the owner, 2026-11-16): connected to the server now
+// (a green dot), not connected but with a conversation here (a gray one),
+// or neither: listed all the same, with no dot (everyone the server knows
+// is someone to write to). The words say it too, for a screen reader and a
+// monochrome pack: the row's accessible name ends ", connected" or ", not
+// connected"; the dots differ in shape as well (filled, hollow).
+type userStatus int
+
+const (
+	userUnknown   userStatus = iota // neither
+	userHistory                     // not connected, a conversation here
+	userConnected                   // connected now
+)
+
+func (s *session) userAt(i int) (chat.Conversation, userStatus, int, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i += s.nChannels
 	if i < s.nChannels || i >= len(s.convs) {
-		return ""
+		return chat.Conversation{}, userUnknown, 0, false
 	}
 	c := s.convs[i]
-	label := hereMark(c.Connected) + " " + c.Title
-	if n := s.unreadOf[c.Peer]; n > 0 {
-		label += fmt.Sprintf("   (%d)", n)
+	st := userUnknown
+	switch {
+	case c.Connected:
+		st = userConnected
+	case c.Last != "":
+		st = userHistory
+	}
+	return c, st, s.unreadOf[c.Peer], true
+}
+
+// userLabel is a user's row in words: the name, the status, the unread.
+func (s *session) userLabel(i int) string {
+	c, st, unread, ok := s.userAt(i)
+	if !ok {
+		return ""
+	}
+	label := c.Title
+	switch st {
+	case userConnected:
+		label += ", connected"
+	case userHistory:
+		label += ", not connected"
+	}
+	if unread > 0 {
+		label += fmt.Sprintf(", %d unread", unread)
 	}
 	return label
 }
 
-// hereMark is a character, not a coloured dot: "•" for a person connected
-// to the server now, nothing for one who is not. A painted dot would carry
-// its meaning by colour alone in a monochrome theme pack.
-func hereMark(connected bool) string {
-	if connected {
-		return "•"
+// paintUser draws a user's row: the look's row with the status dot before
+// the name (green filled when connected, a gray ring with history, none
+// otherwise), the unread count after it.
+func (s *session) paintUser(ctx *paint2d.Context, b paint2d.Rect, i int, st style.ControlState) bool {
+	c, status, unread, ok := s.userAt(i)
+	lk := s.userList.Look()
+	if !ok || lk == nil {
+		return false
 	}
-	return " "
+	text := "    " + c.Title
+	if unread > 0 {
+		text += fmt.Sprintf("   (%d)", unread)
+	}
+	lk.DrawListRow(ctx, b, st, text)
+	pal := lk.Palette()
+	d := style.Dip(lk, 8)
+	dot := paint2d.XYWH(b.Min.X+style.Dip(lk, 8), b.Min.Y+(b.Dy()-d)/2, d, d)
+	switch status {
+	case userConnected:
+		ctx.DrawOval(dot, paint2d.Fill(pal.Success))
+	case userHistory:
+		ctx.DrawOval(dot.Inset(style.Dip(lk, 0.75)), paint2d.StrokePaint(pal.TextMuted, style.Dip(lk, 1.5)))
+	}
+	return true
 }
 
 // whereName is the open conversation for the title: a channel's name or
@@ -175,7 +229,7 @@ func hereMark(connected bool) string {
 func (s *session) whereName() string {
 	conv := s.currentConv()
 	if conv.IsRoom() {
-		return conv.Room()
+		return "#" + conv.Room()
 	}
 	if peer := convPeer(conv); peer != "" {
 		return s.peerName(peer)

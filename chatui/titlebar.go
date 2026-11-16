@@ -11,9 +11,9 @@ import (
 
 // The window has no menu bar and no status bar (the owner, 2026-11-14).
 // Its title bar holds the controls, as comms-mail's does: the left pane's
-// toggle at its start, the title in its middle ("wobbly-otter@
-// 192.168.1.20:47772/lobby"), and New channel and Settings at its end,
-// just before the caption buttons (the owner, 2026-11-15; the Users list
+// toggle, New channel and Settings at its end, just before the caption
+// buttons (the owner, 2026-11-16: the toggle moved there), the title in
+// its middle ("wobbly-otter@192.168.1.20:47772/#lobby") (the owner, 2026-11-15; the Users list
 // took Who is here's place). It is the caption of the frame desktop-ui
 // draws (free space moves the window), or the first row under the
 // desktop's own frame. What used to be a status bar's warning is a strip
@@ -23,13 +23,12 @@ func (s *session) buildTitleBar() {
 	s.paneBtn = widgets.NewIconButton(style.IconArrowLeft, "Hide the channels and users", s.togglePane)
 	s.joinBtn = widgets.NewIconButton(style.IconPlus, "New channel, or join one (Ctrl+N)", s.promptJoinRoom)
 	s.settingsBtn = widgets.NewIconButton(style.IconSettings, "Settings (Ctrl+,)", func() { s.showSettings(tabMe) })
-	start := widgets.NewRow(s.paneBtn).WithAlign(layout.AlignCenter)
-	end := widgets.NewRow(s.joinBtn, s.settingsBtn).WithGap(4).WithAlign(layout.AlignCenter)
+	end := widgets.NewRow(s.paneBtn, s.joinBtn, s.settingsBtn).WithGap(4).WithAlign(layout.AlignCenter)
 	// The joined line is the window's title, which the header bar paints
 	// in its free space as the look paints a caption's title (its ink on
 	// Windows 95's blue band as on Adwaita's grey); the free space still
 	// moves the window.
-	s.head = widgets.NewHeaderBar([]widget.Component{start}, nil, []widget.Component{end})
+	s.head = widgets.NewHeaderBar(nil, nil, []widget.Component{end})
 	s.head.ShowTitle = true
 }
 

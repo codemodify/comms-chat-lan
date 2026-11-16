@@ -324,7 +324,7 @@ func TestTheTitleBarSaysWhoJoinedWhere(t *testing.T) {
 	s.selectConv(chat.RoomConv("general"))
 	s.drawStatus()
 	a.PumpOnce()
-	if s.joinedText != "wobbly-otter@192.168.1.20:47770/general" || w.Title() != s.joinedText {
+	if s.joinedText != "wobbly-otter@192.168.1.20:47770/#general" || w.Title() != s.joinedText {
 		t.Fatalf("on #general the title is %q (window %q)", s.joinedText, w.Title())
 	}
 	s.selectConv(chat.DirectConv("11112222333344445555666677778888"))
@@ -592,15 +592,31 @@ func TestTheTitleBarAndThePane(t *testing.T) {
 			order = append(order, b.Action)
 		}
 	})
-	if len(order) != 3 || order[0] != s.paneBtn.Action || order[1] != s.joinBtn.Action || order[2] != s.settingsBtn.Action {
+	// all three at the end, the toggle just before New channel (2026-11-16)
+	if len(order) != 3 || order[0] != s.paneBtn.Action || order[1] != s.joinBtn.Action || order[2] != s.settingsBtn.Action || len(s.head.Children()) == 0 {
 		t.Fatalf("the title bar's buttons: %q", order)
 	}
 	if s.channelList.Count < 2 || s.userList.Count != 2 { // #default, #general; nadia and theo
 		t.Fatalf("channels %d, users %d", s.channelList.Count, s.userList.Count)
 	}
-	if got := s.userLabel(0); !strings.HasPrefix(got, "• ") {
+	if got := s.userLabel(0); !strings.HasSuffix(got, ", connected") && !strings.Contains(got, ", connected,") {
 		t.Fatalf("a connected user's row: %q", got)
 	}
+	// a user with history and not connected: gray; one with neither: no dot
+	s.mu.Lock()
+	for i := s.nChannels; i < len(s.convs); i++ {
+		s.convs[i].Connected = false
+	}
+	s.convs[s.nChannels].Last = "earlier"
+	s.convs[s.nChannels+1].Last = ""
+	s.mu.Unlock()
+	if _, st, _, _ := s.userAt(0); st != userHistory || !strings.Contains(s.userLabel(0), ", not connected") {
+		t.Fatalf("a user with history: %v %q", st, s.userLabel(0))
+	}
+	if _, st, _, _ := s.userAt(1); st != userUnknown || strings.Contains(s.userLabel(1), "connected") {
+		t.Fatalf("a user with neither: %v %q", st, s.userLabel(1))
+	}
+	s.reloadConvs()
 	s.togglePane()
 	a.PumpOnce()
 	if !s.paneHidden || s.split.Parent() != nil || s.right.Parent() != s.body || !strings.HasPrefix(s.paneBtn.Action, "Show") {
