@@ -1,5 +1,7 @@
 // Command comms-chat-lan-clientd is the daemon on your own machine. It
-// finds the comms-chat-lan-server on your network, enrols with it, keeps
+// connects to the comms-chat-lan-server at the address you gave it
+// (Settings › Me in any front end, kept in the profile; --server or
+// COMMS_CHAT_LAN_SERVER for a run), over TCP alone, enrols with it, keeps
 // a local copy of everything it is told, and offers that copy to the
 // front ends over goframework's application protocol (chatapi.Chat): on a
 // Unix socket only the user reaches, and on a WebSocket on the loopback
@@ -16,11 +18,11 @@
 //
 //	comms-chat-lan-clientd
 //	comms-chat-lan-clientd --nick sam
-//	comms-chat-lan-clientd --server kestrel        # where multicast does not reach
+//	comms-chat-lan-clientd --server kestrel        # kestrel:47772, for this run
 //	COMMS_CHAT_LAN_SERVER=10.0.0.5:47772 comms-chat-lan-clientd
 //	comms-chat-lan-clientd help
 //
-// Because it caches, it is useful before it has found anything: the front
+// Because it caches, it is useful before it has reached the server: the front
 // ends open, the history is there, and a message composed while the
 // server is unreachable is kept and sent when it is not.
 //
@@ -52,17 +54,16 @@ const Name = "comms-chat-lan-clientd"
 
 // Flags are the daemon's command line.
 type Flags struct {
-	Profile     string `flagName:"profile" flagDescription:"The profile: ~/.data/comms-chat-lan/<profile>, with a socket and web ports of its own (default: default; COMMS_CHAT_LAN_PROFILE)"`
-	Socket      string `flagName:"socket" flagDescription:"Unix socket to listen on (default: comms-chat-lan-clientd.sock in $XDG_RUNTIME_DIR, in comms-chat-lan-<profile>/ for a profile not default)"`
-	Data        string `flagName:"data" flagDescription:"Data directory: history, roster, identity (default: ~/.data/comms-chat-lan/<profile>)"`
-	Server      string `flagName:"server" flagDescription:"The server's address (host or host:port); empty listens for its beacon"`
-	Nick        string `flagName:"nick" flagDescription:"Nickname to use, over identity.json, for this run"`
-	NoDiscovery bool   `flagName:"no-discovery" flagDescription:"Do not listen on the multicast group"`
-	Ephemeral   bool   `flagName:"ephemeral" flagDescription:"Keep everything in memory: nothing is written to disk"`
-	Verbose     bool   `flagName:"verbose" flagShortName:"v" flagDescription:"Log the link, enrolment and queue activity"`
-	Web         string `flagName:"web" flagDescription:"The WebSocket comms-chat-lan-client-wui reaches (default: ws://127.0.0.1:47774/clients for the default profile, a port of its own for another; off: none); it wants the token in comms-chat-lan-clientd.token beside the socket"`
-	WUI         string `flagName:"wui" flagDescription:"Where comms-chat-lan-client-wui serves its page (default: 127.0.0.1:47775 for the default profile, a port of its own for another), whose pages alone may open the WebSocket"`
-	WUIHosts    string `flagName:"wui-hosts" flagDescription:"More names comms-chat-lan-client-wui is reached by, comma-separated, as its --hosts"`
+	Profile   string `flagName:"profile" flagDescription:"The profile: ~/.data/comms-chat-lan/<profile>, with a socket and web ports of its own (default: default; COMMS_CHAT_LAN_PROFILE)"`
+	Socket    string `flagName:"socket" flagDescription:"Unix socket to listen on (default: comms-chat-lan-clientd.sock in $XDG_RUNTIME_DIR, in comms-chat-lan-<profile>/ for a profile not default)"`
+	Data      string `flagName:"data" flagDescription:"Data directory: history, roster, identity (default: ~/.data/comms-chat-lan/<profile>)"`
+	Server    string `flagName:"server" flagDescription:"The server's address (host or host:port), over the one set in Settings › Me, for this run"`
+	Nick      string `flagName:"nick" flagDescription:"Nickname to use, over identity.json, for this run"`
+	Ephemeral bool   `flagName:"ephemeral" flagDescription:"Keep everything in memory: nothing is written to disk"`
+	Verbose   bool   `flagName:"verbose" flagShortName:"v" flagDescription:"Log the link, enrolment and queue activity"`
+	Web       string `flagName:"web" flagDescription:"The WebSocket comms-chat-lan-client-wui reaches (default: ws://127.0.0.1:47774/clients for the default profile, a port of its own for another; off: none); it wants the token in comms-chat-lan-clientd.token beside the socket"`
+	WUI       string `flagName:"wui" flagDescription:"Where comms-chat-lan-client-wui serves its page (default: 127.0.0.1:47775 for the default profile, a port of its own for another), whose pages alone may open the WebSocket"`
+	WUIHosts  string `flagName:"wui-hosts" flagDescription:"More names comms-chat-lan-client-wui is reached by, comma-separated, as its --hosts"`
 }
 
 func main() {
@@ -98,9 +99,6 @@ func serve(invocation *cliflags.Invocation) error {
 	if flags.Nick != "" {
 		// Before the store opens, so the identity it loads already has it.
 		_ = os.Setenv(chat.EnvNick, flags.Nick)
-	}
-	if flags.NoDiscovery {
-		_ = os.Setenv(chat.EnvNoDiscovery, "1")
 	}
 	data := flags.Data
 	if data == "" {
@@ -205,7 +203,7 @@ func originsOf(wui, hosts string) (list []string, err error) {
 
 func serverName(addr string) string {
 	if addr == "" {
-		return "whichever one announces itself on the LAN"
+		return "the one set in Settings › Me (none: the front ends ask for it)"
 	}
 	return addr
 }

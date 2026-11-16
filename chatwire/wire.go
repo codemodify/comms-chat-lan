@@ -29,8 +29,8 @@ import (
 // to a stale cursor, two clients on one identity, a server restart, a
 // message composed while the server was down and an offer nobody answers.
 const (
-	// ProtocolVersion is the version announced in the beacon and in the
-	// hello frame. A server or client announcing a different version is
+	// ProtocolVersion is the version in the hello frame. A server or
+	// client speaking a different version is
 	// ignored: with one version in the wild there is nothing to
 	// negotiate, and pretending otherwise would be untested code.
 	//
@@ -45,13 +45,15 @@ const (
 	// server's, to each member: the channel is gone, they are in #default).
 	// Version 6 (2026-11-16) forgets strangers: "forget" (the server's,
 	// From: a peer who left without ever interacting, to drop from every
-	// roster), and a roster entry's "spoke".
+	// roster), and a roster entry's "spoke". The UDP beacon that also
+	// carried it is gone (2026-11-16: TCP only, the server's address
+	// typed); the frames did not change, so neither did the version.
 	ProtocolVersion = 6
 
 	// DefaultServerPort is where comms-chat-lan-server listens. It is
-	// fixed rather than ephemeral because a client that cannot hear the
-	// beacon is told "<host>" and should not also have to be told a port.
-	DefaultServerPort = 47772
+	// fixed rather than ephemeral because a person types the server's
+	// address, and "<host>" should be enough.
+	DefaultServerPort = chat.DefaultServerPort
 
 	// MaxFrame bounds one frame. A file chunk is the largest legitimate
 	// frame; everything else is a few hundred bytes, except a roster,
@@ -375,4 +377,23 @@ func MessageFromFrame(f Frame, from chat.PeerID) (chat.Message, bool) {
 // ErrorFrame is a refusal with a reason a person could read.
 func ErrorFrame(code int, reason string) Frame {
 	return Frame{Type: FrameError, Code: code, Reason: chat.ClipRunes(reason, 200)}
+}
+
+// ServerID identifies one comms-chat-lan-server: 16 random bytes, hex,
+// minted on the server's first run and kept in its data directory.
+//
+// It is also the name of the ordering a client's cursor belongs to. A
+// cursor is a position in one server's sequence and means nothing in
+// another's, so a client that finds a different ID starts again rather
+// than carrying a number across.
+type ServerID string
+
+func isHex(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return len(s) > 0
 }

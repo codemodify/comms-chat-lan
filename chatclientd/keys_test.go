@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -26,7 +25,7 @@ func runServerOn(t *testing.T, dir string, port int) (srv *chatserver.Server, ad
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv = chatserver.New(store, chatwire.NoDiscovery())
+	srv = chatserver.New(store)
 	srv.Host, srv.Port = "127.0.0.1", port
 	if port == 0 {
 		srv.Port = -1
@@ -220,59 +219,6 @@ func TestAnotherServerInPlaceOfOursIsHeld(t *testing.T) {
 	}
 	if other.Clients() != 0 {
 		t.Fatal("the other server was enrolled with")
-	}
-}
-
-func TestADialRefusesAKeyOtherThanTheAnnouncedOne(t *testing.T) {
-	home := tempHome(t)
-	_, addr, _ := runServerOn(t, filepath.Join(home, "server"), 0)
-	store, err := chat.NewStore(filepath.Join(home, "alice"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	d := New(store, nil)
-	if err := d.secure(); err != nil {
-		t.Fatal(err)
-	}
-	err = d.session(context.Background(), addr, strings.Repeat("0f", 32))
-	if err == nil || !strings.Contains(err.Error(), "another key than it announced") {
-		t.Fatalf("session: %v", err)
-	}
-	if len(d.Pins.Names()) != 0 {
-		t.Fatal("a server whose key is not the announced one was pinned")
-	}
-}
-
-// A spoofed announcement of the server's ID with another key does not move
-// this machine off the server's own while that one is heard.
-func TestASpoofedAnnouncementCannotRedirectAKnownServer(t *testing.T) {
-	store, err := chat.NewStore("")
-	if err != nil && store == nil {
-		t.Fatal(err)
-	}
-	d := New(store, nil)
-	if err := d.secure(); err != nil {
-		t.Fatal(err)
-	}
-	id := chatwire.ServerID(strings.Repeat("ab", 16))
-	real, _ := pinned.NewIdentity(string(id))
-	fake, _ := pinned.NewIdentity(string(id))
-	d.Pins.Pin(string(id), real.Fingerprint)
-
-	d.serverAppeared(chatwire.Announcement{ID: id, Addr: "192.0.2.1:47772", Key: real.Fingerprint.String()})
-	d.serverAppeared(chatwire.Announcement{ID: id, Addr: "192.0.2.66:47772", Key: fake.Fingerprint.String()})
-	d.serverAppeared(chatwire.Announcement{ID: chatwire.ServerID(strings.Repeat("cd", 16)), Addr: "192.0.2.67:47772", Key: fake.Fingerprint.String()})
-	if addr, key := d.serverTarget(); addr != "192.0.2.1:47772" || key != real.Fingerprint.String() {
-		t.Fatalf("redirected to %s (%s)", addr, key)
-	}
-	// Once the server's own goes quiet, another announcement is tried (and
-	// the dial then checks its key).
-	d.mu.Lock()
-	d.heardAt = time.Now().Add(-2 * chatwire.BeaconExpiry)
-	d.mu.Unlock()
-	d.serverAppeared(chatwire.Announcement{ID: id, Addr: "192.0.2.66:47772", Key: fake.Fingerprint.String()})
-	if addr, _ := d.serverTarget(); addr != "192.0.2.66:47772" {
-		t.Fatalf("a stale announcement was kept: %s", addr)
 	}
 }
 

@@ -26,7 +26,7 @@ func runServerOn(t *testing.T, dir string, port int) (*chatserver.Server, string
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := chatserver.New(store, chatwire.NoDiscovery())
+	srv := chatserver.New(store)
 	srv.Host, srv.Port = "127.0.0.1", port
 	if port == 0 {
 		srv.Port = -1

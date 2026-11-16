@@ -87,6 +87,8 @@ type UI struct {
 	ownKey    string
 	serverKey string
 	keyChange *chat.KeyChange
+	// askedServer: Settings was opened for a server, this run.
+	askedServer bool
 }
 
 // The keys this UI's commands are bound to; Ctrl+G lists them.
@@ -452,8 +454,10 @@ func (u *UI) submit(text string) {
 		u.setBlocked(cmd == "/block", arg)
 	case "/notify":
 		u.setNotify(arg)
-	case "/status":
-		u.showStatus()
+	case "/about":
+		u.showAbout()
+	case "/server":
+		u.setServer(arg)
 	case "/fingerprints":
 		u.showFingerprints()
 	case "/accept-key":
@@ -629,7 +633,8 @@ Commands
   /block [name]     drop a peer's messages on this machine (this conversation's peer by default)
   /unblock [name]   take them back
   /notify [...]     when new messages ring: on, off, all, direct, mentions on|off
-  /status           what the daemon is doing
+  /server [address] the server (host or host:port): shows it, or connects there
+  /about            where the data lives, the ids and the keys
   /fingerprints     this machine's key and the server's, to compare
   /accept-key       accept the server's new key, once compared
   /quit             quit
@@ -685,21 +690,66 @@ func (u *UI) showTransfers() {
 	u.showText("Files", strings.TrimRight(b.String(), "\n"))
 }
 
-func (u *UI) showStatus() {
+// showAbout is Settings' About: the five things chat.AboutItems names
+// and nothing else (the owner, 2026-11-16), a line each to select and
+// copy.
+func (u *UI) showAbout() {
 	st, err := u.client.Status()
 	if err != nil {
 		u.fail(err)
 		return
 	}
-	link := "connected"
-	if !st.Connected {
-		link = "not connected — showing what this machine already has"
+	var b strings.Builder
+	for _, item := range chat.AboutItems(st) {
+		fmt.Fprintf(&b, "%-13s %s\n", item[0], item[1])
 	}
-	u.showText("Daemon", fmt.Sprintf(
-		"version    %s\nsocket     %s\nserver     %s\nlink       %s\ndiscovery  %s\ncursor     %d\nstorage    %s\npeople     %d (%d here now)\nfront ends %d\nup since   %s\nyour key   %s\nserver key %s",
-		st.Version, st.Socket, st.Server, link, st.Discovery, st.Cursor, storage(st.DataDir),
-		st.Peers, st.Online, st.Clients, st.Started.Format(time.RFC1123),
-		chat.OrNone(st.Fingerprint, "not loaded yet"), chat.OrNone(st.ServerKey, "no server met yet")))
+	u.showText("About", strings.TrimRight(b.String(), "\n"))
+}
+
+// setServer is /server and Settings' Server: with nothing, where the
+// server is; with an address, that server, connected at once (TCP only,
+// typed: the owner, 2026-11-16), and what came of it in the transcript.
+func (u *UI) setServer(typed string) {
+	if strings.TrimSpace(typed) == "" {
+		st, err := u.client.Status()
+		if err != nil {
+			u.fail(err)
+			return
+		}
+		switch {
+		case st.ServerSet == "":
+			u.warn("No server set: /server host:port (the port is 47772 unless the server says otherwise).")
+		case st.Connected:
+			u.note(widgets.ToneSuccess, "Connected to "+chat.OrNone(st.ServerAddr, st.ServerSet)+".")
+		default:
+			u.warn("The server is " + st.ServerSet + ": " + chat.OrNone(st.Note, "not connected") + ".")
+		}
+		return
+	}
+	addr, err := chat.ServerAddress(typed)
+	if err != nil {
+		u.warn(err.Error())
+		return
+	}
+	u.note(widgets.ToneMuted, "Connecting to "+addr+"…")
+	// up to a dial's time: off the loop, the answer back on it
+	go func() {
+		r, err := u.client.SetServer(addr)
+		u.post(func() {
+			switch {
+			case err != nil:
+				u.fail(err)
+			case r.Connected:
+				u.note(widgets.ToneSuccess, "Connected to "+r.Server+".")
+			case r.KeyChange:
+				// the warning and /accept-key come with reloadKeys
+			default:
+				u.warn(r.Problem + ".")
+			}
+			u.reloadKeys()
+			u.drawStatus()
+		})
+	}()
 }
 
 func storage(dir string) string {
@@ -1201,7 +1251,7 @@ func (u *UI) drawStatus() {
 		text = "comms-chat-lan-clientd is not answering — reconnecting…"
 	case u.keyChangeShown():
 		text = "WARNING: the server's key changed — refused until accepted.   /fingerprints compares   /accept-key accepts"
-	case !st.Connected && st.Server != "" && st.Server != "not found yet":
+	case !st.Connected && st.Server != "" && st.Server != chat.ServerNotSet:
 		text = "The server is unreachable — showing what this machine already has."
 		if why, ok := strings.CutPrefix(reason, "server: "); ok && why != "" {
 			text += " (" + why + ")"

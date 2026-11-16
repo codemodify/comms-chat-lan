@@ -1,7 +1,7 @@
 // Command comms-chat-lan-client-gui is comms-chat-lan's desktop user
 // interface. It connects to comms-chat-lan-clientd over a Unix socket and
-// never touches the LAN itself: no multicast, no connection to the
-// server, no message store.
+// never touches the LAN itself: no socket of its own on the network, no
+// connection to the server, no message store.
 //
 //	comms-chat-lan-client-gui    # starts comms-chat-lan-clientd when it is not running
 //
@@ -86,6 +86,7 @@ func main() {
 	themeFile := chatui.ThemeFile()
 	chatui.SetThemeFile(themeFile)
 	chatui.SetPrefsFile(chatui.PrefsFile()) // the left pane hidden or not
+	chatui.AskForServer(true)               // none set: Settings › Me asks for it
 	// Breeze light until Settings › Appearance keeps a pick (or the
 	// shared theme) in the file.
 	own := chatui.StartTheme(themeFile)

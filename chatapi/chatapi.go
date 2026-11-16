@@ -32,7 +32,7 @@ import (
 //go:generate go run goframework.io/app-plugin/stub -typescript ../chatwui/web/src/chatapi.ts -client app-client-typescript -events Chat=ChatEvents Chat
 
 // Version is the API's version.
-const Version = "2.2.0"
+const Version = "3.0.0"
 
 // Chat is offered by comms-chat-lan-clientd to its front ends.
 type Chat interface {
@@ -95,6 +95,19 @@ type Chat interface {
 	// the fingerprint the front end showed (KeyChange.Presented), so a
 	// key changed again meanwhile is not accepted unseen.
 	AcceptServerKey(ctx context.Context, accept AcceptKey) error
+	// SetServer makes an address the server (chatapi 3.0.0: the server
+	// is typed, there is no discovery): checked, kept in the profile and
+	// dialled at once. It answers with what came of it, once the link is
+	// up there or an attempt failed: connected, can't reach, or a key
+	// refused (held as Status' KeyChange, for AcceptServerKey). A badly
+	// formed address is an error, in a sentence for the person.
+	SetServer(ctx context.Context, set SetServer) (chat.ServerResult, error)
+}
+
+// SetServer is SetServer's input.
+type SetServer struct {
+	// Server is the address as typed: "host" or "host:port".
+	Server string `json:"server"`
 }
 
 // AcceptKey is AcceptServerKey's input.

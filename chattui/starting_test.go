@@ -10,7 +10,6 @@ import (
 	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chatclient"
 	"github.com/codemodify/comms-chat-lan/chatclientd"
-	"github.com/codemodify/comms-chat-lan/chatwire"
 	"goframework.io/terminal-ui/uitest"
 )
 
@@ -22,7 +21,7 @@ func TestTheTerminalSaysWhyClientdCannotStart(t *testing.T) {
 	t.Setenv(chat.EnvHome, t.TempDir())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	socket, stop, err := chatclientd.StartInProcess(ctx, chatwire.NoDiscovery())
+	socket, stop, err := chatclientd.StartInProcess(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

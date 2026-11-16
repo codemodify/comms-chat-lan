@@ -3,7 +3,8 @@ package chatui
 import (
 	"strings"
 
-	"goframework.io/desktop-ui-widgets"
+	"github.com/codemodify/comms-chat-lan/chat"
+	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/layout"
 	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
@@ -76,15 +77,17 @@ func (s *session) drawProblem(text string) {
 // clientd not answering (the window reconnects by itself), or the server
 // unreachable (clientd tries again by itself), with clientd's reason when
 // it gave one. A key change has a strip of its own (serverkey.go).
-// Looking for a server at the start is not a problem: the joined line
-// says it.
+// No server set is: the person has to type one.
 func problemText(daemonUp, connected bool, server, note string, keyChange bool) string {
 	switch {
 	case keyChange:
 		return ""
 	case !daemonUp:
 		return "comms-chat-lan-clientd is not answering — reconnecting…"
-	case connected || server == "" || server == "not found yet":
+	case server == chat.ServerNotSet:
+		// nothing is automatic: the server is typed (the owner, 2026-11-16)
+		return "No server set: type its address in Settings › Me (Ctrl+,)."
+	case connected || server == "":
 		return ""
 	}
 	text := "The server is unreachable — showing what this machine already has."

@@ -143,7 +143,7 @@ func TestJoinedAsIsTheNicknameAtTheServersAddress(t *testing.T) {
 	if got := JoinedAs("wobbly-otter", up, true); got != "wobbly-otter @ 192.168.1.20" {
 		t.Fatalf("connected: %q", got)
 	}
-	if got := JoinedAs("wobbly-otter", DaemonStatus{}, true); got != "wobbly-otter · looking for a server…" {
+	if got := JoinedAs("wobbly-otter", DaemonStatus{}, true); got != "wobbly-otter · no server set" {
 		t.Fatalf("no server: %q", got)
 	}
 	if got := JoinedAs("wobbly-otter", up, false); got != "wobbly-otter · clientd is not answering" {

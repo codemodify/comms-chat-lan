@@ -52,7 +52,7 @@ func sessionHarness(tb testing.TB) func(tb testing.TB, data []byte) {
 	other := chat.PeerID(strings.Repeat("be", 16))
 	tb.Setenv(chat.EnvHome, tb.TempDir())
 	ctx, cancel := context.WithCancel(context.Background())
-	addr, srv, stop, err := StartInProcess(ctx, chatwire.NoDiscovery())
+	addr, srv, stop, err := StartInProcess(ctx)
 	if err != nil {
 		cancel()
 		tb.Fatal(err)

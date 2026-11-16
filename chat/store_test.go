@@ -254,7 +254,7 @@ func TestHistoryFileNameCannotEscapeTheHistoryDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A room name arrives over an unauthenticated multicast socket, so it
+	// A room name arrives from the network, so it
 	// gets the treatment a file name from the network deserves.
 	nasty := ConversationID("room:../../../../tmp/owned")
 	if _, err := s.Append(Message{ID: "x", Conv: nasty, Sent: time.Now()}); err != nil {

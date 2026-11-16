@@ -7,12 +7,12 @@ import (
 	"strings"
 
 	"github.com/codemodify/comms-chat-lan/chat"
-	"goframework.io/desktop-ui-widgets"
+	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui-widgets/owntheme"
 	"goframework.io/desktop-ui/layout"
 	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
-	"goframework.io/graphics-paint2d"
+	paint2d "goframework.io/graphics-paint2d"
 )
 
 // Settings is the one place a person changes what the LAN sees of them,
@@ -27,7 +27,6 @@ const (
 	tabMe = iota
 	tabNotifications
 	tabAppearance
-	tabSecurity
 	tabKeyboard
 	tabAbout
 )
@@ -89,8 +88,9 @@ func lightPack() string {
 func (s *session) showSettings(tab int) {
 	s.reloadKeys()
 	s.mu.Lock()
-	self, own, server, change := s.self, s.ownKey, s.serverKey, s.keyChange
+	self := s.self
 	s.mu.Unlock()
+	st, _ := s.cli.Status()
 
 	prefs, err := s.cli.NotifyPrefs()
 	if err != nil {
@@ -119,7 +119,59 @@ func (s *session) showSettings(tab int) {
 	auto := widgets.NewTextField(strconv.FormatInt(self.AutoAcceptFiles/1024, 10), "0", nil)
 	auto.SetAccessibleName("Accept files smaller than, in KiB")
 
+	// The server, typed (TCP only, no discovery: the owner, 2026-11-16):
+	// Connect makes it the server at once and says what came of it.
+	server := widgets.NewTextField(chat.OrNone(st.ServerSet, ""), "host:port, like 192.168.1.20:47772", nil)
+	server.SetAccessibleName("Server")
+	result := widgets.NewLabel(serverState(st))
+	result.Wrap = true
+	result.Tone = serverTone(st)
+	compare := widgets.NewButton("Compare Keys…", nil)
+	compare.Icon = style.IconKey
+	compare.SetVisible(st.KeyChange != nil)
+	var overlay *widgets.Overlay
+	compare.OnClick = func() {
+		s.closeOverlay(overlay)
+		s.showKeyChange()
+	}
+	setServer := func(done func()) {
+		addr, err := chat.ServerAddress(server.Text)
+		if err != nil {
+			result.SetText(err.Error())
+			result.Tone = widgets.ToneDanger
+			return
+		}
+		server.SetText(addr)
+		result.SetText("Connecting to " + addr + "…")
+		result.Tone = widgets.ToneMuted
+		s.async(func() (any, error) { return s.cli.SetServer(addr) }, func(v any, err error) {
+			r, _ := v.(chat.ServerResult)
+			switch {
+			case err != nil:
+				result.SetText(err.Error())
+				result.Tone = widgets.ToneDanger
+			case r.Connected:
+				result.SetText("Connected to " + r.Server + ".")
+				result.Tone = widgets.ToneSuccess
+			default:
+				result.SetText(capital(r.Problem) + ".")
+				result.Tone = widgets.ToneDanger
+			}
+			s.reloadKeys()
+			compare.SetVisible(r.KeyChange || s.keyChangeShown())
+			s.drawStatus()
+			if done != nil {
+				done()
+			}
+		})
+	}
+	connect := widgets.NewButton("Connect", func() { setServer(nil) })
+	serverRow := widgets.NewRow(server, connect).WithGap(6).WithAlign(layout.AlignCenter)
+	serverRow.AddFlex(server, 1)
+
 	you := widgets.NewForm()
+	you.AddRow("Server", serverRow)
+	you.AddWide(widgets.NewRow(result, compare).WithGap(8).WithAlign(layout.AlignCenter))
 	you.AddRow("Nickname", nickRow)
 	you.AddRow("Avatar colour", colorBox)
 	you.AddRow("Accept files under (KiB)", auto)
@@ -144,31 +196,25 @@ func (s *session) showSettings(tab int) {
 	appearance := widgets.NewColumn(lookNote, look.Component()).WithGap(8)
 	appearance.AddFlex(look.Component(), 1)
 
-	// Security: the keys to compare, then what the chat does and does not do.
-	security := widgets.NewColumn().WithGap(8)
-	if change != nil {
-		compare := widgets.NewButton("Compare Keys…", s.showKeyChange)
-		compare.Icon = style.IconKey
-		compare.Primary = true
-		security.Add(compare)
-	}
-	securityView := textPage("Security", "Encrypted (TLS 1.3), keys pinned.\n\n"+
-		chat.FingerprintsText(own, server, change)+"\n\n"+securityText)
-	security.AddFlex(securityView, 1)
-
 	tabs := widgets.NewTabView(
 		widgets.Tab{Title: "Me", Content: widgets.NewPad(10, you)},
 		widgets.Tab{Title: "Notifications", Content: widgets.NewPad(10, notices)},
 		widgets.Tab{Title: "Appearance", Content: widgets.NewPad(10, appearance)},
-		widgets.Tab{Title: "Security", Content: widgets.NewPad(10, security)},
 		widgets.Tab{Title: "Keyboard", Content: widgets.NewPad(10, textPage("Keyboard", keysText))},
-		widgets.Tab{Title: "About", Content: widgets.NewPad(10, textPage("About", s.aboutText()))},
+		widgets.Tab{Title: "About", Content: widgets.NewPad(10, aboutPage(st))},
 	)
 	tabs.Select(tab)
 
-	var overlay *widgets.Overlay
 	save := func() {
 		s.closeOverlay(overlay)
+		// a server typed and not connected yet: Save sets it too
+		if addr, err := chat.ServerAddress(server.Text); err == nil && addr != st.ServerSet {
+			setServer(func() {
+				if s.keyChangeShown() {
+					s.showKeyChange()
+				}
+			})
+		}
 
 		next := self
 		next.Nick = strings.TrimSpace(nick.Text)
@@ -207,7 +253,10 @@ func (s *session) showSettings(tab int) {
 		widgets.NewButton("Save", save))
 	overlay = widgets.NewOverlay(card)
 	overlay.Modal = true
-	if tab == tabMe {
+	if tab == tabMe && st.ServerSet == "" {
+		// no server yet: the first thing to type (nothing is automatic)
+		overlay.InitialFocus = server
+	} else if tab == tabMe {
 		overlay.InitialFocus = nick
 	} else {
 		overlay.InitialFocus = tabs.Bar()
@@ -258,3 +307,50 @@ func (b *sized) Arrange(r paint2d.Rect) {
 }
 
 func (b *sized) Paint(*paint2d.Context) {}
+
+// serverState is Me's line under the server: connected to it, or why not.
+func serverState(st chat.DaemonStatus) string {
+	switch {
+	case st.KeyChange != nil:
+		return chat.KeyChangeHeadline(*st.KeyChange) + " Compare the keys before accepting."
+	case st.Connected:
+		return "Connected to " + chat.OrNone(st.ServerAddr, st.ServerSet) + "."
+	case st.ServerSet == "":
+		return "No server set: type its address (host, or host:port; the port is 47772 unless the server says otherwise) and Connect."
+	case st.ServerFrom != "" && st.ServerFrom != "settings":
+		return "Given with " + st.ServerFrom + " for this run. " + capital(chat.OrNone(st.Note, "not connected")) + "."
+	}
+	return capital(chat.OrNone(st.Note, "not connected")) + "."
+}
+
+func serverTone(st chat.DaemonStatus) widgets.LabelTone {
+	switch {
+	case st.Connected && st.KeyChange == nil:
+		return widgets.ToneSuccess
+	case st.ServerSet == "":
+		return widgets.ToneMuted
+	}
+	return widgets.ToneDanger
+}
+
+// capital is s with its first letter a capital.
+func capital(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// aboutPage is Settings › About: the five things chat.AboutItems names,
+// each in a field a person can select and copy, and nothing else (the
+// owner, 2026-11-16).
+func aboutPage(st chat.DaemonStatus) widget.Component {
+	form := widgets.NewForm()
+	for _, item := range chat.AboutItems(st) {
+		field := widgets.NewTextField(item[1], "", nil)
+		field.ReadOnly = true
+		field.SetAccessibleName(item[0])
+		form.AddRow(item[0], field)
+	}
+	return form
+}

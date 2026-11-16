@@ -22,7 +22,6 @@ import (
 	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chatapi"
 	"github.com/codemodify/comms-chat-lan/chatclientd"
-	"github.com/codemodify/comms-chat-lan/chatwire"
 	"github.com/codemodify/comms-chat-lan/chatwui/frontend"
 	"goframework.io/app-spec/protocol/transport"
 	plugin "goframework.io/app-spec/protocol/transport/websocket"
@@ -220,7 +219,7 @@ func TestClientdWantsItsToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	socket := filepath.Join(t.TempDir(), "clientd.sock")
-	listener, err := chatclientd.Listen(ctx, socket, chatclientd.New(store, chatwire.NoDiscovery()), chatclientd.ListenOptions{
+	listener, err := chatclientd.Listen(ctx, socket, chatclientd.New(store), chatclientd.ListenOptions{
 		WebSocket: "ws://127.0.0.1:0/clients", Origins: httpserver.OriginsOf(address),
 	})
 	if err != nil {
@@ -300,7 +299,7 @@ func TestThePageIsBuilt(t *testing.T) {
 		t.Errorf("the bar on top does not end with the Settings button:\n%s", bar)
 	}
 	for _, needed := range []string{`id="dlg-settings"`, `role="tablist"`, `id="pane-you"`, `id="pane-notify"`, `id="pane-look"`,
-		`id="pane-files"`, `id="pane-security"`, `id="pane-keys"`, `id="pane-about"`, `id="pf-random"`,
+		`id="pane-files"`, `id="pane-keys"`, `id="pane-about"`, `id="pf-random"`,
 		`aria-label="Settings"`, `&#xF0013;</span>`, `id="problem" hidden`} {
 		if !strings.Contains(text, needed) {
 			t.Errorf("index.html lacks %s", needed)
@@ -509,7 +508,7 @@ func TestThePagesStubAgainstClientd(t *testing.T) {
 		t.Fatal(err)
 	}
 	socket := filepath.Join(t.TempDir(), "clientd.sock")
-	listener, err := chatclientd.Listen(ctx, socket, chatclientd.New(store, chatwire.NoDiscovery()), chatclientd.ListenOptions{WebSocket: "ws://127.0.0.1:0/clients"})
+	listener, err := chatclientd.Listen(ctx, socket, chatclientd.New(store), chatclientd.ListenOptions{WebSocket: "ws://127.0.0.1:0/clients"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -606,27 +605,57 @@ func TestThePageHearsWhyClientdIsNotThere(t *testing.T) {
 
 // The page shows the keys: a warning strip (an alert) when clientd refused
 // the server for its key, a dialog with both keys whose Accept calls
-// AcceptServerKey with the key it showed, Settings › Security's fingerprints, and no
-// claim that nothing is encrypted.
+// AcceptServerKey with the key it showed, Me's Compare keys beside the
+// server's state, and no claim that nothing is encrypted. Security is gone
+// (the owner, 2026-11-16).
 func TestThePageShowsTheKeys(t *testing.T) {
 	index, _ := frontend.Files.ReadFile("index.html")
 	script, _ := frontend.Files.ReadFile("app.js")
 	text, code := string(index), string(script)
 	for _, needed := range []string{`id="keychange" role="alert" hidden`, `id="keychange-compare"`, `id="dlg-key"`,
-		`id="key-accept"`, `id="key-later"`, `id="pane-security"`, `id="security-compare"`} {
+		`id="key-accept"`, `id="key-later"`, `id="pf-server-compare"`} {
 		if !strings.Contains(text, needed) {
 			t.Errorf("index.html lacks %s", needed)
 		}
 	}
 	for _, needed := range []string{".AcceptServerKey", "keyChange", "serverKey", "fingerprint",
-		"Warning: the server's key changed.", "Warning: another server answered in place of yours.",
-		"Encrypted (TLS 1.3), keys pinned."} {
+		"Warning: the server's key changed.", "Warning: another server answered in place of yours."} {
 		if !strings.Contains(code, needed) {
 			t.Errorf("app.js lacks %q", needed)
 		}
 	}
 	if strings.Contains(code, "not encrypted") || strings.Contains(code, "does not encrypt") {
 		t.Error("the page still says nothing is encrypted")
+	}
+	if strings.Contains(text, "pane-security") || strings.Contains(code, "TLS 1.3") {
+		t.Error("Settings still has a Security page")
+	}
+}
+
+// Settings › Me has the server, typed (TCP only, no discovery: the owner,
+// 2026-11-16), Connect and what came of it; About has the five things
+// and nothing else.
+func TestThePageSetsTheServerAndAboutHasFive(t *testing.T) {
+	index, _ := frontend.Files.ReadFile("index.html")
+	script, _ := frontend.Files.ReadFile("app.js")
+	text, code := string(index), string(script)
+	for _, needed := range []string{`id="pf-server"`, `id="pf-connect"`, `id="pf-server-state" role="status"`, `id="about-list"`} {
+		if !strings.Contains(text, needed) {
+			t.Errorf("index.html lacks %s", needed)
+		}
+	}
+	if strings.Index(text, `id="pf-server"`) > strings.Index(text, `id="pf-nick"`) {
+		t.Error("the server is not Me's first field")
+	}
+	for _, needed := range []string{".SetServer", "Storage", "Server's id", "Your id", "Your key", "Server's key", "No server set"} {
+		if !strings.Contains(code, needed) {
+			t.Errorf("app.js lacks %q", needed)
+		}
+	}
+	for _, gone := range []string{"discovery", "UIs open", "daemon      "} {
+		if strings.Contains(code, gone) {
+			t.Errorf("app.js still has %q", gone)
+		}
 	}
 }
 

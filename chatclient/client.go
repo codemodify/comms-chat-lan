@@ -406,6 +406,14 @@ func (c *Client) SetNotifyPrefs(p chat.NotifyPrefs) (chat.NotifyPrefs, error) {
 
 // AcceptServerKey accepts the key of the server Status' KeyChange names:
 // key is the fingerprint the front end showed (KeyChange.Presented).
+// SetServer makes typed the server (chatapi SetServer): kept in the
+// profile, dialled at once; the answer says what came of it.
+func (c *Client) SetServer(typed string) (chat.ServerResult, error) {
+	return call(c, callTimeout, func(ctx context.Context, api chatapi.Chat) (chat.ServerResult, error) {
+		return api.SetServer(ctx, chatapi.SetServer{Server: typed})
+	})
+}
+
 func (c *Client) AcceptServerKey(server, key string) error {
 	_, err := call(c, callTimeout, func(ctx context.Context, api chatapi.Chat) (struct{}, error) {
 		return struct{}{}, api.AcceptServerKey(ctx, chatapi.AcceptKey{Server: server, Key: key})

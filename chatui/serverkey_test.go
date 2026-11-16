@@ -10,7 +10,7 @@ import (
 )
 
 // A server refused for its key puts a warning strip across the window,
-// whose dialog shows both keys; Settings › Security shows this machine's
+// whose dialog shows both keys; Settings › About shows this machine's
 // key.
 func TestAChangedServerKeyPutsUpAWarningStrip(t *testing.T) {
 	a, w, _ := openWindow(t, style.DarkLook())
@@ -45,10 +45,11 @@ func TestAChangedServerKeyPutsUpAWarningStrip(t *testing.T) {
 			t.Errorf("the dialog lacks %q", needed)
 		}
 	}
-	s.showSettings(tabSecurity)
+	// with Security gone, the strip's Compare and Me's are the ways to it
+	s.showSettings(tabMe)
 	a.PumpOnce()
-	if s.settings == nil || s.settings.Selected() != tabSecurity {
-		t.Fatal("Settings did not open at Security")
+	if s.settings == nil || s.settings.Selected() != tabMe {
+		t.Fatal("Settings did not open at Me")
 	}
 	s.closeOverlay(nil)
 	if s.problemBar.Visible() {

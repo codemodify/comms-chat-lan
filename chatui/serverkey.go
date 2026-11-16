@@ -8,7 +8,7 @@ import (
 )
 
 // The keys: this machine's fingerprint and the server's, for the person
-// to compare with the server's by other means (Settings › Security), and
+// to compare with the server's by other means (Settings › About), and
 // the strip across the window when clientd refused a server for its key,
 // which stays until the person accepts the new key or the server's own
 // comes back.
@@ -33,8 +33,16 @@ func (s *session) reloadKeys() {
 	s.mu.Lock()
 	s.server, s.connected, s.serverIP, s.serverAt = st.Server, st.Connected, st.ServerIP, st.ServerAddr
 	s.ownKey, s.serverKey, s.keyChange = st.Fingerprint, st.ServerKey, st.KeyChange
+	ask := askServer && st.ServerSet == "" && !s.askedServer && s.settings == nil
+	if ask {
+		s.askedServer = true
+	}
 	s.mu.Unlock()
 	s.drawKeyBar()
+	if ask {
+		// no server set: Settings › Me asks for it, once a run
+		s.post(func() { s.showSettings(tabMe) })
+	}
 }
 
 func (s *session) keyChangeShown() bool {
@@ -91,3 +99,13 @@ func (s *session) showKeyChange() {
 	overlay.InitialFocus = later
 	s.showOverlay(overlay)
 }
+
+// askServer opens Settings › Me when clientd has no server set
+// (AskForServer).
+var askServer bool
+
+// AskForServer says whether the window opens Settings › Me by itself
+// when no server is set: the program's start does (nothing is automatic,
+// the server is typed: the owner, 2026-11-16); tests over a sample
+// daemon, which has none, do not.
+func AskForServer(on bool) { askServer = on }

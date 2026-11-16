@@ -7,9 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -86,7 +83,7 @@ func (d *Daemon) linkLoop(ctx context.Context) {
 			return
 		default:
 		}
-		addr, key := d.serverTarget()
+		addr := d.serverTarget()
 		if !d.wantsLink() {
 			// no front end open: offline until one comes (frontends.go)
 			d.setNote("no front end is open")
@@ -98,9 +95,23 @@ func (d *Daemon) linkLoop(ctx context.Context) {
 			continue
 		}
 		if addr == "" {
-			d.setNote("looking for a server")
-		} else if err := d.session(ctx, addr, key); err != nil {
+			// nothing to dial until the person types the server's address
+			// (Settings › Me): no discovery (the owner, 2026-11-16)
+			d.setNote(chat.NoServerNote)
+			select {
+			case <-ctx.Done():
+				return
+			case <-d.wake:
+			}
+			continue
+		}
+		if err := d.session(ctx, addr); err != nil {
 			d.logf("server %s: %v", addr, err)
+			d.mu.Lock()
+			d.tries++
+			d.triedAddr, d.triedErr = addr, err
+			d.note = chat.LinkProblem(addr, err.Error(), errors.Is(err, errKeyHeld))
+			d.mu.Unlock()
 			d.emit(chat.Event{Kind: chat.EventStatus, Text: "server: " + err.Error()})
 		}
 		if ctx.Err() != nil {
@@ -121,23 +132,16 @@ func (d *Daemon) linkLoop(ctx context.Context) {
 
 func (d *Daemon) setNote(s string) {
 	d.mu.Lock()
-	d.discNote = s
+	d.note = s
 	d.mu.Unlock()
 }
 
-// serverTarget is where to try: what we were told, else what the
-// environment says, else what the beacon last heard (with the key it
-// announced, which is what must answer there).
-func (d *Daemon) serverTarget() (addr, key string) {
-	if a := normalizeAddr(d.Addr); a != "" {
-		return a, ""
-	}
-	if a := normalizeAddr(os.Getenv(chat.EnvServer)); a != "" {
-		return a, ""
-	}
+// serverTarget is where to dial (server.go): "" with none set.
+func (d *Daemon) serverTarget() string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.heard, d.heardKey
+	addr, _ := d.targetLocked()
+	return addr
 }
 
 // remoteIP is the IP of a connection's far end, without its port or a
@@ -156,29 +160,15 @@ func remoteIP(a net.Addr) string {
 	return host
 }
 
-// normalizeAddr accepts "host", "host:port" and an empty string. A bare
-// host gets the default port: somebody typing -server kestrel should not
-// have to know one.
-func normalizeAddr(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return ""
-	}
-	if _, _, err := net.SplitHostPort(s); err == nil {
-		return s
-	}
-	return net.JoinHostPort(s, strconv.Itoa(chatwire.DefaultServerPort))
-}
-
 // session runs one connection from dial to close. It returns when the
 // link is gone, with the reason if there was one.
-func (d *Daemon) session(ctx context.Context, addr, announced string) error {
+func (d *Daemon) session(ctx context.Context, addr string) error {
 	// TLS 1.3, the server's key checked in the handshake (keys.go): a
 	// server whose key is not the one pinned for it gets nothing, not
 	// even the hello.
 	dialer := tls.Dialer{
 		NetDialer: &net.Dialer{Timeout: dialTimeout},
-		Config:    chatwire.ClientTLS(d.Identity, d.verifyServer(addr, announced)),
+		Config:    chatwire.ClientTLS(d.Identity, d.verifyServer(addr)),
 	}
 	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
@@ -226,6 +216,7 @@ func (d *Daemon) session(ctx context.Context, addr, announced string) error {
 		d.cursor = 0
 	}
 	d.serverID = welcome.Server
+	d.movedTo = ""
 	d.srvName = chat.ClipRunes(welcome.ServerName, 48)
 	d.server = addr
 	d.serverIP = remoteIP(raw.RemoteAddr())

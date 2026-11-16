@@ -92,6 +92,8 @@ type session struct {
 	ownKey    string
 	serverKey string
 	keyChange *chat.KeyChange
+	// askedServer: Settings › Me was opened for a server, this run.
+	askedServer bool
 	// pending is work that arrived from the daemon while no event loop
 	// was pumping. See post.
 	pending []func()

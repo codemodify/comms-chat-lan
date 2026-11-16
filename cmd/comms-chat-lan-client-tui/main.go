@@ -50,6 +50,7 @@ func main() {
 	// (~/.config/comms-chat-lan/comms-chat-lan-client-tui.json).
 	prefsFile := chattui.PrefsFile()
 	chattui.SetPrefsFile(prefsFile)
+	chattui.AskForServer(true) // none set: Settings asks for it
 	prefs, err := chattui.LoadPrefs(prefsFile)
 	if err != nil {
 		log.Printf("comms-chat-lan-client-tui: %s: %v (the default theme is used)", prefsFile, err)

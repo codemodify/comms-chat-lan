@@ -16,17 +16,18 @@ func WhereTo(st DaemonStatus, daemonUp bool) string {
 		return "on " + st.Server
 	case st.Connected:
 		return "connected"
-	case st.Server != "":
+	case st.Server != "" && st.Server != ServerNotSet:
 		return "offline — cached"
 	default:
-		return "looking for a server…"
+		// nothing is automatic: the server is typed (Settings › Me)
+		return "no server set"
 	}
 }
 
 // JoinedAs is what the front ends show where the person sees they have
 // joined: the nickname at the IP address of the server this daemon is
 // connected to, "wobbly-otter @ 192.168.1.20"; with no connection, the
-// nickname and WhereTo ("wobbly-otter · looking for a server…"). The
+// nickname and WhereTo ("wobbly-otter · no server set"). The
 // address is the one the connection reached (DaemonStatus.ServerIP), not a
 // name the server gave itself. It is this machine's line: other people
 // see the nickname alone.

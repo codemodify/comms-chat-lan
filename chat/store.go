@@ -299,8 +299,7 @@ func (s *Store) Peer(id PeerID) (Peer, bool) {
 
 // PutPeer merges what we have just learned about a peer into the roster.
 // Fields the caller left empty keep the value they already had, so a
-// profile update from the wire does not erase an address learned from
-// the beacon. Whether they are connected is not merged: SetConnected says
+// profile update from the wire does not erase one learned before. Whether they are connected is not merged: SetConnected says
 // it, from what the server sees. It reports whether anything changed.
 func (s *Store) PutPeer(p Peer) bool {
 	if p.ID == "" {

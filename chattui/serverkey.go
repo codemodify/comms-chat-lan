@@ -25,7 +25,15 @@ func (u *UI) reloadKeys() {
 	u.where = chat.WhereTo(st, true)
 	u.status = st
 	u.ownKey, u.serverKey, u.keyChange = st.Fingerprint, st.ServerKey, st.KeyChange
+	ask := askServer && st.ServerSet == "" && !u.askedServer && u.settings == nil
+	if ask {
+		u.askedServer = true
+	}
 	u.mu.Unlock()
+	if ask {
+		// no server set: Settings asks for it, once a run
+		u.post(u.showSettings)
+	}
 	change := st.KeyChange
 	if change != nil && (before == nil || before.Server != change.Server || before.Presented != change.Presented) {
 		u.note(widgets.ToneDanger, wrap(chat.KeyChangeHeadline(*change)+"\n\n"+chat.KeyChangeText(*change)+
@@ -93,3 +101,12 @@ func wrap(text string, width int) string {
 	}
 	return strings.Join(out, "\n")
 }
+
+// askServer opens Settings when clientd has no server set (AskForServer).
+var askServer bool
+
+// AskForServer says whether the terminal opens Settings by itself, its
+// Server field first, when no server is set: the program's start does
+// (nothing is automatic, the server is typed: the owner, 2026-11-16);
+// tests over a sample daemon, which has none, do not.
+func AskForServer(on bool) { askServer = on }

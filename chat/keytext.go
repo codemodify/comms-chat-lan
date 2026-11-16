@@ -39,7 +39,6 @@ func KeyChangeText(change KeyChange) string {
 // panels.
 func FingerprintsText(own, server string, change *KeyChange) string {
 	var b strings.Builder
-	b.WriteString("Everything between this machine and the server is encrypted (TLS 1.3). Each end has a key of its own, kept in its data folder, and each pinned the other's the first time they met.\n\n")
 	fmt.Fprintf(&b, "This machine's key:\n  %s\n\n", OrNone(own, "not loaded yet"))
 	fmt.Fprintf(&b, "The server's key:\n  %s\n\n", OrNone(server, "no server met yet"))
 	b.WriteString("Compare them with what the server says (comms-chat-lan-server prints its key when it starts), by phone or in person, not through this chat.")
@@ -55,4 +54,22 @@ func OrNone(s, none string) string {
 		return none
 	}
 	return s
+}
+
+// AboutItems are Settings › About, in every front end: where the data
+// lives, the server's id, this machine's id, its key and the server's
+// key, as label and value (the owner, 2026-11-16: these five and nothing
+// else). A value not known yet says so.
+func AboutItems(st DaemonStatus) [][2]string {
+	storage := st.DataDir
+	if storage == "" {
+		storage = "memory (nothing is written to disk)"
+	}
+	return [][2]string{
+		{"Storage", storage},
+		{"Server's id", OrNone(st.ServerID, "no server met yet")},
+		{"Your id", OrNone(string(st.Self.ID), "not known yet")},
+		{"Your key", OrNone(st.Fingerprint, "not loaded yet")},
+		{"Server's key", OrNone(st.ServerKey, "no server met yet")},
+	}
 }

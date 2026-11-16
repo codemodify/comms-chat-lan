@@ -6,11 +6,11 @@
 // Run one of these somewhere on the LAN — a desktop that is always on, a
 // small server, a systemd unit or a Windows service (goframework.io's
 // app-as-service) — and start comms-chat-lan-clientd on every machine
-// that wants to talk.
+// that wants to talk, each told this server's address (TCP only: it
+// announces nothing, and opens no UDP socket).
 //
 //	comms-chat-lan-server
 //	comms-chat-lan-server --port 47772 --name "the office"
-//	COMMS_CHAT_LAN_NO_DISCOVERY=1 comms-chat-lan-server   # announce nothing
 //	comms-chat-lan-server help
 //
 // It has no user interface and no dependency on one — `go list -deps
@@ -40,12 +40,11 @@ const Name = "comms-chat-lan-server"
 
 // Flags are the server's command line.
 type Flags struct {
-	Data        string `flagName:"data" flagDescription:"Data directory: history, roster, identity (default: ~/.data/comms-chat-lan-server)"`
-	Name        string `flagName:"name" flagDescription:"What this server calls itself when it announces"`
-	Port        int    `flagName:"port" flagDescription:"TCP port clients connect to (0: the default, 47772)"`
-	NoDiscovery bool   `flagName:"no-discovery" flagDescription:"Do not announce on the multicast group"`
-	Ephemeral   bool   `flagName:"ephemeral" flagDescription:"Keep everything in memory: nothing is written to disk"`
-	Verbose     bool   `flagName:"verbose" flagShortName:"v" flagDescription:"Log enrolments, connections and relays"`
+	Data      string `flagName:"data" flagDescription:"Data directory: history, roster, identity (default: ~/.data/comms-chat-lan-server)"`
+	Name      string `flagName:"name" flagDescription:"What this server calls itself in its welcome to clients"`
+	Port      int    `flagName:"port" flagDescription:"TCP port clients connect to (0: the default, 47772)"`
+	Ephemeral bool   `flagName:"ephemeral" flagDescription:"Keep everything in memory: nothing is written to disk"`
+	Verbose   bool   `flagName:"verbose" flagShortName:"v" flagDescription:"Log enrolments, connections and relays"`
 }
 
 func main() {
@@ -71,9 +70,6 @@ func flagsOf(invocation *cliflags.Invocation) *Flags {
 
 func serve(invocation *cliflags.Invocation) error {
 	flags := flagsOf(invocation)
-	if flags.NoDiscovery {
-		_ = os.Setenv(chat.EnvNoDiscovery, "1")
-	}
 	data := flags.Data
 	if data == "" {
 		data = defaultDir()
@@ -106,7 +102,7 @@ func serve(invocation *cliflags.Invocation) error {
 			srv.Log = func(s string) { a.Log.Debugf("%s", s) }
 			a.Log.Infof("%s  name=%q  id=%s", chatserver.Version, srv.DisplayName(), srv.ID())
 			a.Log.Infof("storage   %s", storageName(data))
-			a.Log.Infof("discovery %s", srv.Disc.Name())
+			a.Log.Infof("found by    its address alone: TCP only, nothing announced")
 			if err := srv.LoadKeys(); err != nil {
 				return err
 			}

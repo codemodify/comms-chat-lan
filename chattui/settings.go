@@ -151,7 +151,12 @@ func (u *UI) showSettings() {
 	}
 	own, _ := LoadPrefs(prefsFile)
 
+	st, _ := u.client.Status()
 	form := widgets.NewForm()
+	// the server, typed (TCP only, no discovery: the owner, 2026-11-16)
+	server := widgets.NewTextField("host:port, like 192.168.1.20:47772")
+	_ = server.SetValue(st.ServerSet)
+	form.AddField("server", "Server", server)
 	nick := widgets.NewTextField("your name on this network")
 	_ = nick.SetValue(self.Nick)
 	form.AddField("nick", "Nickname", nick)
@@ -171,7 +176,7 @@ func (u *UI) showSettings() {
 	// The theme applies as it is chosen, and is kept at once.
 	theme.OnChange(func(any) { u.applyTheme(theme.Index()) })
 	form.AddField("theme", "Theme", theme)
-	form.AddText("A nickname is the whole of your identity here: there is no account. The theme is this terminal program's alone and applies at once.")
+	form.AddText("The server is found by its address alone: host, or host:port (47772 unless it says otherwise). A nickname is the whole of your identity here: there is no account. The theme is this terminal program's alone and applies at once.")
 	form.AddStartButton("Another name", func() { _ = nick.SetValue(chat.RandomNick()) }).SetIcon(ui.Glyph(string(goframeworkglyphs.Refresh)))
 	form.SetButtons("Save", "Cancel")
 
@@ -184,8 +189,7 @@ func (u *UI) showSettings() {
 	}
 	panels := ui.Row(
 		iconButton(goframeworkglyphs.Download, "Files", open(u.showTransfers)),
-		iconButton(goframeworkglyphs.Key, "Fingerprints", open(u.showFingerprints)),
-		iconButton(goframeworkglyphs.Info, "Status", open(u.showStatus)),
+		iconButton(goframeworkglyphs.Info, "About", open(u.showAbout)),
 		iconButton(goframeworkglyphs.Help, "Keys and commands", open(u.showHelp)),
 	)
 	panels.SetGap(1)
@@ -193,6 +197,9 @@ func (u *UI) showSettings() {
 	form.OnCancel(func() { dialog.Close() })
 	form.OnSubmit(func(map[string]any) {
 		dialog.Close()
+		if typed := strings.TrimSpace(server.Text()); typed != "" && typed != st.ServerSet {
+			u.setServer(typed)
+		}
 		next := self
 		next.Nick = strings.TrimSpace(nick.Text())
 		if _, err := u.client.SetNotifyPrefs(notifyFrom(notify.Index(), prefs)); err != nil {
@@ -214,6 +221,10 @@ func (u *UI) showSettings() {
 	content.SetWidth(ui.Cells(min(max(u.app.Size().Width-8, 40), 96)))
 	dialog = widgets.ShowDialog(u.app, "Settings — Escape cancels", content)
 	nick.Focus()
+	if st.ServerSet == "" {
+		// no server yet: the first thing to type (nothing is automatic)
+		server.Focus()
+	}
 	u.settings, u.settingsFormOf = dialog, form
 }
 

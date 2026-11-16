@@ -23,21 +23,13 @@ const (
 	// EnvSock overrides clientd's Unix socket path.
 	EnvSock = "COMMS_CHAT_LAN_SOCK"
 	// EnvServer tells a client where the server is ("host" or
-	// "host:port"), for a network where the beacon does not cross the
-	// segment. It overrides discovery.
+	// "host:port"), over the one set in the profile (Settings › Me).
 	EnvServer = "COMMS_CHAT_LAN_SERVER"
 	// EnvPort pins the port the server listens on (default:
 	// chatwire.DefaultServerPort).
 	EnvPort = "COMMS_CHAT_LAN_PORT"
 	// EnvNick overrides the advertised nickname for this run.
 	EnvNick = "COMMS_CHAT_LAN_NICK"
-	// EnvNoDiscovery=1 starts either daemon without the beacon: the server
-	// announces nothing, a client listens for nothing and has to be told
-	// where the server is. Tests use it, and so does anyone on a network
-	// where multicast is unwelcome.
-	EnvNoDiscovery = "COMMS_CHAT_LAN_NO_DISCOVERY"
-	// EnvIface pins the multicast interface by name.
-	EnvIface = "COMMS_CHAT_LAN_IFACE"
 	// EnvNoNotify suppresses desktop notifications.
 	EnvNoNotify = "COMMS_CHAT_LAN_NO_NOTIFY"
 	// EnvDownloads overrides where accepted files are saved.

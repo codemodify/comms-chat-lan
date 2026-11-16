@@ -40,12 +40,11 @@ type Daemon struct {
 	// far as this machine has been told about them. It is not the
 	// authority — the server is — but it is what every front end reads.
 	Store *chat.Store
-	// Disc finds the server. Nil means [chatwire.NoDiscovery], which is
-	// what being told an address explicitly amounts to.
-	Disc chatwire.Discovery
-	// Addr is a server address given rather than discovered ("host:port"
-	// or "host"). It wins over discovery, which is the point of it: a
-	// client on another segment cannot hear the beacon.
+	// Addr is the server's address given for this run ("host:port" or
+	// "host"): --server. It wins over COMMS_CHAT_LAN_SERVER and the
+	// profile's (Settings › Me, server.go) until the person sets one there.
+	// There is no discovery: the server is found by its typed address
+	// alone, over TCP (the owner, 2026-11-16).
 	Addr string
 	// Log receives one line for anything worth knowing about. Nil discards.
 	Log func(string)
@@ -72,13 +71,15 @@ type Daemon struct {
 	serverAt  string // the same with its port
 	serverID  chatwire.ServerID
 	srvName   string
-	heard     string // the address the beacon last announced
-	heardKey  string // the key announced with it
-	heardOwn  bool   // that announcement is a pinned server's, with its pinned key
-	heardAt   time.Time
+	saved     string // the profile's server (server.json), "" none
+	setByHand bool   // the person set one this run: Addr and the environment yield to it
+	movedTo   string // the address the person moved to by hand, until enrolled there
+	tries     uint64 // the link's failed attempts, the last one's address and error
+	triedAddr string
+	triedErr  error
 	serverKey pinned.Fingerprint // the connected server's
 	keyChange *chat.KeyChange
-	discNote  string
+	note      string
 	connected bool
 	cursor    uint64
 	started   time.Time
@@ -90,19 +91,21 @@ type Daemon struct {
 	wg           sync.WaitGroup
 }
 
-// New builds a client daemon over a store.
-func New(store *chat.Store, disc chatwire.Discovery) *Daemon {
-	if disc == nil {
-		disc = chatwire.NoDiscovery()
-	}
+// New builds a client daemon over a store, with the server its profile
+// names (server.go).
+func New(store *chat.Store) *Daemon {
 	host, _ := os.Hostname()
 	// Everybody is in #default from their first start (the owner,
 	// 2026-11-15), an install made before it too; leaving it is kept.
 	if store != nil {
 		_, _ = store.EnsureDefaultRoom()
 	}
+	saved := ""
+	if store != nil {
+		saved = loadServer(store.Dir())
+	}
 	return &Daemon{
-		Store: store, Disc: disc,
+		Store: store, saved: saved,
 		typing:       map[chat.PeerID]map[chat.ConversationID]time.Time{},
 		xfers:        newTransfers(),
 		lastProgress: map[chat.TransferID]time.Time{},
@@ -153,8 +156,6 @@ func (d *Daemon) Connected() bool {
 	return d.connected
 }
 
-// ServerAddr is the server this daemon is enrolled with, or the last one
-// it tried.
 // ServerIP is the IP address the connection to the server reached (the
 // address dialled, resolved: "192.168.1.20"), while it is up; "" when it
 // is not.
@@ -178,13 +179,16 @@ func (d *Daemon) ServerAt() string {
 	return d.serverAt
 }
 
+// ServerAddr is the server this daemon is enrolled with, else the one it
+// is to dial; "" with none set.
 func (d *Daemon) ServerAddr() string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.server != "" {
 		return d.server
 	}
-	return d.heard
+	addr, _ := d.targetLocked()
+	return addr
 }
 
 // ServerName is what the server calls itself, once it has said.
@@ -202,21 +206,24 @@ func (d *Daemon) Cursor() uint64 {
 	return d.cursor
 }
 
-// Discovery is how the server was found, for Status.
-func (d *Daemon) Discovery() string {
+// Note is why the link is down, while it is; "" while it is up.
+func (d *Daemon) Note() string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	switch {
-	case d.Addr != "":
-		return "told (" + d.Addr + ")"
-	case d.discNote != "":
-		return d.Disc.Name() + " (" + d.discNote + ")"
-	default:
-		return d.Disc.Name()
+	if d.connected {
+		return ""
 	}
+	return d.note
 }
 
-// Run finds a server, enrols, and keeps the link up until ctx is
+// ServerID is the server connected or last enrolled with.
+func (d *Daemon) ServerID() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return string(d.serverID)
+}
+
+// Run reaches the server, enrols, and keeps the link up until ctx is
 // cancelled. It returns once every goroutine it started has stopped.
 func (d *Daemon) Run(ctx context.Context) error {
 	if err := d.secure(); err != nil {
@@ -229,30 +236,6 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-
-	discDone := make(chan struct{})
-	d.wg.Add(1)
-	go func() {
-		defer d.wg.Done()
-		defer close(discDone)
-		err := d.Disc.Run(ctx, chatwire.DiscoveryEvents{
-			Appeared: func(a chatwire.Announcement) { d.serverAppeared(a) },
-			Left:     func(chatwire.ServerID) {},
-			Note: func(msg string) {
-				d.mu.Lock()
-				d.discNote = msg
-				d.mu.Unlock()
-				d.logf("%s", msg)
-			},
-		})
-		if err != nil {
-			d.mu.Lock()
-			d.discNote = err.Error()
-			d.mu.Unlock()
-			d.logf("discovery stopped: %v", err)
-			d.emit(chat.Event{Kind: chat.EventStatus, Text: "discovery: " + err.Error()})
-		}
-	}()
 
 	// Typing indicators expire even when nothing arrives to expire them.
 	d.wg.Add(1)
@@ -272,46 +255,13 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 	d.linkLoop(ctx)
 	d.xfers.closeAll()
-	<-discDone
 	d.wg.Wait()
 	d.saveCursor()
 	return nil
 }
 
-// serverAppeared takes an announcement as where to dial, unless it would
-// move this machine off a server it trusts: an announcement that is a
-// pinned server's, with its pinned key, is not replaced by one that is
-// not (another key under its ID, or another server) while it is heard. So
-// a spoofed announcement cannot redirect a known server; where only an
-// untrusted one is heard, the dial finds out (the key it presents must be
-// the one announced, and the one pinned) and the front ends say so.
-func (d *Daemon) serverAppeared(a chatwire.Announcement) {
-	if a.Bye || a.Addr == "" {
-		return
-	}
-	key, _ := pinned.ParseFingerprint(a.Key)
-	d.mu.Lock()
-	pins := d.Pins
-	d.mu.Unlock()
-	own := pins != nil && pins.Check(string(a.ID), key) == pinned.Known
-	d.mu.Lock()
-	if d.heardOwn && !own && d.heard != "" && time.Since(d.heardAt) < chatwire.BeaconExpiry {
-		d.mu.Unlock()
-		d.logf("ignored an announcement of server %s at %s: its key is not the one pinned for the server this machine knows", chat.ShortID(chat.PeerID(a.ID)), a.Addr)
-		return
-	}
-	changed := d.heard != a.Addr || d.heardKey != a.Key
-	d.heard, d.heardKey, d.heardOwn, d.heardAt = a.Addr, a.Key, own, time.Now()
-	d.srvName = a.Name
-	d.mu.Unlock()
-	if changed {
-		d.logf("a server announced itself at %s (%s)", a.Addr, a.Name)
-		d.nudge()
-	}
-}
-
-// nudge wakes the link loop: a server has appeared and there is no point
-// waiting out a backoff before trying it.
+// nudge wakes the link loop: the server or its key changed, or a front
+// end came, and there is no point waiting out a backoff before trying.
 func (d *Daemon) nudge() {
 	select {
 	case d.wake <- struct{}{}:

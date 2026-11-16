@@ -9,7 +9,6 @@ import (
 	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chatclient"
 	"github.com/codemodify/comms-chat-lan/chatclientd"
-	"github.com/codemodify/comms-chat-lan/chatwire"
 )
 
 // serve runs a client daemon on socket until the returned stop.
@@ -20,7 +19,7 @@ func serve(t *testing.T, socket string) (stop func()) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	listener, err := chatclientd.Listen(ctx, socket, chatclientd.New(store, chatwire.NoDiscovery()), chatclientd.ListenOptions{})
+	listener, err := chatclientd.Listen(ctx, socket, chatclientd.New(store), chatclientd.ListenOptions{})
 	if err != nil {
 		cancel()
 		t.Fatal(err)

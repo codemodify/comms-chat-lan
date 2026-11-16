@@ -176,14 +176,16 @@ func (s *service) Status(context.Context) (chat.DaemonStatus, error) {
 		}
 	}
 	server := d.ServerAddr()
+	set, from := d.ServerFrom()
 	if server == "" {
-		server = "not found yet"
+		server = chat.ServerNotSet
 	} else if name := d.ServerName(); name != "" {
 		server = name + " (" + server + ")"
 	}
 	return chat.DaemonStatus{
 		Version: Version, Socket: s.socket, Self: self.Peer(),
-		Server: server, ServerIP: d.ServerIP(), ServerAddr: d.ServerAt(), Connected: d.Connected(), Discovery: d.Discovery(),
+		Server: server, ServerIP: d.ServerIP(), ServerAddr: d.ServerAt(), Connected: d.Connected(),
+		ServerSet: set, ServerFrom: from, ServerID: d.ServerID(), Note: d.Note(),
 		Cursor: d.Cursor(), Peers: len(peers), Online: online,
 		Started: d.Started(), DataDir: store.Dir(), Clients: len(s.clients.Clients()),
 		Fingerprint: grouped(d.Fingerprint()), ServerKey: grouped(d.ServerKey()),
@@ -196,6 +198,10 @@ func grouped(key pinned.Fingerprint) string {
 		return ""
 	}
 	return key.Grouped()
+}
+
+func (s *service) SetServer(_ context.Context, set chatapi.SetServer) (chat.ServerResult, error) {
+	return s.daemon.SetServer(set.Server)
 }
 
 func (s *service) AcceptServerKey(_ context.Context, accept chatapi.AcceptKey) error {

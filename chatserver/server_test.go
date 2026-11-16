@@ -39,7 +39,7 @@ type testServer struct {
 func startServer(t *testing.T) *testServer {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	addr, srv, stop, err := StartInProcess(ctx, chatwire.NoDiscovery())
+	addr, srv, stop, err := StartInProcess(ctx)
 	if err != nil {
 		cancel()
 		t.Fatal(err)
@@ -458,7 +458,7 @@ func TestAServerRestartKeepsTheConversation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s := New(store, chatwire.NoDiscovery())
+		s := New(store)
 		s.Port = -1
 		s.Host = "127.0.0.1"
 		ctx, cancel := context.WithCancel(context.Background())

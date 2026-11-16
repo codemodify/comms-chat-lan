@@ -3,7 +3,6 @@ package chatwire
 import (
 	"bytes"
 	"encoding/binary"
-	"net"
 	"strings"
 	"testing"
 
@@ -67,54 +66,4 @@ func FuzzReadFrame(f *testing.F) {
 			t.Fatalf("read back as another frame:\n%+v\n%+v", frame, back)
 		}
 	})
-}
-
-// FuzzParseBeacon: any datagram on the group is an announcement or
-// nothing; one taken is valid, points at the packet's source alone, and
-// goes out and back as itself.
-func FuzzParseBeacon(f *testing.F) {
-	good, err := encodeBeacon(Announcement{Version: ProtocolVersion, ID: ServerID(strings.Repeat("a1", 16)), Port: 47772, Name: "the office", Host: "box", Key: strings.Repeat("0f", 32)})
-	if err != nil {
-		f.Fatal(err)
-	}
-	f.Add(good)
-	f.Add([]byte(BeaconMagic + `{"v":2,"id":"` + strings.Repeat("f", 32) + `","port":1,"bye":true}`))
-	f.Add([]byte(BeaconMagic + `{"v":2,"id":"zz","port":0}`))
-	f.Add([]byte(BeaconMagic + `{"v":2,"id":"` + strings.Repeat("f", 32) + `","port":47772,"addr":"192.0.2.66:1"}`))
-	f.Add([]byte("CHATLAN/1 {}"))
-	f.Add([]byte(BeaconMagic))
-	source := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 47771}
-	f.Fuzz(func(t *testing.T, packet []byte) {
-		a, ok := parseBeacon(packet, source)
-		if !ok {
-			return
-		}
-		if !a.valid() || len([]rune(a.Name)) > 48 || len([]rune(a.Host)) > 48 {
-			t.Fatalf("taken: %+v", a)
-		}
-		if a.Addr != net.JoinHostPort("127.0.0.1", itoa(a.Port)) {
-			t.Fatalf("the address %q is not the packet's source", a.Addr)
-		}
-		out, err := encodeBeacon(Announcement{Version: a.Version, ID: a.ID, Port: a.Port, Name: a.Name, Host: a.Host, Key: a.Key, Bye: a.Bye})
-		if err != nil {
-			return // a cleaned announcement too long to send again is refused, not sent
-		}
-		back, ok := parseBeacon(out, source)
-		if !ok || back.ID != a.ID || back.Port != a.Port || back.Name != a.Name || back.Host != a.Host || back.Bye != a.Bye {
-			t.Fatalf("out and back: %+v, %+v", a, back)
-		}
-	})
-}
-
-func itoa(n int) string {
-	var b [20]byte
-	i := len(b)
-	for {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-		if n == 0 {
-			return string(b[i:])
-		}
-	}
 }

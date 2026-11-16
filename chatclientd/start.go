@@ -9,24 +9,17 @@ import (
 	"time"
 
 	"github.com/codemodify/comms-chat-lan/chat"
-	"github.com/codemodify/comms-chat-lan/chatwire"
 )
 
-// Open builds the client daemon comms-chat-lan-clientd runs from the
-// environment: the cache in dir (or memory, when dir is empty) and the
-// beacon listener, unless COMMS_CHAT_LAN_NO_DISCOVERY says otherwise or an
-// address was given, in which case there is nothing to discover.
+// Open builds the client daemon comms-chat-lan-clientd runs: the cache in
+// dir (or memory, when dir is empty), the server its profile names, and
+// addr (--server) over it for this run when given.
 func Open(dir, addr string) (*Daemon, error) {
 	store, err := chat.NewStore(dir)
 	if err != nil && store == nil {
 		return nil, err
 	}
-	var disc chatwire.Discovery = chatwire.NewBeacon()
-	off := strings.TrimSpace(os.Getenv(chat.EnvNoDiscovery))
-	if (off != "" && off != "0") || strings.TrimSpace(addr) != "" {
-		disc = chatwire.NoDiscovery()
-	}
-	d := New(store, disc)
+	d := New(store)
 	d.Addr = strings.TrimSpace(addr)
 	return d, err
 }
@@ -36,17 +29,15 @@ func Open(dir, addr string) (*Daemon, error) {
 // and a stop function. It is what the tests, the screenshot tool and the
 // single-process demo use; it is not how the application is normally run.
 //
-// Discovery is off unless disc says otherwise, so a test run never
-// announces itself on the real network and never sees the real one.
-func StartInProcess(ctx context.Context, disc chatwire.Discovery) (socket string, stop func(), err error) {
-	return startInProcess(ctx, disc, "", nil)
+// It has no server set, and dials nothing until one is.
+func StartInProcess(ctx context.Context) (socket string, stop func(), err error) {
+	return startInProcess(ctx, "", nil)
 }
 
-// StartAgainst is StartInProcess pointed at one server address, with no
-// discovery at all. It is how a test runs a whole client beside a whole
-// server without either of them touching the network they are on.
+// StartAgainst is StartInProcess pointed at one server address. It is how
+// a test runs a whole client beside a whole server.
 func StartAgainst(ctx context.Context, addr string) (socket string, stop func(), err error) {
-	return startInProcess(ctx, chatwire.NoDiscovery(), addr, nil)
+	return startInProcess(ctx, addr, nil)
 }
 
 // StartSample runs a whole client daemon in this process over a cache
@@ -58,10 +49,10 @@ func StartAgainst(ctx context.Context, addr string) (socket string, stop func(),
 // anywhere, and the window is still a working window over a real
 // conversation.
 func StartSample(ctx context.Context) (socket string, stop func(), err error) {
-	return startInProcess(ctx, chatwire.NoDiscovery(), "", chat.SeedSample)
+	return startInProcess(ctx, "", chat.SeedSample)
 }
 
-func startInProcess(ctx context.Context, disc chatwire.Discovery, addr string, seed func(*chat.Store)) (socket string, stop func(), err error) {
+func startInProcess(ctx context.Context, addr string, seed func(*chat.Store)) (socket string, stop func(), err error) {
 	dir, err := os.MkdirTemp("", "comms-chat-lan-clientd-")
 	if err != nil {
 		return "", nil, err
@@ -74,7 +65,7 @@ func startInProcess(ctx context.Context, disc chatwire.Discovery, addr string, s
 	if seed != nil {
 		seed(store)
 	}
-	d := New(store, disc)
+	d := New(store)
 	d.Addr = addr
 
 	socket = filepath.Join(dir, "clientd.sock")

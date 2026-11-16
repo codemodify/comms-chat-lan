@@ -8,15 +8,15 @@ import (
 	"time"
 
 	"github.com/codemodify/comms-chat-lan/chat"
-	"github.com/codemodify/comms-chat-lan/chatwire"
 )
 
 // Open builds the server comms-chat-lan-server runs from the environment:
-// the authoritative store in dir (or memory, when dir is empty) and the
-// beacon, unless COMMS_CHAT_LAN_NO_DISCOVERY says otherwise.
+// the authoritative store in dir (or memory, when dir is empty). It
+// announces nothing: clients are given its address (TCP only, the owner,
+// 2026-11-16).
 //
 // The server's own identity.json gives it the 16 random bytes it
-// announces itself by, and which name the ordering its sequence numbers
+// is known by, and which name the ordering its sequence numbers
 // belong to. It is the same file format a client keeps, because it is the
 // same question — who am I, across restarts — and one answer is enough.
 func Open(dir string) (*Server, error) {
@@ -24,17 +24,13 @@ func Open(dir string) (*Server, error) {
 	if err != nil && store == nil {
 		return nil, err
 	}
-	var disc chatwire.Discovery = chatwire.NewBeacon()
-	if v := strings.TrimSpace(os.Getenv(chat.EnvNoDiscovery)); v != "" && v != "0" {
-		disc = chatwire.NoDiscovery()
-	}
-	return New(store, disc), err
+	return New(store), err
 }
 
-// StartInProcess runs a whole server on a free port, with whatever
-// discovery it is given, and returns the address clients should dial and
+// StartInProcess runs a whole server on a free port of 127.0.0.1, and
+// returns the address clients should dial and
 // a stop function. The tests use it; it is not how the server is run.
-func StartInProcess(ctx context.Context, disc chatwire.Discovery) (addr string, srv *Server, stop func(), err error) {
+func StartInProcess(ctx context.Context) (addr string, srv *Server, stop func(), err error) {
 	dir, err := os.MkdirTemp("", "comms-chat-lan-server-")
 	if err != nil {
 		return "", nil, nil, err
@@ -44,7 +40,7 @@ func StartInProcess(ctx context.Context, disc chatwire.Discovery) (addr string, 
 		_ = os.RemoveAll(dir)
 		return "", nil, nil, err
 	}
-	srv = New(store, disc)
+	srv = New(store)
 	srv.Port = -1          // any free port: a test must not fight the real server
 	srv.Host = "127.0.0.1" // and must not be reachable from the network
 

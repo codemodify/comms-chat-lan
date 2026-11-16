@@ -1,6 +1,8 @@
 """comms-chat-lan's smoke in the desktop VM, run by goframework's
 tools/pretry.py (its docstring says what `s` gives): a server and two
-people on the loopback interface (--server, --no-discovery: no beacon),
+people on the loopback interface, TCP only (no program opens a UDP
+socket): ana types the server's address in the window's Settings › Me,
+which opens by itself with none set; bob's clientd is given --server;
 two profiles side by side in one home (--profile ana, --profile bob), each
 with its clientd, socket and web ports. ana uses the desktop UI, the
 terminal UI and the web page; bob his web page and his terminal UI. What
@@ -11,6 +13,7 @@ checks the window fits the screen and keeps its first size.
 """
 
 import json
+import os
 import time
 
 SERVER = "127.0.0.1:47772"
@@ -84,6 +87,30 @@ def select_item(s, gui, name):
     raise AssertionError(f"{name!r} not selected: {[(n['name'], n['states']) for n in gui.tree() if n['role'] == 'list item'][:6]}")
 
 
+def udp_sockets(pid):
+    """How many UDP sockets process pid holds: its descriptors' socket
+    inodes found in /proc/net/udp and udp6."""
+    inodes = set()
+    for table in ("/proc/net/udp", "/proc/net/udp6"):
+        try:
+            with open(table) as f:
+                for line in f.read().splitlines()[1:]:
+                    fields = line.split()
+                    if len(fields) > 9:
+                        inodes.add(fields[9])
+        except OSError:
+            pass
+    n = 0
+    for fd in os.listdir(f"/proc/{pid}/fd"):
+        try:
+            link = os.readlink(f"/proc/{pid}/fd/{fd}")
+        except OSError:
+            continue
+        if link.startswith("socket:[") and link[8:-1] in inodes:
+            n += 1
+    return n
+
+
 def page_join(page, room):
     page.click("#act-join")
     page.wait("the join dialog", "document.querySelector('#dlg-join')?.open === true")
@@ -111,16 +138,52 @@ def smoke(s):
     ana = bob = people
     gui = tui = bob_tui = ana_page = bob_page = None
     bob_clientd = None
-    client = ["--server", SERVER, "--no-discovery"]
+    client = ["--server", SERVER]
+    server = ana_clientd = None
 
     with s.step("server starts in an empty home", critical=True):
-        s.program("server", "comms-chat-lan-server", ["--no-discovery", "--name", "smoke"], home=server_home)
+        server = s.program("server", "comms-chat-lan-server", ["--name", "smoke"], home=server_home)
         s.wait_port(47772)
-    with s.step("ana's clientd connects to the server", critical=True):
-        s.program("clientd-ana", "comms-chat-lan-clientd", client + ["--profile", "ana", "--nick", "ana"], home=ana)
+    with s.step("ana's clientd starts with no server set (nothing is automatic)", critical=True):
+        ana_clientd = s.program("clientd-ana", "comms-chat-lan-clientd", ["--profile", "ana", "--nick", "ana"], home=ana)
         s.wait_port(ANA_WS)
-    with s.step("GUI: ana's window opens, its title says who joined where", critical=True):
+    with s.step("GUI: ana's window opens; with no server set, Settings › Me opens by itself, the Server field first", critical=True):
         gui = s.gui("gui-ana", "comms-chat-lan-client-gui", ["-profile", "ana"], home=ana)
+        s.wait("Settings › Me, asking", lambda: gui.find("Server", "entry") and gui.find("Connect"), timeout=15,
+               seen=lambda: [(n["role"], n["name"]) for n in gui.tree()][:40])
+        field = gui.find("Server", "entry")[0]
+        if "focused" not in field["states"]:
+            s.note(f"the Server field is not focused: {field['states']}")
+        if gui.find("Security", "page tab"):
+            raise AssertionError("Settings still has a Security page")
+        tabs = [n["name"] for n in gui.tree() if n["role"] == "page tab"]
+        if tabs != ["Me", "Notifications", "Appearance", "Keyboard", "About"]:
+            raise AssertionError(f"Settings' pages: {tabs}")
+        gui.shot("ask-server", window="all")
+    with s.step("GUI: ana types the server's address and Connects: connected, kept in her profile", critical=True):
+        click_node(gui, "Server", role="entry")
+        gui.type(SERVER)
+        s.wait("the address typed", lambda: any(SERVER in t for t in gui.texts()), timeout=8)
+        gui.press("Connect")
+        s.wait("Connected to the server", lambda: any("Connected to 127.0.0.1:47772" in t for t in gui.texts()), timeout=15,
+               seen=lambda: [t for t in gui.texts() if "onnect" in t or "reach" in t])
+        gui.shot("server-connected", window="all")
+        kept = ana.folder / ".data" / "comms-chat-lan" / "ana" / "server.json"
+        if not kept.exists() or SERVER not in kept.read_text():
+            raise AssertionError(f"ana's profile does not keep the server: {kept}")
+    with s.step("GUI: Settings › About shows the five things, each copyable, and nothing else"):
+        gui.press("About", "page tab")
+        names = ["Storage", "Server's id", "Your id", "Your key", "Server's key"]
+        s.wait("the five fields", lambda: all(gui.find(n, "entry") for n in names), timeout=8,
+               seen=lambda: [(n["role"], n["name"]) for n in gui.tree() if n["role"] == "entry"])
+        texts = " ".join(gui.texts())
+        for gone in ("TLS 1.3", "discovery", "daemon ", "beacon"):
+            if gone in texts:
+                raise AssertionError(f"About says {gone!r}")
+        gui.shot("about", window="all")
+        gui.key("Escape")
+        s.wait("Settings closed", lambda: not gui.find("Connect"), timeout=8)
+    with s.step("GUI: the title says who joined where", critical=True):
         s.wait("the title", lambda: "ana@127.0.0.1:47772" in gui.window()["caption"], seen=lambda: gui.window()["caption"])
         gui.dump("main")
         gui.shot("main")
@@ -189,6 +252,15 @@ def smoke(s):
         bob_page.wait("ana in his Users, a green dot", "[...document.querySelectorAll('#users li .title')].some(t => t.textContent.includes('ana') && t.querySelector('.dot.here'))")
         bob_page.wait("the page's title has the toggle just before Settings", "document.querySelector('#act-pane').nextElementSibling?.id === 'act-settings'")
         bob_page.wait("no header over the conversation", "!document.querySelector('.conv h1, .conv header, #title, #subtitle')")
+    with s.step("web: bob's Settings: no Security; Me shows the server given on his clientd's command line; About has five"):
+        bob_page.click("#act-settings")
+        bob_page.wait("Settings open", "document.querySelector('#dlg-settings')?.open === true")
+        bob_page.wait("no Security, the server in Me", f"!document.querySelector('#tab-security') && document.querySelector('#pf-server').value === {json.dumps(SERVER)} && document.querySelector('#pf-server-state').textContent.includes('Connected to')")
+        bob_page.click("#tab-about")
+        bob_page.wait("the five, read-only", "[...document.querySelectorAll('#about-list input')].map(i => i.readOnly && i.labels[0].textContent).join() === \"Storage,Server's id,Your id,Your key,Server's key\"")
+        bob_page.shot("about")
+        bob_page.key("Escape")
+        bob_page.wait("Settings closed", "document.querySelector('#dlg-settings')?.open !== true")
     with s.step("TUI: bob's terminal UI opens on his clientd"):
         bob_tui = s.terminal("tui-bob", ["comms-chat-lan-client-tui", "--profile", "bob"], home=bob)
         s.wait("the title", lambda: "bob@127.0.0.1:47772" in bob_tui.screen_text(), timeout=15, seen=lambda: bob_tui.screen_text()[:300])
@@ -429,6 +501,11 @@ def smoke(s):
         carol_tui.key("c", mods=["ctrl"])
         s.wait("carol gone from ana's Users", lambda: not gui.find("carol", "list item", exact=False), timeout=10)
         ana_page.wait("carol gone from ana's page", "![...document.querySelectorAll('#users li .title')].some(t => t.textContent.includes('carol'))", timeout=10)
+    with s.step("no program opened a UDP socket (TCP only): the server, ana's and bob's clientd"):
+        for name, program in (("the server", server), ("ana's clientd", ana_clientd), ("bob's clientd", bob_clientd)):
+            n = udp_sockets(program.proc.pid)
+            if n:
+                raise AssertionError(f"{name} holds {n} UDP sockets")
     with s.step("bob quits his front ends, his clientd running: gray in ana's Users within seconds"):
         bob_page.check_errors("bob's page, before he leaves")
         bob_tui.key("c", mods=["ctrl"])

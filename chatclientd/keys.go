@@ -86,20 +86,20 @@ func (d *Daemon) KeyChange() *chat.KeyChange {
 }
 
 // verifyServer is the dial's check of the server's key, made in the
-// handshake: announced is the key the beacon said is at that address
-// (empty when the address was given).
-func (d *Daemon) verifyServer(addr, announced string) func(pinned.Peer) error {
+// handshake.
+func (d *Daemon) verifyServer(addr string) func(pinned.Peer) error {
 	return func(peer pinned.Peer) error {
 		if len(peer.Name) != 32 || !isHexID(peer.Name) {
 			return fmt.Errorf("the server's certificate names no server ID")
 		}
-		if announced != "" && announced != peer.Fingerprint.String() {
-			// What answered is not what was announced: a spoofed
-			// announcement, or something else at that address.
-			return fmt.Errorf("the server at %s presented another key than it announced: refused", addr)
-		}
 		d.mu.Lock()
 		pins, enrolled := d.Pins, d.serverID
+		if d.movedTo != "" && d.movedTo == addr {
+			// the person typed another address: another server answering
+			// there is the one they asked for, not one in their server's
+			// place (a server they met before must still have its key)
+			enrolled = ""
+		}
 		d.mu.Unlock()
 		pinnedKey, known := pins.Lookup(peer.Name)
 		switch {

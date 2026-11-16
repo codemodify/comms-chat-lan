@@ -11,7 +11,6 @@ import (
 	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chatclient"
 	"github.com/codemodify/comms-chat-lan/chatclientd"
-	"github.com/codemodify/comms-chat-lan/chatwire"
 	colors "goframework.io/terminal-colors"
 	widgets "goframework.io/terminal-ui-widgets"
 	"goframework.io/terminal-ui/uitest"
@@ -90,7 +89,7 @@ func newTestUI(t *testing.T) (*UI, *chatclient.Client, *uitest.Driver) {
 	t.Setenv(chat.EnvHome, t.TempDir())
 
 	ctx, cancel := context.WithCancel(context.Background())
-	socket, stop, err := chatclientd.StartInProcess(ctx, chatwire.NoDiscovery())
+	socket, stop, err := chatclientd.StartInProcess(ctx)
 	if err != nil {
 		cancel()
 		t.Fatal(err)
@@ -359,7 +358,7 @@ func TestSettingsFromTheTopBar(t *testing.T) {
 		close(done)
 	})
 	driver.Wait(closed(done))
-	driver.Wait(shows(driver, "Settings", "Nickname", "Theme", "Fingerprints"))
+	driver.Wait(shows(driver, "Settings", "Server", "Nickname", "Theme", "About"))
 	t.Logf("Settings:\n%s", driver.Screen())
 
 	set := make(chan struct{})
@@ -499,5 +498,23 @@ func TestAltWTogglesTheList(t *testing.T) {
 	}
 	if !strings.Contains(helpText, "Alt+W") {
 		t.Error("the help lacks Alt+W")
+	}
+}
+
+// The server is typed (TCP only, no discovery: the owner, 2026-11-16):
+// /server says none is set, refuses what is not an address, and About is
+// the five things and nothing else.
+func TestTheServerIsTypedInTheTerminal(t *testing.T) {
+	u, _, _ := newTestUI(t)
+	u.submit("/server")
+	if got := u.transcriptText(); !strings.Contains(got, "No server set") {
+		t.Fatalf("/server with none set:\n%s", got)
+	}
+	u.submit("/server http://kestrel/")
+	if got := u.transcriptText(); !strings.Contains(got, "only host or host:port") {
+		t.Fatalf("/server with a URL:\n%s", got)
+	}
+	if strings.Contains(helpText, "/status") || strings.Contains(helpText, "/fingerprints     ") && !strings.Contains(helpText, "/about") {
+		t.Fatal("the help still lists /status, or not /about")
 	}
 }

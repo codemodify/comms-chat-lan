@@ -94,12 +94,18 @@ them `--sign-in` too when the setting is not in the file). It serves 127.0.0.1:4
 WebSocket at 127.0.0.1:47774 (`--listen`, `--daemon`; give the daemon
 the same address with `--wui`).
 
-Nothing to configure. The server announces itself and the clients find it
-within a few seconds. On first run a client mints an identity — 16 random
-bytes, a random light-hearted nickname (an adjective and an animal or a
-thing: `wobbly-otter`, one of 64 x 64), an avatar colour derived from the
-id — enrols with whatever server it finds, and that is the whole of
-setting up. Each front end shows where you joined as your nickname at the
+One thing to configure: **the server's address.** comms-chat-lan speaks
+TCP only and finds nothing by itself (the owner, 2026-11-16: no UDP, no
+discovery). On first run each front end opens Settings › Me and asks for
+the server: type `host` or `host:port` (47772 unless the server was told
+another port) and Connect; it says whether it connected, could not reach
+it, or met a key other than the one this machine knows. The address is
+kept in the profile (`server.json` in its data folder); `--server` or
+`COMMS_CHAT_LAN_SERVER` override it for one run. On first run a client
+also mints an identity — 16 random bytes, a random light-hearted nickname
+(an adjective and an animal or a thing: `wobbly-otter`, one of 64 x 64),
+an avatar colour derived from the id — and enrols with the server, and
+that is the whole of setting up. Each front end shows where you joined as your nickname at the
 address the connection reached: `wobbly-otter @ 192.168.1.20` (the window's
 title bar, the terminal's and the page's top bar); others see the
 nickname. Change it in Settings (or `/nick`); `--nick` overrides it for one
@@ -201,8 +207,14 @@ No menus and no status bar, in all three (the owner, 2026-11-14):
 * **What the status bar said:** who and where, and how many are here, in
   the title bar / top bar; a problem (clientd not answering, the server
   unreachable, with clientd's reason) in a strip under it, only while it
-  lasts; a server's changed key in its own strip; "encrypted (TLS 1.3),
-  keys pinned" in Settings › Security.
+  lasts; a server's changed key in its own strip (and Compare keys in
+  Settings › Me).
+* **Settings (2026-11-16):** Me has the server's address first (with
+  Connect and what came of it), then the nickname, colour and files;
+  there is no Security page; About shows only where the data lives
+  (the profile's folder), the server's id, your id, your key and the
+  server's key, each copyable. The terminal's Settings has the Server
+  field and an About button (`/about`; `/server` shows or sets it).
 * **Keys** are those of before: Ctrl+N, Ctrl+O, Ctrl+R, Ctrl+Q,
   Alt+Up/Down, Page Up/Down, Escape in the window (Ctrl+G and the slash
   commands in the terminal; the page's Alt keys and F1, which opens
@@ -213,9 +225,8 @@ No menus and no status bar, in all three (the owner, 2026-11-14):
 ```sh
 comms-chat-lan-server --name "the office"      # what it calls itself
 comms-chat-lan-server --port 47772             # the default
-comms-chat-lan-clientd --server kestrel        # where multicast does not reach
+comms-chat-lan-clientd --server kestrel        # kestrel:47772 for this run, over Settings › Me's
 comms-chat-lan-clientd --nick sam              # a different name for this run
-comms-chat-lan-clientd --no-discovery          # listen for nothing
 comms-chat-lan-clientd --web off               # no WebSocket: no web page
 comms-chat-lan-clientd help                    # every flag
 comms-chat-lan-client-wui --listen 127.0.0.1:8080   # with clientd --wui 127.0.0.1:8080
@@ -288,32 +299,12 @@ links a user interface at all: `go list -deps` on either names no
 desktop-ui, terminal-ui or graphics-paint2d package, and a test fails the
 build if that stops being true. See [docs/architecture.md](docs/architecture.md).
 
-## Discovery: what it is, and what it is not
+## Finding the server: you tell it
 
-The server announces itself with a **UDP multicast beacon of this
-application's own**: a JSON line on `239.192.77.77:47771`, every twelve
-seconds, saying who it is, which TCP port to connect to and the
-fingerprint of its key. Clients only listen; they announce nothing. The
-beacon itself is not encrypted, but it cannot redirect anyone: a client
-dials an announced address only to find the announced key there, and a
-server it already knows (its key pinned) is not moved to an address
-announced with another key while its own announcement is heard.
-
-**This is not mDNS, and the cost is real: the server is discoverable only
-by this application's own clients.** `avahi-browse` will not show it.
-`dns-sd -B` will not show it. It advertises no DNS-SD service type and
-answers no mDNS query.
-
-That is deliberate. A correct DNS-SD responder is RFC 6762 plus RFC 6763 —
-probing and conflict resolution, known-answer suppression, cache-flush
-semantics — and a partial one does not merely fall short, it collides with
-the avahi daemon already running on the machine. What this application
-needs from discovery is one sentence repeated, so it sends one sentence,
-repeatedly, in about a hundred lines we fully control. Discovery sits
-behind a three-method interface, so a real mDNS implementation can be
-added later as a second one without anything else moving.
-
-Where multicast does not cross the segment, tell the client instead:
+There is no discovery: no beacon, no mDNS, no UDP socket in any program.
+A client connects to the address it was given, over TCP (TLS 1.3), and
+nothing on the network can point it anywhere else. Give it once in
+Settings › Me (kept in the profile), or for a run:
 
 ```sh
 comms-chat-lan-clientd --server kestrel
@@ -344,8 +335,8 @@ whoever can reach the server is in.**
   with the server's (comms-chat-lan-server prints its key when it starts)
   by phone or in person and accepts the new key.
 * **Fingerprints to compare.** Each front end shows this machine's key
-  and the server's (Settings › Security in the window and on the page,
-  `/fingerprints` and `/status` in the terminal), as 16 groups of four
+  and the server's (Settings › About in the window and on the page,
+  `/about` and `/fingerprints` in the terminal), as 16 groups of four
   hexadecimal digits: the SHA-256 of the key.
 * **A client's id is its key's.** The server pins each client's key
   under its id at its first enrolment (`clients.pins`); another key cannot
@@ -378,7 +369,7 @@ and worth the two minutes.
 
 | | |
 |---|---|
-| [docs/protocol.md](docs/protocol.md) | the beacon, the session, enrolment, resuming, ordering, file transfer |
+| [docs/protocol.md](docs/protocol.md) | the server's address, the session, enrolment, resuming, ordering, file transfer |
 | [docs/architecture.md](docs/architecture.md) | the five programs, the packages, how to extend it, testing |
 | [docs/security.md](docs/security.md) | what it protects against and what it does not |
 
@@ -397,8 +388,7 @@ written by `goframework.io/tools/app-workspace.py`):
   transcript package), terminal-ui-text (the composer);
 * the daemons: cliflags, app-as-service, logging-config, app-spec (the
   front ends' API: its protocol, kit/clienthost, the token file),
-  networking-connections (the beacon's multicast socket, and its pinned
-  package: the keys, the certificates, the pins and TLS 1.3), vfs-source-disk
+  networking-connections (its pinned package: the keys, the certificates, the pins and TLS 1.3), vfs-source-disk
   (the socket's lock, atomic and synced writes, the user's folders),
   xtend-user;
 * the front ends' connection: app-plugin's client and stub generator;
@@ -407,25 +397,24 @@ written by `goframework.io/tools/app-workspace.py`):
   system-open, and, in the page, app-client-typescript (bundled with tsc
   and esbuild by `chatwui/web/build.sh`).
 
-The beacon is on networking-connections' multicast socket: the app links
-no third-party package.
+The app links no third-party package.
 
 ## Testing
 
 The tests open no window and no terminal: the desktop window is built
 offscreen (`GOFRAMEWORK_DESKTOP_UI_BACKEND=offscreen`, no tray, no
 notifications), the terminal UI runs on terminal-ui's terminal in memory
-(`uitest`), and every server a test starts listens on 127.0.0.1 with
-discovery off. `tools/testenv.sh` also takes the display and the session
-bus away; `TestAClientFindsAServerOverMulticast` in chatwire joins a real
-multicast group, so run it only where that is welcome.
+(`uitest`), and every server a test starts listens on 127.0.0.1,
+TCP only. `tools/testenv.sh` also takes the display and the session
+bus away. The smoke (TestSmoke and the VM's) checks that no program holds
+a UDP socket.
 
 ```sh
 GOPROXY=off tools/testenv.sh go test ./...
 ```
 
 What comes from outside is fuzzed: the session's frames and the server
-behind them, the beacon, the history files, the roster and preferences,
+behind them, the history files, the roster and preferences,
 and every input of the daemon's API (docs/architecture.md, "Testing").
 
 ## Sizes

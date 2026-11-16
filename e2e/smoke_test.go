@@ -4,8 +4,10 @@ package e2e
 
 // The smoke test's host part (the owner, 2026-11-15: the pre-try gate,
 // which is also the app's regression test): a server and two people, each
-// with their own clientd and home, on the loopback interface (no beacon:
-// --server and --no-discovery); both terminal UIs in pseudo-terminals,
+// with their own clientd and home, on the loopback interface (TCP only:
+// ana types the server's address in her terminal's Settings, bob's clientd
+// is given --server; no program opens a UDP socket); both terminal UIs in
+// pseudo-terminals,
 // driven by their keys and slash commands; the web UI's server; the
 // desktop UI's headless frame. Each step is small and named. The real
 // windows, the real terminals and the browser are the VM part:
@@ -24,6 +26,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -97,10 +101,16 @@ func TestSmoke(t *testing.T) {
 	home := apptest.NewPlaces(t)
 	ana, bob := newPerson(t, "ana", home), newPerson(t, "bob", home)
 	var anaTUI, bobTUI *tty
+	var serverProcess *apptest.Process
 
-	startClientd := func(p *person) {
-		p.daemon = apptest.Start(top, clientdBinary, apptest.Options{Env: p.places.Environ(), Args: []string{
-			"--profile", p.nick, "--server", server, "--no-discovery", "--nick", p.nick, "--web", "ws://" + p.web + "/clients", "--wui", p.wui}})
+	// startClientd starts p's clientd; given, the server's address on its
+	// command line (--server), else none: the person types it.
+	startClientd := func(p *person, given bool) {
+		args := []string{"--profile", p.nick, "--nick", p.nick, "--web", "ws://" + p.web + "/clients", "--wui", p.wui}
+		if given {
+			args = append(args, "--server", server)
+		}
+		p.daemon = apptest.Start(top, clientdBinary, apptest.Options{Env: p.places.Environ(), Args: args})
 		client, err := chatclient.DialWait(p.socket, 10*time.Second)
 		if err != nil {
 			top.Fatalf("%s's clientd: %v", p.nick, err)
@@ -124,12 +134,15 @@ func TestSmoke(t *testing.T) {
 
 	step(t, "server starts in an empty home", func(t *testing.T) {
 		_, port, _ := net.SplitHostPort(server)
-		apptest.Start(top, serverBinary, apptest.Options{Env: serverPlaces.Environ(), Args: []string{"--no-discovery", "--port", port, "--name", "smoke"}})
+		serverProcess = apptest.Start(top, serverBinary, apptest.Options{Env: serverPlaces.Environ(), Args: []string{"--port", port, "--name", "smoke"}})
 		listening(t, server)
 	})
-	step(t, "ana's clientd connects to the server (TLS, key pinned)", func(t *testing.T) {
-		startClientd(ana)
-		connected(t, ana)
+	step(t, "ana's clientd starts with no server set: it dials nothing, nothing is automatic", func(t *testing.T) {
+		startClientd(ana, false)
+		status, err := ana.client.Status()
+		if err != nil || status.ServerSet != "" || status.Connected {
+			t.Fatalf("ana's clientd with no server: %+v %v", status, err)
+		}
 	})
 	step(t, "an old install's data moves into the default profile", func(t *testing.T) {
 		old := apptest.NewPlaces(t)
@@ -137,7 +150,7 @@ func TestSmoke(t *testing.T) {
 		os.MkdirAll(filepath.Join(root, "history"), 0o700)
 		os.WriteFile(filepath.Join(root, "identity.json"), []byte(`{"id":"0123456789abcdef0123456789abcdef","nick":"carol"}`), 0o600)
 		os.WriteFile(filepath.Join(root, "history", "room_x.ndjson"), []byte("{}\n"), 0o600)
-		carol := apptest.Start(t, clientdBinary, apptest.Options{Env: old.Environ(), Args: []string{"--server", server, "--no-discovery", "--web", "off"}})
+		carol := apptest.Start(t, clientdBinary, apptest.Options{Env: old.Environ(), Args: []string{"--server", server, "--web", "off"}})
 		client, err := chatclient.DialWait(filepath.Join(old.Runtime, "comms-chat-lan-clientd.sock"), 10*time.Second)
 		if err != nil {
 			t.Fatal(err)
@@ -165,16 +178,32 @@ func TestSmoke(t *testing.T) {
 			t.Fatalf("ana's profile folder: %v", err)
 		}
 	})
-	step(t, "ana's terminal UI shows its main screen", func(t *testing.T) {
+	step(t, "ana's terminal UI asks for the server; she types it and saves: connected (TLS, key pinned), kept in her profile", func(t *testing.T) {
 		anaTUI = startTTY(top, "tui-ana", tuiBinary, ana.places.Environ(), "--profile", "ana")
+		anaTUI.waitFor(t, "Settings, asking for the server", smokeWait, "Settings — Escape cancels", "Server")
+		anaTUI.save("ask-server")
+		anaTUI.typeText(t, server)
+		anaTUI.send(t, "\x13") // Ctrl+S: the form's Save
+		connected(t, ana)
 		anaTUI.waitFor(t, "joined line", smokeWait, "ana@"+server)
+		anaTUI.waitFor(t, "the result", smokeWait, "Connected to "+server)
+		kept, err := os.ReadFile(filepath.Join(home.Home, ".data", "comms-chat-lan", "ana", "server.json"))
+		if err != nil || !strings.Contains(string(kept), server) {
+			t.Fatalf("ana's profile keeps %q %v", kept, err)
+		}
+		if status, _ := ana.client.Status(); status.ServerFrom != "settings" {
+			t.Fatalf("the server comes from %q", status.ServerFrom)
+		}
 		anaTUI.save("main")
 	})
 	step(t, "ana's terminal UI: Ctrl+, opens Settings, Escape closes it", func(t *testing.T) {
 		// Ctrl+, as a terminal with the kitty keyboard protocol sends it
 		// (CSI 44;5u): a legacy one cannot tell it from ","
 		anaTUI.send(t, "\x1b[44;5u")
-		anaTUI.waitFor(t, "Settings", smokeWait, "Settings — Escape cancels", "Nickname")
+		anaTUI.waitFor(t, "Settings", smokeWait, "Settings — Escape cancels", "Server", "Nickname", "About")
+		if strings.Contains(anaTUI.text(), "Fingerprints") {
+			t.Fatal("Settings still has Fingerprints (Security is gone)")
+		}
 		anaTUI.save("settings")
 		anaTUI.send(t, keyEscape)
 		anaTUI.waitUntil(t, "Settings closed", smokeWait, func(screen string) bool { return !strings.Contains(screen, "Settings — Escape cancels") })
@@ -234,7 +263,7 @@ func TestSmoke(t *testing.T) {
 		anaTUI.waitFor(t, "the warning", smokeWait, "files go to one peer")
 	})
 	step(t, "bob's clientd connects", func(t *testing.T) {
-		startClientd(bob)
+		startClientd(bob, true)
 		connected(t, bob)
 	})
 	step(t, "bob's terminal UI shows its main screen", func(t *testing.T) {
@@ -391,7 +420,7 @@ func TestSmoke(t *testing.T) {
 	})
 	step(t, "a stranger comes and goes: carol is listed while here, and forgotten once she leaves without a word", func(t *testing.T) {
 		carol := newPerson(t, "carol", home)
-		startClientd(carol)
+		startClientd(carol, true)
 		connected(t, carol)
 		anaTUI.waitFor(t, "carol in ana's Users", smokeWait, "● carol")
 		carol.client.Close() // her only front end: clientd leaves the server
@@ -410,6 +439,40 @@ func TestSmoke(t *testing.T) {
 				t.Fatalf("carol is still in ana's roster: %v %v", peers, err)
 			}
 			time.Sleep(50 * time.Millisecond)
+		}
+	})
+	step(t, "ana's terminal UI: /about shows where the data lives, both ids and both keys, and nothing else", func(t *testing.T) {
+		anaTUI.typeText(t, "/about")
+		anaTUI.send(t, keyEnter)
+		status, _ := ana.client.Status()
+		anaTUI.waitFor(t, "the five", smokeWait, "Storage", "Server's id", "Your id", "Your key", "Server's key",
+			status.ServerID, string(status.Self.ID))
+		for _, gone := range []string{"TLS", "discovery", "cursor", "socket"} {
+			if strings.Contains(anaTUI.text(), gone) {
+				t.Fatalf("About says %q:\n%s", gone, anaTUI.text())
+			}
+		}
+		anaTUI.save("about")
+		anaTUI.send(t, keyEscape)
+		anaTUI.waitUntil(t, "About closed", smokeWait, func(screen string) bool { return !strings.Contains(screen, "Server's id") })
+	})
+	step(t, "ana's terminal UI: /server to an address nobody answers says so, and back connects again", func(t *testing.T) {
+		anaTUI.typeText(t, "/server 127.0.0.1:1")
+		anaTUI.send(t, keyEnter)
+		anaTUI.waitFor(t, "can't reach", smokeWait, "can't reach 127.0.0.1:1")
+		anaTUI.typeText(t, "/server "+server)
+		anaTUI.send(t, keyEnter)
+		connected(t, ana)
+		anaTUI.waitFor(t, "connected again", smokeWait, "Connected to "+server)
+	})
+	step(t, "no program opened a UDP socket (TCP only): the server, ana's and bob's clientd", func(t *testing.T) {
+		if runtime.GOOS != "linux" {
+			t.Skip("read from /proc")
+		}
+		for name, pid := range map[string]int{"server": serverProcess.Pid(), "ana's clientd": ana.daemon.Pid(), "bob's clientd": bob.daemon.Pid()} {
+			if n := udpSockets(t, pid); n != 0 {
+				t.Errorf("%s holds %d UDP sockets", name, n)
+			}
 		}
 	})
 	step(t, "bob quits his front ends, his clientd running: gray in ana's Users within seconds", func(t *testing.T) {
@@ -451,4 +514,37 @@ func TestSmoke(t *testing.T) {
 func onPeer(screen *tty, peer string) bool {
 	text := screen.text()
 	return (strings.Contains(text, "Block") || strings.Contains(text, "Unblock")) && !strings.Contains(text, "Delete") && strings.Contains(text, peer)
+}
+
+// udpSockets is how many UDP sockets process pid holds: its descriptors'
+// socket inodes found in /proc/net/udp and udp6.
+func udpSockets(t *testing.T, pid int) int {
+	t.Helper()
+	inodes := map[string]bool{}
+	for _, table := range []string{"/proc/net/udp", "/proc/net/udp6"} {
+		b, err := os.ReadFile(table)
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(b), "\n")[1:] {
+			if fields := strings.Fields(line); len(fields) > 9 {
+				inodes[fields[9]] = true
+			}
+		}
+	}
+	fds, err := os.ReadDir(filepath.Join("/proc", strconv.Itoa(pid), "fd"))
+	if err != nil {
+		t.Fatalf("the descriptors of %d: %v", pid, err)
+	}
+	n := 0
+	for _, fd := range fds {
+		link, err := os.Readlink(filepath.Join("/proc", strconv.Itoa(pid), "fd", fd.Name()))
+		if err != nil {
+			continue
+		}
+		if inode, ok := strings.CutPrefix(link, "socket:["); ok && inodes[strings.TrimSuffix(inode, "]")] {
+			n++
+		}
+	}
+	return n
 }

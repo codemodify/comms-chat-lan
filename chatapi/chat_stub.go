@@ -43,6 +43,7 @@ func init() {
 		protocol.Method{Name: "Send", Func: Chat.Send},
 		protocol.Method{Name: "SetIdentity", Func: Chat.SetIdentity},
 		protocol.Method{Name: "SetNotifyPrefs", Func: Chat.SetNotifyPrefs},
+		protocol.Method{Name: "SetServer", Func: Chat.SetServer},
 		protocol.Method{Name: "SetTyping", Func: Chat.SetTyping},
 		protocol.Method{Name: "Status", Func: Chat.Status},
 		protocol.Method{Name: "Transfers", Func: Chat.Transfers},
@@ -167,4 +168,10 @@ func (thisRef chatStub) SetNotifyPrefs(ctx context.Context, in chat.NotifyPrefs)
 
 func (thisRef chatStub) AcceptServerKey(ctx context.Context, in AcceptKey) error {
 	return thisRef.caller.Invoke(ctx, chatAPI+".AcceptServerKey", in, nil)
+}
+
+func (thisRef chatStub) SetServer(ctx context.Context, in SetServer) (chat.ServerResult, error) {
+	var out chat.ServerResult
+	err := thisRef.caller.Invoke(ctx, chatAPI+".SetServer", in, &out)
+	return out, err
 }

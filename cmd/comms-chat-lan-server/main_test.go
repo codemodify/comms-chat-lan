@@ -15,7 +15,7 @@ func TestTheCommandLineReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	flags := flagsOf(invocation)
-	if flags.Port != 47800 || flags.Name != "the office" || !flags.Ephemeral || flags.NoDiscovery {
+	if flags.Port != 47800 || flags.Name != "the office" || !flags.Ephemeral {
 		t.Fatalf("read %+v", *flags)
 	}
 }

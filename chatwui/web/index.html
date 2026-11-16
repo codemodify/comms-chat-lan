@@ -202,6 +202,11 @@
     [role=tabpanel] { min-height: 260px; max-height: 60vh; overflow: auto; }
     .field { display: flex; gap: 6px; align-items: center; }
     .field input { flex: 1 1 auto; }
+    .server-state { display: flex; gap: 8px; align-items: center; margin: 0 0 12px; }
+    .server-state p { margin: 0; flex: 1 1 auto; font-size: 14px; color: var(--muted); }
+    .server-state p.ok { color: var(--here); }
+    .server-state p.bad { color: var(--danger); }
+    #about-list input { font-family: inherit; width: 100%; }
     fieldset { border: 0; padding: 0; margin: 0; }
     legend { font-weight: 600; margin-bottom: 6px; }
     hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
@@ -278,12 +283,16 @@
         <button type="button" role="tab" id="tab-notify" aria-controls="pane-notify" aria-selected="false">Notifications</button>
         <button type="button" role="tab" id="tab-look" aria-controls="pane-look" aria-selected="false">Appearance</button>
         <button type="button" role="tab" id="tab-files" aria-controls="pane-files" aria-selected="false">Files</button>
-        <button type="button" role="tab" id="tab-security" aria-controls="pane-security" aria-selected="false">Security</button>
         <button type="button" role="tab" id="tab-keys" aria-controls="pane-keys" aria-selected="false">Keyboard</button>
         <button type="button" role="tab" id="tab-about" aria-controls="pane-about" aria-selected="false">About</button>
       </div>
 
       <section role="tabpanel" id="pane-you" aria-labelledby="tab-you">
+        <div class="row"><label for="pf-server">Server</label>
+          <div class="field"><input type="text" id="pf-server" maxlength="300" placeholder="host:port, like 192.168.1.20:47772" autocomplete="off" spellcheck="false">
+            <button type="button" id="pf-connect">Connect</button></div></div>
+        <div class="server-state"><p id="pf-server-state" role="status"></p>
+          <button type="button" id="pf-server-compare" hidden>Compare keys…</button></div>
         <p class="lead">There is no account to sign in to. A nickname and a colour are the whole of your identity here, and anyone on the network can claim any of both.</p>
         <div class="row"><label for="pf-nick">Nickname</label>
           <div class="field"><input type="text" id="pf-nick" maxlength="32" placeholder="your name on this network">
@@ -316,18 +325,12 @@
         <div class="scroll"><table id="files-table" aria-label="Files offered and received"></table></div>
       </section>
 
-      <section role="tabpanel" id="pane-security" aria-labelledby="tab-security" hidden>
-        <p class="lead" id="security-lead">Encrypted (TLS 1.3), keys pinned.</p>
-        <button type="button" class="primary" id="security-compare" hidden>Compare keys…</button>
-        <pre id="security-body" tabindex="0"></pre>
-      </section>
-
       <section role="tabpanel" id="pane-keys" aria-labelledby="tab-keys" hidden>
         <pre id="keys-body" tabindex="0"></pre>
       </section>
 
       <section role="tabpanel" id="pane-about" aria-labelledby="tab-about" hidden>
-        <pre id="about-body" tabindex="0"></pre>
+        <div id="about-list"></div>
       </section>
 
       <div class="buttons">

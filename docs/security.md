@@ -43,11 +43,14 @@ client's name, reaches it. Every front end then says so and keeps saying
 so (the window's warning strip and its Compare Keys… dialog, the
 terminal's line under its top bar, transcript, `/fingerprints` and `/accept-key`, the
 web page's alert strip and dialog), showing the pinned key and the one
-presented. The person compares the presented key with the server's own
-(comms-chat-lan-server prints it when it starts; Settings › Security and
-`/status` show the client's side), by phone or in person, and accepts it
-or not. Nothing accepts a key unseen: the acceptance names the key the
-front end showed, and a key changed again meanwhile is refused.
+presented (and Settings › Me shows Compare keys beside the server's
+connection state while a key is held). The person compares the presented
+key with the server's own (comms-chat-lan-server prints it when it starts;
+Settings › About and the terminal's `/about` show the client's side: your
+key's fingerprint and the server's, each copyable), by phone or in person,
+and accepts it or not. Nothing accepts a key unseen: the acceptance names
+the key the front end showed, and a key changed again meanwhile is
+refused.
 
 Plaintext peers are refused: a client or server of an older build, or
 anything else speaking in the clear, fails the handshake (protocol
@@ -58,7 +61,12 @@ What it does not protect: **the first contact.** Trust on first use
 trusts the first key it meets. Someone already in the middle the first
 time a client meets the server is pinned in its place; compare the
 fingerprints once to know. A client that was already enrolled with a
-server, and meets another one, is held as above rather than moved.
+server, and meets another one, is held as above rather than moved, with
+one exception: when the person types a different address by hand in
+Settings › Me, the server that answers there is the one they asked for,
+so a server new to the client is pinned on first use there rather than
+held as another server in place of theirs. A server the client has met
+before must still present its pinned key, wherever it answers.
 
 ### Anyone who can reach the server
 
@@ -109,17 +117,14 @@ not obvious from "there is a server", it is stated here.
 The server does keep files only in flight: it relays the bytes and does
 not spool them or keep a copy.
 
-### Traffic analysis, of the simplest kind
+### Nothing on the LAN can redirect a client
 
-The server announces, five times a minute, that it exists, what it is
-called, which port to connect to and its key's fingerprint, to everyone on
-the segment, in the clear. An announcement cannot redirect a client: the
-address is the packet's source, the key that answers there must be the
-announced one, and a server whose key the client pinned is not moved to an
-address announced with another key while its own announcement is heard.
-Clients announce nothing at all, which is one thing the peer-to-peer
-version could not say. `COMMS_CHAT_LAN_NO_DISCOVERY=1` turns the announcement
-off; every client then has to be told the address.
+There is no discovery: the server announces nothing and clients listen
+for nothing, and no program opens a UDP socket. A client dials only the
+address the person typed in Settings › Me (or `--server` or
+`COMMS_CHAT_LAN_SERVER` for a run), so nothing on the segment can point it
+at another machine; and whatever answers there must still pass the key
+check above.
 
 ### Losing the server
 

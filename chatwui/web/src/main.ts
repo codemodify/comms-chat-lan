@@ -246,8 +246,8 @@ function whereTo(): string {
 	if (!up) return "clientd is not answering";
 	if (status?.connected && status.server) return "on " + status.server;
 	if (status?.connected) return "connected";
-	if (status?.server && status.server !== "not found yet") return "offline — cached";
-	return "looking for a server…";
+	if (status?.server && status.server !== "not set") return "offline — cached";
+	return "no server set";
 }
 
 // joinedAt is chat.Title past the nickname (the owner, 2026-11-15):
@@ -708,9 +708,8 @@ function problemText(): string {
 	if (!up) return link.text || "comms-chat-lan-clientd is not answering — reconnecting…";
 	if (!status || status.connected || status.keyChange) return "";
 	const reason = note.startsWith("server: ") ? note.slice("server: ".length) : "";
-	const base = status.server && status.server !== "not found yet"
-		? "The server is unreachable — showing what this machine already has."
-		: "No server found yet — looking for one on this network…";
+	if (!status.serverSet) return "No server set: type its address in Settings › Me (Ctrl+,).";
+	const base = "The server is unreachable — showing what this machine already has.";
 	return reason ? `${base} (${reason})` : base;
 }
 
@@ -724,7 +723,8 @@ function drawStatus(): void {
 	$("problem-text").textContent = text;
 	drawMe();
 	drawKeyChange();
-	if ($<HTMLDialogElement>("dlg-settings").open && page === "security") drawSecurity();
+	if ($<HTMLDialogElement>("dlg-settings").open && page === "you" && !connecting) drawServerState();
+	askForServer();
 }
 
 // --- the keys: the server refused for its key, and both fingerprints (the GUI's
@@ -744,15 +744,6 @@ function keyChangeText(change: KeyChange): string {
 	text += "This is someone else pretending to be the server, or the server's key really changed (it was reinstalled, or moved to another machine). " +
 		"Ask whoever runs the server for its key (comms-chat-lan-server prints it when it starts) and compare it with the key that answered, by phone or in person, not through this chat. " +
 		"Accept it only if they are the same. Until then nothing is sent to it.";
-	return text;
-}
-
-function fingerprintsText(st: DaemonStatus | undefined): string {
-	let text = "Everything between this machine and the server is encrypted (TLS 1.3). Each end has a key of its own, kept in its data folder, and each pinned the other's the first time they met.\n\n" +
-		`This machine's key:\n  ${st?.fingerprint || "not loaded yet"}\n\n` +
-		`The server's key:\n  ${st?.serverKey || "no server met yet"}\n\n` +
-		"Compare them with what the server says (comms-chat-lan-server prints its key when it starts), by phone or in person, not through this chat.";
-	if (st?.keyChange) text += `\n\n${keyChangeHeadline(st.keyChange)}\n\n${keyChangeText(st.keyChange)}`;
 	return text;
 }
 
@@ -795,16 +786,73 @@ async function reloadStatus(): Promise<void> {
 	drawStatus();
 }
 
-// drawSecurity is Settings > Security: whether the link is encrypted, the
-// fingerprints to compare, Compare keys while a key change is held, and
-// what the application does and does not do.
-function drawSecurity(): void {
-	$("security-lead").textContent = status?.keyChange
-		? "The server's key changed: refused until you accept it."
-		: status?.connected ? "Encrypted (TLS 1.3), keys pinned." : "Encrypted (TLS 1.3) when connected, keys pinned.";
-	$("security-compare").hidden = !status?.keyChange;
-	$("security-body").textContent = fingerprintsText(status) + "\n\n" + securityText;
+// --- the server, typed (TCP only, no discovery: the owner, 2026-11-16) ------------
+
+let connecting = false;
+let askedServer = false;
+
+// askForServer opens Settings › Me, its Server field first, once a page,
+// when clientd has no server set: nothing is automatic.
+function askForServer(): void {
+	if (askedServer || !up || !status || status.serverSet) return;
+	if (document.querySelector("dialog[open]")) return;
+	askedServer = true;
+	showSettings("you");
 }
+
+// serverState is Me's line under the server, and whether it is good news.
+function serverState(st: DaemonStatus | undefined): { text: string; tone: "" | "ok" | "bad" } {
+	if (!st) return { text: "", tone: "" };
+	if (st.keyChange) return { text: `${keyChangeHeadline(st.keyChange)} Compare the keys before accepting.`, tone: "bad" };
+	if (st.connected) return { text: `Connected to ${st.serverAddr || st.serverSet}.`, tone: "ok" };
+	if (!st.serverSet) return { text: "No server set: type its address (host, or host:port; the port is 47772 unless the server says otherwise) and Connect.", tone: "" };
+	const why = capital(st.note || "not connected") + ".";
+	if (st.serverFrom && st.serverFrom !== "settings") return { text: `Given with ${st.serverFrom} for this run. ${why}`, tone: "bad" };
+	return { text: why, tone: "bad" };
+}
+
+function capital(text: string): string {
+	return text ? text[0].toUpperCase() + text.slice(1) : text;
+}
+
+function drawServerState(state = serverState(status)): void {
+	const line = $("pf-server-state");
+	line.textContent = state.text;
+	line.className = state.tone;
+	$("pf-server-compare").hidden = !status?.keyChange;
+}
+
+// connectServer is Me's Connect (and Save's, for a server typed and not
+// connected yet): clientd checks the address, keeps it, dials it and says
+// what came of it.
+async function connectServer(): Promise<void> {
+	const field = $<HTMLInputElement>("pf-server");
+	if (!chat || connecting) return;
+	connecting = true;
+	drawServerState({ text: `Connecting to ${field.value.trim()}…`, tone: "" });
+	try {
+		const result = await chat.SetServer({ server: field.value });
+		field.value = result.server;
+		await reloadStatus();
+		drawServerState(result.connected ? { text: `Connected to ${result.server}.`, tone: "ok" } : { text: capital(result.problem ?? "not connected") + ".", tone: "bad" });
+	} catch (error) {
+		drawServerState({ text: words(error), tone: "bad" });
+	} finally {
+		connecting = false;
+	}
+}
+
+$("pf-connect").addEventListener("click", () => void connectServer());
+$("pf-server").addEventListener("keydown", (event) => {
+	if (event.key === "Enter") {
+		event.preventDefault();
+		void connectServer();
+	}
+});
+$("pf-server-compare").addEventListener("click", () => {
+	$<HTMLDialogElement>("dlg-settings").close();
+	showKeyChange();
+});
 
 let toastTimer = 0;
 function toast(text: string): void {
@@ -926,8 +974,8 @@ for (const dialog of document.querySelectorAll<HTMLDialogElement>("dialog")) {
 
 // Settings: one dialog, its pages behind tabs. You, Notifications and the
 // files' size are saved with Save, as Preferences were; the theme applies
-// at once; Files, Security, Keyboard and About are read as they are.
-const pages = ["you", "notify", "look", "files", "security", "keys", "about"] as const;
+// at once; Files, Keyboard and About are read as they are.
+const pages = ["you", "notify", "look", "files", "keys", "about"] as const;
 type Page = (typeof pages)[number];
 let page: Page = "you";
 
@@ -942,7 +990,6 @@ function showPage(next: Page): void {
 	}
 	switch (next) {
 		case "files": void fillFiles(); break;
-		case "security": void reloadStatus().then(drawSecurity); break;
 		case "keys": $("keys-body").textContent = keysText; break;
 		case "about": void fillAbout(); break;
 	}
@@ -954,6 +1001,8 @@ for (const each of pages) {
 
 function showSettings(at: Page = "you"): void {
 	$<HTMLInputElement>("pf-nick").value = self?.nick ?? "";
+	$<HTMLInputElement>("pf-server").value = status?.serverSet ?? "";
+	drawServerState();
 	const colour = $<HTMLSelectElement>("pf-color");
 	colour.replaceChildren(
 		...colours.map(([hex, name]) => {
@@ -973,7 +1022,8 @@ function showSettings(at: Page = "you"): void {
 	drawBrowserNotifications();
 	open("dlg-settings");
 	showPage(at);
-	$(at === "you" ? "pf-nick" : `tab-${at}`).focus();
+	// no server yet: the first thing to type (nothing is automatic)
+	$(at === "you" ? (status?.serverSet ? "pf-nick" : "pf-server") : `tab-${at}`).focus();
 }
 
 $("pf-random").addEventListener("click", () => {
@@ -1027,6 +1077,8 @@ $("settings-form").addEventListener("submit", async (event) => {
 		return c.SetIdentity(next);
 	});
 	if (saved) self = saved;
+	const typed = $<HTMLInputElement>("pf-server").value.trim();
+	if (typed && typed !== status?.serverSet) await connectServer();
 	drawStatus();
 	drawMessages(false);
 });
@@ -1150,60 +1202,38 @@ conversations, block and leave over a conversation, attach and send by the
 message box, and Settings at the top right. Nothing on this page can only
 be reached with the mouse.`;
 
-const securityText = `This is a LAN application, and it is honest about what that means.
-
-What it does NOT do:
-
-  • It does not authenticate people. Enrolment with the server is open:
-    whoever can reach it is in, and a name and a colour are whatever the
-    client claiming them says they are.
-
-  • It does not hide anything from whoever runs the server: every
-    message passes through it and is stored there in plain text.
-
-What it does do:
-
-  • Everything between this machine and the server is encrypted
-    (TLS 1.3). Each end has a key of its own, kept in its data folder;
-    each pins the other's the first time they meet. A server that comes
-    back with another key, or another server in its place, is refused
-    and this page says so, until you compare the keys (Settings >
-    Security) and accept the new one. A client's id is its key's:
-    another key cannot speak as it.
-
-  • Nothing leaves this machine until you send it, and then it goes to
-    one server on your own network. There is no account and no cloud.
-
-  • Nothing is written to disk from a file offer until you accept it.
-
-  • No other site's page can reach this page. Sign-in is off by default:
-    any user account on this machine can open it. Turned on ("signIn":
-    true in comms-chat-lan-client-wui.json, or --sign-in), it is yours
-    alone: it opens from a link good once, for ten minutes, which this
-    browser exchanges for a session of its own, which ends after 12
-    hours unused or 7 days at most.
-
-  • comms-chat-lan-clientd's socket is yours alone, and its web socket
-    wants a token only you may read: this page's server presents it, the
-    page never holds it.
-
-Treat it like a conversation in the office: private from the network, not
-from whoever runs the server.`;
-
+// fillAbout is Settings › About: where the data lives, the server's id,
+// this machine's id, its key and the server's key, and nothing else (the
+// owner, 2026-11-16; chat.AboutItems), each in a field to select and copy.
 async function fillAbout(): Promise<void> {
-	let body = "comms-chat-lan\n\nLAN chat with one server and no accounts.\nThe web UI, built on goframework.io — https://goframework.io\n";
+	let st: DaemonStatus | undefined = status;
 	try {
-		if (chat) {
-			const st = await chat.Status();
-			body += `\ndaemon      ${st.version}\nserver      ${st.server} (${st.connected ? "connected" : "not connected — showing what this machine already has"})\n` +
-					(st.serverIP ? `server IP   ${st.serverIP}\n` : "") +
-				`discovery   ${st.discovery}\nstorage     ${st.dataDir || "memory (nothing is written to disk)"}\nyour id     ${st.self.id}\nUIs open    ${st.clients}\n` +
-				`your key    ${st.fingerprint || "not loaded yet"}\nserver key  ${st.serverKey || "no server met yet"}\n`;
-		}
+		if (chat) st = status = await chat.Status();
 	} catch {
-		/* said without the daemon's part */
+		/* what the page already has */
 	}
-	$("about-body").textContent = body;
+	const items: [string, string][] = [
+		["Storage", st?.dataDir || "memory (nothing is written to disk)"],
+		["Server's id", st?.serverID || "no server met yet"],
+		["Your id", st?.self.id || "not known yet"],
+		["Your key", st?.fingerprint || "not loaded yet"],
+		["Server's key", st?.serverKey || "no server met yet"],
+	];
+	$("about-list").replaceChildren(...items.map(([label, value], i) => {
+		const row = document.createElement("div");
+		row.className = "row";
+		const name = document.createElement("label");
+		name.htmlFor = `about-${i}`;
+		name.textContent = label;
+		const field = document.createElement("input");
+		field.type = "text";
+		field.id = `about-${i}`;
+		field.readOnly = true;
+		field.value = value;
+		field.addEventListener("focus", () => field.select());
+		row.append(name, field);
+		return row;
+	}));
 }
 
 // --- events --------------------------------------------------------------------------
@@ -1460,7 +1490,6 @@ $("act-settings").addEventListener("click", () => showSettings());
 $("act-join").addEventListener("click", showJoin);
 $("attach").addEventListener("click", showOffer);
 $("keychange-compare").addEventListener("click", showKeyChange);
-$("security-compare").addEventListener("click", showKeyChange);
 $("key-accept").addEventListener("click", () => void acceptKey());
 $("offer-accept").addEventListener("click", () => { const t = pendingOffer(); if (t) void answer(t, true); });
 $("offer-decline").addEventListener("click", () => { const t = pendingOffer(); if (t) void answer(t, false); });

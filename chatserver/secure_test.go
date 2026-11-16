@@ -129,24 +129,10 @@ func TestAHelloMustNameTheCertificatesID(t *testing.T) {
 	}
 }
 
-// recorder is a discovery that keeps what the server announces.
-type recorder struct {
-	chatwire.Discovery
-	mu  sync.Mutex
-	got chatwire.Announcement
-}
-
-func (r *recorder) Update(a chatwire.Announcement) {
-	r.mu.Lock()
-	r.got = a
-	r.mu.Unlock()
-}
-
-func TestTheServerAnnouncesItsKey(t *testing.T) {
+func TestTheServerSpeaksTLS13WithItsKey(t *testing.T) {
 	tempHome(t)
-	disc := &recorder{Discovery: chatwire.NoDiscovery()}
 	ctx, cancel := context.WithCancel(context.Background())
-	addr, s, stop, err := StartInProcess(ctx, disc)
+	addr, s, stop, err := StartInProcess(ctx)
 	if err != nil {
 		cancel()
 		t.Fatal(err)
@@ -155,12 +141,6 @@ func TestTheServerAnnouncesItsKey(t *testing.T) {
 	srv := &testServer{Server: s, addr: addr}
 	if srv.Fingerprint().IsZero() {
 		t.Fatal("no key")
-	}
-	disc.mu.Lock()
-	announced := disc.got.Key
-	disc.mu.Unlock()
-	if announced != srv.Fingerprint().String() {
-		t.Fatalf("announced key %q, the server's is %s", announced, srv.Fingerprint())
 	}
 	conn, err := dialAs(srv.addr, id('k'))
 	if err != nil {

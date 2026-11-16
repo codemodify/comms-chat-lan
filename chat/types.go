@@ -316,9 +316,20 @@ type DaemonStatus struct {
 	// Connected says whether that connection is up right now. When it is
 	// false the front ends are looking at the cache, and say so.
 	Connected bool `json:"connected"`
-	// Discovery is how the server was found: "beacon", "flag", "env", or
-	// the reason none of them worked.
-	Discovery string `json:"discovery"`
+	// ServerSet is the address clientd dials, "host:port" (chatapi 3.0.0:
+	// the server is typed, there is no discovery): "" when none is set yet,
+	// and the front ends then ask for it (Settings › Me).
+	ServerSet string `json:"serverSet,omitempty"`
+	// ServerFrom is where ServerSet comes from: "settings" (the profile's,
+	// Settings › Me), "--server" or "COMMS_CHAT_LAN_SERVER" (overriding
+	// it for this run); "" with none.
+	ServerFrom string `json:"serverFrom,omitempty"`
+	// ServerID is the server's id, the one connected or last enrolled
+	// with; "" before any.
+	ServerID string `json:"serverID,omitempty"`
+	// Note is why the link is down, while it is: "can't reach
+	// 192.168.1.20:47772: connection refused", "no server set".
+	Note string `json:"note,omitempty"`
 	// Cursor is the last server sequence number this daemon has seen. It
 	// is what a resume asks to carry on from.
 	Cursor  uint64    `json:"cursor"`

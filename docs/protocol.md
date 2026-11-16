@@ -1,19 +1,21 @@
 # The protocol
 
-comms-chat-lan speaks three protocols. Two of them are between machines
-and are specified here: the **beacon**, a UDP multicast announcement by
-which a client finds the server, and the **session**, a TLS 1.3 stream of
-JSON frames carrying everything else. The third, between
+comms-chat-lan speaks two protocols. One is between machines and is
+specified here: the **session**, a TLS 1.3 stream of JSON frames over
+one TCP connection to the server, carrying everything. There is nothing
+else on the wire: no discovery, no UDP. The other, between
 `comms-chat-lan-clientd` and its front ends, is goframework's application
 protocol (goframework.io/app-spec) carrying `chatapi.Chat`, local to one
 machine, and is described in [architecture.md](architecture.md).
 
-Everything here is version **3** (`chatwire.ProtocolVersion`). Version 1
+Everything here is version **6** (`chatwire.ProtocolVersion`). Version 1
 was the peer-to-peer protocol this replaced, version 2 this one in the
-clear; both are gone rather than deprecated, and nothing in this
-repository speaks them. A server or client
-announcing or enrolling with a different version is ignored rather than
-half-understood: with one version in the wild there is nothing to
+clear; the versions before 6 are gone rather than deprecated, and nothing
+in this repository speaks them. (Version 6 also covered a UDP beacon
+that announced the server; it went on 2026-11-16 and the frames did not
+change, so the version did not either.) A client enrolling with a
+different version is refused rather than half-understood: with one
+version in the wild there is nothing to
 negotiate, and code that pretends to negotiate is code nobody has tested.
 
 Forward compatibility is one rule: **unknown frame types are ignored.** A
@@ -29,97 +31,45 @@ files — travels over that same connection.
 
 ---
 
-## 1. The beacon
+## 1. The server's address
 
-The server announces itself. Clients listen. That is the only direction:
-a client never announces anything, and a beacon with nothing to announce
-sends nothing at all.
+A client is **told** where the server is. Nothing announces it and
+nothing listens for it: the server sends nothing until a client connects,
+and no program opens a UDP socket.
 
-### Why it is not mDNS
+The person types the address in any front end's Settings › Me, in the
+Server field: a host name or an address, with or without a port.
 
-A correct DNS-SD responder is RFC 6762 plus RFC 6763 — probing and
-conflict resolution, known-answer suppression, cache-flush semantics,
-negative responses — and a partial one does not merely fall short, it
-collides with the avahi daemon already running on the machine. What this
-application needs from discovery is one sentence, repeated: *I am this
-server, connect to me on this port.* So it sends one sentence, repeatedly,
-in about a hundred lines we fully control.
+```
+kestrel
+10.0.0.5:47772
+```
 
-### The cost, stated plainly
+A bare host gets the default port, **47772** TCP (`chat.DefaultServerPort`).
+`chat.ServerAddress` checks what was typed, and clientd keeps it in the
+profile's data folder as `server.json` (`{"server":"host:port"}`, mode
+0600, beside `cursor.json`). chatapi's `SetServer` keeps it, closes the
+link to the server before, dials the new one at once and answers when the
+link is up there or an attempt has failed (about 8 seconds at most): the
+address, whether it connected, the problem if not (`can't reach
+host:port: …`, or the refusal of the key) and a held key change, if any.
 
-**The server is discoverable only by this application's own clients.**
-`avahi-browse` will not show it. `dns-sd -B` will not show it. It
-advertises no DNS-SD service type and answers no mDNS query.
-
-Where multicast does not reach — another segment, a VPN, a container
-network with no multicast route, a switch that drops it — the client is
-**told** the address instead:
+For one run it can be overridden: `--server` first, then
+`COMMS_CHAT_LAN_SERVER`.
 
 ```sh
 comms-chat-lan-clientd --server kestrel
-comms-chat-lan-clientd --server 10.0.0.5:47772
 COMMS_CHAT_LAN_SERVER=10.0.0.5:47772 comms-chat-lan-clientd
 ```
 
-A bare host name gets the default port, 47772. An address given this way
-wins over discovery, and turns discovery off entirely: there is nothing
-left to discover.
+Once the person sets an address in Settings during that run, theirs wins.
+`DaemonStatus` says which address is dialled (`ServerSet`) and where it
+came from (`ServerFrom`: `settings`, `--server`,
+`COMMS_CHAT_LAN_SERVER`), and why the link is down (`Note`).
 
-### Wire format
-
-One UDP packet to **239.192.77.77:47771** — the IPv4 organisation-local
-scope (RFC 2365), routed inside a site and never off it — with TTL 1. The
-packet is the magic `CHATLAN/6 ` followed by one compact JSON object:
-
-```
-CHATLAN/6 {"v":6,"id":"<32 hex>","name":"the office","host":"kestrel","port":47772,"key":"<64 hex>"}
-```
-
-| field | meaning |
-|---|---|
-| `v` | protocol version; anything else is dropped unparsed |
-| `id` | the server's id: 16 random bytes, hex, from its identity.json |
-| `name` | what the server calls itself, display only, ≤ 48 runes |
-| `host` | the server's host name, display only, never resolved |
-| `port` | the TCP port to connect to |
-| `key` | the fingerprint of the server's key: the SHA-256 of its certificate's SubjectPublicKeyInfo, 64 lowercase hex digits; required |
-| `bye` | present on the farewell packet sent at shutdown |
-
-A packet is at most 1200 bytes, under the smallest MTU worth worrying
-about, so an announcement is never fragmented.
-
-**The address a client dials is the packet's source IP with the announced
-port.** It is never read from the payload: an announcement may lie about
-what it is called, but it cannot point a client at a third machine. The
-key that answers there must be the announced one, or the client hangs up
-in the handshake. And a server the client has met (its key pinned under
-its id) is not moved to an address announced with another key, or to
-another server, while an announcement of its own, with its pinned key, has
-been heard within the expiry; once it goes quiet another announcement is
-tried, and the handshake decides (section 2, "Keys").
-
-The magic carries the version, so a client of the peer-to-peer version of
-this application and a server of this one never even parse each other's
-packets.
-
-### Timing
-
-Announced every **12 seconds**; a server not heard from for **40 seconds**
-is considered gone. Three missed announcements, because one lost packet on
-a busy wireless network is routine and must not make the server blink out.
-A goodbye packet at shutdown means a client does not have to wait out the
-expiry.
-
-### Several instances on one machine
-
-The group port is bound with `SO_REUSEADDR` and `SO_REUSEPORT`, and
-multicast loopback is on. A server and two clients on one machine is how
-this is tried out for the first time, and it is how the tests work.
-
-### Turning it off
-
-`COMMS_CHAT_LAN_NO_DISCOVERY=1`, or `--no-discovery` on either binary. The
-server then announces nothing and every client has to be told where it is.
+With no address set, clientd dials nothing (its note: *no server set:
+type its address in Settings › Me*), and the front ends open Settings › Me
+by themselves to ask for it. Nothing is automatic.
 
 ---
 
@@ -137,10 +87,13 @@ signed by its own key, and name a valid id. Each end pins the other's
 key, by fingerprint, under that id (goframework.io/networking-connections/pinned):
 
 * **the client**, in the handshake, before it sends anything: the server's
-  key must be the one announced (when it came from the beacon) and the one
-  pinned under the server's id; a server met for the first time is pinned,
-  unless the client was enrolled with another server whose key it pinned,
-  in which case it is held like a changed key. A held server is refused
+  key must be the one pinned under the server's id; a server met for the
+  first time is pinned, unless the client was enrolled with another server
+  whose key it pinned, in which case it is held like a changed key. The
+  exception is an address the person typed by hand: the server that
+  answers at a new address they set is the one they asked for, so a server
+  new to the client is pinned there rather than held (one it has met
+  before must still present its pinned key). A held server is refused
   until the person accepts its key (chatapi's `AcceptServerKey`, naming
   the key shown). The welcome's `srv` must be the certificate's id.
 * **the server**, after the hello: the hello's `from` must be the id the
@@ -462,11 +415,13 @@ sender                server                receiver
 
 ## 3. What this protocol does not do
 
-* **No encryption.** Every frame, including every file, crosses the LAN in
-  the clear.
-* **No authentication.** Enrolment is open and an identity is whatever a
-  client says it is. Nothing prevents somebody enrolling as your
-  colleague.
+* **No end-to-end encryption.** Every frame is encrypted between a client
+  and the server (TLS 1.3, both keys pinned: docs/security.md), but the
+  server reads and stores everything in plain text.
+* **No authentication of people.** Enrolment is open and a nickname is
+  whatever a client says it is (an id is its key's, so another key cannot
+  speak as it). Nothing prevents somebody enrolling as your colleague's
+  name.
 * **No authorisation.** Anyone enrolled can join any room and read
   everything said in it from then on.
 * **No federation.** One server, one LAN. Two servers do not know about

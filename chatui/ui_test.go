@@ -375,14 +375,14 @@ func TestSettingsHasWhatTheMenusHad(t *testing.T) {
 	}
 	var titles []string
 	titles = append(titles, s.settings.Bar().Titles...)
-	if got := strings.Join(titles, ","); got != "Me,Notifications,Appearance,Security,Keyboard,About" {
+	if got := strings.Join(titles, ","); got != "Me,Notifications,Appearance,Keyboard,About" {
 		t.Fatalf("Settings' pages: %s", got)
 	}
 	s.closeOverlay(nil)
-	s.showSettings(tabSecurity)
+	s.showSettings(tabAbout)
 	a.PumpOnce()
-	if s.settings.Selected() != tabSecurity {
-		t.Fatalf("Settings opened at page %d, want Security", s.settings.Selected())
+	if s.settings.Selected() != tabAbout {
+		t.Fatalf("Settings opened at page %d, want About", s.settings.Selected())
 	}
 }
 
@@ -704,5 +704,43 @@ func TestARunOfOneAuthorHasOneHeader(t *testing.T) {
 	}
 	if headers[0] == 0 || headers[1] != 0 || headers[2] == 0 || headers[3] == 0 {
 		t.Fatalf("headers %v, want a header on the first of each run", headers)
+	}
+}
+
+// No server set (TCP only, nothing automatic: the owner, 2026-11-16):
+// the window says so and, when the program asks (AskForServer), opens
+// Settings › Me by itself, its Server field first; About has the five
+// things and nothing else.
+func TestNoServerAsksForOneAndAboutHasFive(t *testing.T) {
+	AskForServer(true)
+	t.Cleanup(func() { AskForServer(false) })
+	a, w, _ := openWindow(t, style.DarkLook())
+	s := sessionOf(t, w)
+	s.reloadKeys()
+	a.PumpOnce()
+	a.PumpOnce()
+	if s.settings == nil || s.settings.Selected() != tabMe || w.Overlay() == nil {
+		t.Fatal("no server set, and Settings › Me did not open")
+	}
+	if got := problemText(true, false, chat.ServerNotSet, "", false); !strings.Contains(got, "Settings › Me") {
+		t.Fatalf("the strip with no server: %q", got)
+	}
+	st := chat.DaemonStatus{DataDir: "/data", ServerID: "ab", Self: chat.Peer{ID: "cd"}, Fingerprint: "1111", ServerKey: "2222"}
+	var got []string
+	for _, item := range chat.AboutItems(st) {
+		got = append(got, item[0]+"="+item[1])
+	}
+	if strings.Join(got, ",") != "Storage=/data,Server's id=ab,Your id=cd,Your key=1111,Server's key=2222" {
+		t.Fatalf("About: %v", got)
+	}
+	for st, want := range map[*chat.DaemonStatus]string{
+		{}: "No server set",
+		{ServerSet: "h:1", Connected: true, ServerAddr: "10.0.0.2:1"}: "Connected to 10.0.0.2:1.",
+		{ServerSet: "h:1", Note: "can't reach h:1: refused"}:          "Can't reach h:1: refused.",
+		{ServerSet: "h:1", ServerFrom: "--server"}:                    "Given with --server",
+	} {
+		if got := serverState(*st); !strings.Contains(got, want) {
+			t.Errorf("serverState(%+v) = %q, want %q", *st, got, want)
+		}
 	}
 }

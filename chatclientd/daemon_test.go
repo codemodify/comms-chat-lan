@@ -15,7 +15,6 @@ import (
 	"github.com/codemodify/comms-chat-lan/chatapi"
 	"github.com/codemodify/comms-chat-lan/chatclient"
 	"github.com/codemodify/comms-chat-lan/chatserver"
-	"github.com/codemodify/comms-chat-lan/chatwire"
 	appclient "goframework.io/app-plugin/client"
 	"goframework.io/app-spec/protocol"
 )
@@ -33,7 +32,7 @@ func tempHome(t *testing.T) string {
 func startServer(t *testing.T) (addr string, stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	addr, _, stopSrv, err := chatserver.StartInProcess(ctx, chatwire.NoDiscovery())
+	addr, _, stopSrv, err := chatserver.StartInProcess(ctx)
 	if err != nil {
 		cancel()
 		t.Fatal(err)
@@ -68,7 +67,7 @@ func startClient(t *testing.T, addr, dir, nick string) *client {
 			t.Fatal(err)
 		}
 	}
-	d := New(store, chatwire.NoDiscovery())
+	d := New(store)
 	d.Addr = addr
 
 	socket := filepath.Join(t.TempDir(), "clientd.sock")
@@ -787,7 +786,7 @@ func TestTheLinkFollowsTheFrontEnds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := New(store, chatwire.NoDiscovery())
+	d := New(store)
 	d.Addr = addr
 	d.FollowFrontEnds = true
 	socket := filepath.Join(t.TempDir(), "clientd.sock")

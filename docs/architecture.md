@@ -7,14 +7,13 @@ much as the features.
 ```
                  ┌───────────────────────────────────────────────┐
                  │        comms-chat-lan-server                   │
-  UDP multicast  │                                                │
- ◄───────────────│  chatwire.Beacon ──► announces "I am here"     │
-   the beacon    │                                                │
+                 │                                                │
                  │  chatserver.Server ◄──── chat.Store            │
- ─── TCP ───────►│      enrol, order, store, relay                │
+ ─── TCP 47772 ─►│      enrol, order, store, relay                │
                  └───────────────────────────────────────────────┘
                               ▲                  ▲
-                              │ one TCP connection each
+                              │ one TCP connection each, to the
+                              │ address typed in Settings › Me
               ┌───────────────┴──────┐    ┌──────┴───────────────┐
               │ comms-chat-lan-clientd│    │ …-clientd elsewhere  │
               │                       │    └──────────────────────┘
@@ -53,8 +52,10 @@ Concretely:
   `TestNeitherDaemonLinksAUserInterface` fails the build if either stops
   being. Neither daemon links a toolkit, can open a window, or needs a
   display or a session bus.
-* No front end opens a socket to the LAN. None parses a beacon, frames a
-  message or touches the history files. If a front end can do something,
+* No front end opens a socket to the LAN. None dials the server, frames a
+  message or touches the history files; the server's address a person
+  types in Settings › Me goes to clientd (`SetServer`), which keeps it and
+  dials it. If a front end can do something,
   there is a method for it in `chatapi.Chat`.
 * All three front ends can be open at the same time and agree with each
   other, because all are looking at the same client daemon and all hear
@@ -122,8 +123,9 @@ it is a cache and it never mints one.
 
 ### `chatwire` — what the daemons say to each other
 
-The beacon, the `Discovery` interface, the frame format and the frame
-types. Specified in [protocol.md](protocol.md).
+The server's id, the frame format and the frame types. Specified in
+[protocol.md](protocol.md). There is no discovery: comms-chat-lan is TCP
+only, and no program opens a UDP socket.
 
 ### `chatserver` — the server
 
@@ -139,7 +141,7 @@ types. Specified in [protocol.md](protocol.md).
 | file | what it holds |
 |---|---|
 | `daemon.go` | the cache, composing, rooms, typing, notification |
-| `link.go` | finding the server, enrolling, resuming, staying connected |
+| `link.go` | dialling the server's address, enrolling, resuming, staying connected |
 | `files.go` | the client's half of file transfer |
 | `cursor.go` | how far through the server's sequence this machine has got |
 | `rpc.go` | the front ends' door (`Listen`, then `Serve`): `chatapi.Chat` over app-spec's kit/clienthost, on the socket (LocalSockets) and the web UI's WebSocket (the token file's token, the web UI's origins) |
@@ -170,12 +172,20 @@ embedded); `web/src/chatapi.ts` is generated with the Go stub.
 
 ## Extending it
 
-### A second discovery
+### The server's address
 
-`Discovery` is three methods: `Run(ctx, events)`, `Update(announcement)`,
-`Name()`. Implement it, hand it to `chatserver.New` or
-`chatclientd.New`, and nothing else moves. An mDNS/DNS-SD implementation
-would go here, as would "read the server's address from a file".
+There is no discovery, and nothing is automatic: a client dials only the
+address it is told. The person types it in any front end's Settings › Me
+(host or host:port, the port defaulting to 47772,
+`chat.DefaultServerPort`); `chat.ServerAddress` checks it, and clientd's
+`SetServer` keeps it in the profile's data folder as `server.json`
+(`{"server":"host:port"}`, mode 0600, beside `cursor.json`), closes the
+link to the one before and dials at once. `--server`, then
+`COMMS_CHAT_LAN_SERVER`, override it for a run, until the person sets
+one in Settings during that run. With none set, clientd dials nothing
+(`DaemonStatus.Server` is "not set", its note says to type the address in
+Settings › Me) and the front ends open Settings › Me by themselves.
+`chatserver.New(store)` and `chatclientd.New(store)` take nothing else.
 
 ### A new method
 
@@ -204,12 +214,10 @@ in any language app-spec has a client for) and method calls.
 |---|---|
 | `COMMS_CHAT_LAN_HOME` | a profile's folder directly (history, roster, identity), over `COMMS_CHAT_LAN_PROFILE` |
 | `COMMS_CHAT_LAN_SOCK` | the client daemon's socket path |
-| `COMMS_CHAT_LAN_SERVER` | the server's address, for a client that cannot hear the beacon |
+| `COMMS_CHAT_LAN_SERVER` | the server's address for one run, over the one in Settings › Me (`--server` is over this) |
 | `COMMS_CHAT_LAN_PORT` | the port the server listens on |
 | `COMMS_CHAT_LAN_PROFILE` | the profile: `~/.data/comms-chat-lan/<profile>`, its socket and web ports (`--profile`; a front end passes it to the clientd it starts) |
 | `COMMS_CHAT_LAN_NICK` | override the nickname for one run |
-| `COMMS_CHAT_LAN_NO_DISCOVERY` | announce nothing, hear nothing |
-| `COMMS_CHAT_LAN_IFACE` | pin the beacon to one interface |
 | `COMMS_CHAT_LAN_NO_NOTIFY` | never raise a desktop notification |
 | `COMMS_CHAT_LAN_DOWNLOADS` | where accepted files land |
 | `GOFRAMEWORK_DESKTOP_UI_THEME` | any desktop-ui theme pack, for the GUI (desktop-ui's own; the other `GOFRAMEWORK_DESKTOP_UI_*` too) |
@@ -223,7 +231,7 @@ The tests open no window and no terminal. The window is built offscreen
 (`platform.EnvBackend` set to `offscreen`, `platform.EnvTray` to `stub`,
 `platform.EnvNotify` to `off`), the terminal UI runs on terminal-ui's
 terminal in memory (`terminal-ui/uitest`), and every server a test starts
-listens on 127.0.0.1 (`Server.Host`) with discovery off. `tools/testenv.sh`
+listens on 127.0.0.1 (`Server.Host`). `tools/testenv.sh`
 takes the display and the session bus away as well, and points the XDG
 directories at a temporary one. Build against the local goframework
 workspace (go.work) with `GOPROXY=off`.
@@ -233,12 +241,8 @@ GOPROXY=off tools/testenv.sh go test ./...
 GOPROXY=off tools/testenv.sh go test -race ./...
 ```
 
-`TestAClientFindsAServerOverMulticast` joins a real multicast group: run
-the chatwire tests only where that is welcome.
-
 The parsers of what comes from outside are fuzzed (`-parallel=2`, under
-goframework's tools/capped.sh): `FuzzReadFrame` and `FuzzParseBeacon`
-(chatwire), `FuzzServerSession` (chatserver: any bytes after a hello, the
+goframework's tools/capped.sh): `FuzzReadFrame` (chatwire), `FuzzServerSession` (chatserver: any bytes after a hello, the
 server still enrols the next client), `FuzzHistoryLoader` and
 `FuzzRosterAndPrefs` (chat: any file, and a message appended after it is
 there once on the next start; a broken roster never hides the history),
@@ -272,8 +276,6 @@ rather than the ones that cover a line:
 * `TestTheCacheIsReadableWhileTheServerIsUnreachable` and
   `TestAMessageComposedWhileTheServerIsDownIsSentLater` — why there is a
   client daemon at all.
-* `TestAClientFindsAServerOverMulticast` — a real beacon over loopback
-  multicast, skipped where there is no multicast route.
 * `TestTheWindowIsAccessible` and
   `TestTheWindowPaintsInVeryDifferentThemes` — the real window,
   offscreen, audited and painted in three theme packs.

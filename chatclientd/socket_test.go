@@ -11,7 +11,6 @@ import (
 
 	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chatclient"
-	"github.com/codemodify/comms-chat-lan/chatwire"
 )
 
 func newDaemon(t *testing.T) *Daemon {
@@ -20,7 +19,7 @@ func newDaemon(t *testing.T) *Daemon {
 	if err != nil && store == nil {
 		t.Fatal(err)
 	}
-	return New(store, chatwire.NoDiscovery())
+	return New(store)
 }
 
 // The socket is the daemon's authorisation boundary: our own user gets

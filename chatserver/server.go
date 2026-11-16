@@ -77,8 +77,6 @@ type Server struct {
 	// deleted are the rooms deleted and not joined again (deleted.go).
 	delMu   sync.Mutex
 	deleted map[string]bool
-	// Disc announces this server on the LAN. Nil means [chatwire.NoDiscovery].
-	Disc chatwire.Discovery
 	// Port is the TCP port clients connect to. Zero means
 	// [chatwire.DefaultServerPort]; a test passes -1 for any free port.
 	Port int
@@ -86,7 +84,7 @@ type Server struct {
 	// which is what a server on the LAN is for; 127.0.0.1 for a server
 	// that must not be reachable from the network (StartInProcess).
 	Host string
-	// Name is what the server calls itself in its announcement.
+	// Name is what the server calls itself in its welcome.
 	Name string
 	// Log receives one line for anything worth knowing about. Nil discards.
 	Log func(string)
@@ -108,19 +106,15 @@ type Server struct {
 	xfers   map[chat.TransferID]*relay
 	listen  string
 	host    string
-	note    string
 	started time.Time
 	wg      sync.WaitGroup
 }
 
 // New builds a server over a store.
-func New(store *chat.Store, disc chatwire.Discovery) *Server {
-	if disc == nil {
-		disc = chatwire.NoDiscovery()
-	}
+func New(store *chat.Store) *Server {
 	host, _ := os.Hostname()
 	return &Server{
-		Store: store, Disc: disc,
+		Store: store,
 		conns: map[chat.PeerID][]*clientConn{},
 		xfers: map[chat.TransferID]*relay{},
 		host:  strings.TrimSuffix(host, ".local"),
@@ -135,7 +129,7 @@ func (s *Server) ID() chatwire.ServerID {
 	return chatwire.ServerID(s.Store.Self().ID)
 }
 
-// DisplayName is what the server announces itself as.
+// DisplayName is what the server calls itself in its welcome.
 func (s *Server) DisplayName() string {
 	if n := strings.TrimSpace(s.Name); n != "" {
 		return chat.ClipRunes(n, 48)
@@ -252,12 +246,6 @@ func (s *Server) Run(ctx context.Context) error {
 	s.mu.Unlock()
 	s.logf("listening for clients on %s (TLS 1.3), key %s", s.Listen(), s.Identity.Fingerprint.Grouped())
 
-	s.Disc.Update(chatwire.Announcement{
-		Version: chatwire.ProtocolVersion, ID: s.ID(),
-		Name: s.DisplayName(), Host: s.host, Port: actual,
-		Key: s.Identity.Fingerprint.String(),
-	})
-
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -274,27 +262,6 @@ func (s *Server) Run(ctx context.Context) error {
 				defer s.wg.Done()
 				s.handleConn(ctx, c)
 			}()
-		}
-	}()
-
-	discDone := make(chan struct{})
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		defer close(discDone)
-		err := s.Disc.Run(ctx, chatwire.DiscoveryEvents{
-			Note: func(msg string) {
-				s.mu.Lock()
-				s.note = msg
-				s.mu.Unlock()
-				s.logf("%s", msg)
-			},
-		})
-		if err != nil {
-			s.mu.Lock()
-			s.note = err.Error()
-			s.mu.Unlock()
-			s.logf("announcement stopped: %v", err)
 		}
 	}()
 
@@ -319,16 +286,8 @@ func (s *Server) Run(ctx context.Context) error {
 	<-ctx.Done()
 	_ = ln.Close()
 	s.closeAll()
-	<-discDone
 	s.wg.Wait()
 	return nil
-}
-
-// Note is the last discovery problem, for the logs. Empty means none.
-func (s *Server) Note() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.note
 }
 
 // ----------------------------------------------------------- connections

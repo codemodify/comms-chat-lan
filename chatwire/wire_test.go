@@ -3,7 +3,6 @@ package chatwire
 import (
 	"bytes"
 	"encoding/binary"
-	"net"
 	"strings"
 	"testing"
 	"time"
@@ -104,54 +103,5 @@ func TestWelcomeIsCheckedToo(t *testing.T) {
 	err := ValidWelcome(Frame{Type: FrameError, Reason: "no"})
 	if err == nil || !strings.Contains(err.Error(), "refused") {
 		t.Fatalf("an error frame came back as %v", err)
-	}
-}
-
-func TestBeaconPacketRoundTripAndTheAddressComesFromThePacket(t *testing.T) {
-	a := Announcement{
-		Version: ProtocolVersion, ID: ServerID(strings.Repeat("a", 32)),
-		Name: "the office", Host: "box", Port: 47772, Key: strings.Repeat("0f", 32),
-	}
-	pkt, err := encodeBeacon(a)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.HasPrefix(pkt, []byte(BeaconMagic)) {
-		t.Fatalf("packet does not start with the magic: %q", pkt[:12])
-	}
-	src := &net.UDPAddr{IP: net.IPv4(10, 0, 0, 7), Port: 47771}
-	got, ok := parseBeacon(pkt, src)
-	if !ok {
-		t.Fatal("our own packet did not parse")
-	}
-	// The address is built from where the packet came from, not from what
-	// it says: an announcement may lie about its name but may not point
-	// anyone at a third machine.
-	if got.Addr != "10.0.0.7:47772" {
-		t.Fatalf("addr %q, want 10.0.0.7:47772", got.Addr)
-	}
-	if got.Key != a.Key {
-		t.Fatalf("key %q, want %q", got.Key, a.Key)
-	}
-}
-
-func TestBeaconRejectsRubbishOnTheGroup(t *testing.T) {
-	src := &net.UDPAddr{IP: net.IPv4(10, 0, 0, 7), Port: 47771}
-	for _, pkt := range [][]byte{
-		[]byte("some other protocol entirely"),
-		[]byte("CHATLAN/1 " + `{"v":1,"id":"` + strings.Repeat("a", 32) + `","port":47772}`), // the old protocol
-		[]byte(BeaconMagic + "not json"),
-		[]byte(BeaconMagic + `{"v":99,"id":"aaaa","port":1}`),                                                                         // wrong version
-		[]byte(BeaconMagic + `{"v":2,"id":"nothex--------------------------------","port":1}`),                                        // bad id
-		[]byte(BeaconMagic + `{"v":2,"id":"` + strings.Repeat("a", 32) + `","port":0}`),                                               // no port
-		[]byte("CHATLAN/2 " + `{"v":2,"id":"` + strings.Repeat("a", 32) + `","port":47772}`),                                          // the protocol in the clear
-		[]byte(BeaconMagic + `{"v":3,"id":"` + strings.Repeat("a", 32) + `","port":47772}`),                                           // no key
-		[]byte(BeaconMagic + `{"v":3,"id":"` + strings.Repeat("a", 32) + `","port":47772,"key":"` + strings.Repeat("0f", 31) + `"}`),  // a short key
-		[]byte(BeaconMagic + `{"v":3,"id":"` + strings.Repeat("a", 32) + `","port":47772,"key":"` + strings.Repeat("0f ", 32) + `"}`), // a key with spaces
-		{},
-	} {
-		if _, ok := parseBeacon(pkt, src); ok {
-			t.Errorf("accepted %q", pkt)
-		}
 	}
 }

@@ -10,7 +10,6 @@ import (
 	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chatapi"
 	"github.com/codemodify/comms-chat-lan/chatclient"
-	"github.com/codemodify/comms-chat-lan/chatwire"
 	appclient "goframework.io/app-plugin/client"
 	"goframework.io/app-spec/protocol"
 )
@@ -47,7 +46,7 @@ func FuzzChatAPI(f *testing.F) {
 		f.Fatal(err)
 	}
 	socket := filepath.Join(f.TempDir(), "clientd.sock")
-	listener, err := Listen(ctx, socket, New(store, chatwire.NoDiscovery()), ListenOptions{})
+	listener, err := Listen(ctx, socket, New(store), ListenOptions{})
 	if err != nil {
 		f.Fatal(err)
 	}
