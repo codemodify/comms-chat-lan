@@ -830,6 +830,7 @@ func (u *UI) selectIndex(i int) {
 	u.pane.SetSelected("")
 	u.pane.End()
 	u.drawHeadline()
+	u.drawStatus()
 	go func() {
 		if _, err := u.client.MarkRead(conv); err == nil {
 			u.post(u.reloadConvs)
@@ -1060,7 +1061,19 @@ func (u *UI) drawStatus() {
 	self, up, st, reason := u.self, u.up, u.status, u.reason
 	u.mu.Unlock()
 	// "nick @ server-ip" and nothing else, as the window's title bar.
-	u.joined.SetText(" " + chat.JoinedAs(self.Nick, st, up))
+	// nick@server:port/where, as the window's title (the owner, 2026-11-15)
+	where := ""
+	if conv := u.currentConv(); conv.IsRoom() {
+		where = conv.Room()
+	} else if peer := chat.ConvPeer(conv); peer != "" {
+		u.mu.Lock()
+		where = u.peerName[peer]
+		u.mu.Unlock()
+		if where == "" {
+			where = chat.ShortID(peer)
+		}
+	}
+	u.joined.SetText(" " + chat.Title(self.Nick, st, up, where))
 	text := ""
 	switch {
 	case !up:

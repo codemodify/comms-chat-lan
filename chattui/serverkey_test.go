@@ -89,7 +89,7 @@ func TestTheTerminalWarnsOfAChangedServerKeyAndAccepts(t *testing.T) {
 	// The top bar says who joined where: the nickname at the address the
 	// connection reached.
 	u.reloadAll()
-	if got := u.joined.Text(); !strings.Contains(got, " @ 127.0.0.1") {
+	if got := u.joined.Text(); !strings.Contains(got, "@127.0.0.1:") {
 		t.Fatalf("the top bar says %q", got)
 	}
 	if !u.problem.Hidden() {
@@ -105,7 +105,7 @@ func TestTheTerminalWarnsOfAChangedServerKeyAndAccepts(t *testing.T) {
 	waitFor(t, "the client to notice", func() bool { return !connected() })
 	u.reloadKeys()
 	u.drawStatus()
-	if u.problem.Hidden() || !strings.Contains(u.problem.Text(), "unreachable") || strings.Contains(u.joined.Text(), "@ 127.0.0.1") {
+	if u.problem.Hidden() || !strings.Contains(u.problem.Text(), "unreachable") || strings.Contains(u.joined.Text(), "@127.0.0.1:") {
 		t.Fatalf("the server gone: top bar %q, problem line %q (hidden %v)", u.joined.Text(), u.problem.Text(), u.problem.Hidden())
 	}
 	if err := os.Remove(filepath.Join(serverDir, chatwire.KeyFile)); err != nil {

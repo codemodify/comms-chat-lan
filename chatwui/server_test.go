@@ -314,7 +314,7 @@ func TestThePageIsBuilt(t *testing.T) {
 	}
 	// the page's own theme, kept in this browser; the random names from
 	// chat/nickname.go's words; the joined line's address
-	for _, needed := range []string{`"comms-chat-lan-client-wui.theme"`, `data-theme`, `"wobbly"`, `"otter"`, `serverIP`, `" @ "`} {
+	for _, needed := range []string{`"comms-chat-lan-client-wui.theme"`, `data-theme`, `"wobbly"`, `"otter"`, `serverAddr`, `"@"+`} {
 		if !strings.Contains(string(script)+text, needed) {
 			t.Errorf("the page lacks %s", needed)
 		}

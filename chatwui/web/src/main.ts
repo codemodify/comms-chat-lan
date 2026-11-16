@@ -250,11 +250,17 @@ function whereTo(): string {
 	return "looking for a server…";
 }
 
-// joinedAt is chat.JoinedAs past the nickname: " @ 192.168.1.20", the IP
-// address the daemon's connection to the server reached, once joined; else
-// " · " and where the messages go.
+// joinedAt is chat.Title past the nickname (the owner, 2026-11-15):
+// "@192.168.1.20:47772/lobby", the address and port the daemon's
+// connection reached and the open conversation (a channel's name or a
+// person's nickname), "@192.168.1.20:47772" with none open; else " · " and
+// where the messages go.
 function joinedAt(): string {
-	if (up && status?.connected && status.serverIP) return " @ " + status.serverIP;
+	if (up && status?.connected && status.serverAddr) {
+		const where = current.startsWith("room:") ? current.slice(5)
+			: current ? (peer(peerOfConv(current))?.nick || "") : "";
+		return "@" + status.serverAddr + (where ? "/" + where : "");
+	}
 	return " · " + whereTo();
 }
 
@@ -378,7 +384,7 @@ function drawMe(): void {
 // two of these side by side, or a tab in the background, say which.
 function drawTitle(): void {
 	const unread = convs.reduce((sum, c) => sum + (c.unread || 0), 0);
-	const name = self?.nick ? `${self.nick} — comms-chat-lan` : "comms-chat-lan";
+	const name = self?.nick ? self.nick + joinedAt() : "comms-chat-lan";
 	document.title = unread > 0 ? `(${unread}) ${name}` : name;
 }
 
@@ -756,6 +762,7 @@ function select(conv: string): void {
 	messages = [];
 	drawConvs();
 	drawHeader();
+	drawMe();
 	void reloadMessages();
 	void markRead(conv);
 }
