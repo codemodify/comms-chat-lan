@@ -330,7 +330,9 @@ def smoke(s):
         bob_page.check_errors("bob's page, before he leaves")
         bob_tui.key("c", mods=["ctrl"])
         bob_page.eval("location.href = 'about:blank'; true")
-        s.wait("bob gray in ana's window", lambda: gui.find("bob, not connected", "list item", exact=False), timeout=8)
+        # a page gone without a goodbye is noticed by clientd's heartbeat
+        # (5 s), then 2 s more: gray within about 8 s
+        s.wait("bob gray in ana's window", lambda: gui.find("bob, not connected", "list item", exact=False), timeout=14)
         if not bob_clientd.alive():
             raise AssertionError("bob's clientd stopped: the step is about it running on")
     with s.step("bob leaves: in his conversation, ana's attach is greyed again"):
