@@ -35,6 +35,7 @@ import (
 	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chatclient"
 	"goframework.io/app-plugin/apptest"
+	"goframework.io/graphics-fonts/goframeworkglyphs"
 )
 
 // step runs one named step as a subtest, so a failure names what broke;
@@ -323,9 +324,15 @@ func TestSmoke(t *testing.T) {
 			t.Fatal(err)
 		}
 		// the window's attach button beside the message box (the owner,
-		// 2026-11-18) asks for the path, as Ctrl+O, which stays
-		bobTUI.waitFor(t, "the attach button beside the message box", smokeWait, "Attach")
-		bobTUI.click(t, "Attach")
+		// 2026-11-18), the paper clip alone as the window's (its stand-in
+		// here, the terminal's font not having GoFramework Glyphs), asks
+		// for the path, as Ctrl+O, which stays
+		clip := goframeworkglyphs.StandIn(goframeworkglyphs.Paperclip)
+		bobTUI.waitFor(t, "the paper clip beside the message box", smokeWait, clip)
+		if strings.Contains(bobTUI.text(), "Attach") {
+			t.Errorf("the attach button has a word; the window's is the paper clip alone:\n%s", bobTUI.text())
+		}
+		bobTUI.click(t, clip)
 		bobTUI.waitFor(t, "the path asked by the attach button", smokeWait, "Send a file: its path")
 		bobTUI.save("attach")
 		bobTUI.send(t, keyEscape)

@@ -523,8 +523,10 @@ def smoke(s):
         tui.key("c", mods=["ctrl"])
         time.sleep(1)
         s.check(tui.alive() and bool(tui.windows()), "Ctrl+L or Ctrl+C ended the terminal UI")
-    with s.step("TUI: the window's attach button beside the message box (the owner, 2026-11-18); Ctrl+O in a channel says files go to one peer"):
-        s.wait("Attach beside the composer", lambda: "Attach" in tui.screen_text(), timeout=8, seen=lambda: tui.screen_text()[-400:])
+    with s.step("TUI: the window's attach button beside the message box, the paper clip alone as the window's (the owner, 2026-11-18); Ctrl+O in a channel says files go to one peer"):
+        clip = ("\U000f006a", "\u2307")  # GoFramework Glyphs' Paperclip, or its stand-in where the font has not got it
+        s.wait("the paper clip beside the composer", lambda: any(c in tui.screen_text() for c in clip), timeout=8, seen=lambda: tui.screen_text()[-400:])
+        s.check("Attach" not in tui.screen_text(), "the attach button has a word (the window's is the clip alone)", tui.screen_text()[-400:])
         tui.shot("attach")
         tui.key("o", mods=["ctrl"])
         s.wait("said", lambda: "files go to one peer" in tui.screen_text(), timeout=8, seen=lambda: tui.screen_text()[-400:])

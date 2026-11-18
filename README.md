@@ -200,8 +200,9 @@ No menus and no status bar, in all three (the owner, 2026-11-14):
   leave, delete, block and unblock (a row of the list), attach and send, accept
   and decline a file, compare keys, retry. The window's are desktop-ui's
   own drawings, the page's GoFramework Glyphs (served by the web UI). The
-  terminal's Settings button is the gear alone; its other buttons carry
-  the icon and a short word, as a terminal shows no tip (the icons are
+  terminal's Settings button is the gear alone and its attach button the
+  paper clip alone, as the window's (Tab reaches both, a click presses
+  them); its other buttons carry the icon and a short word, as a terminal shows no tip (the icons are
   GoFramework Glyphs where the terminal's font has them, else their plain
   Unicode stand-ins).
 * **What the status bar said:** who and where, and how many are here, in
@@ -221,7 +222,7 @@ No menus and no status bar, in all three (the owner, 2026-11-14):
   TUI, and has none of a terminal's own keys (no Ctrl+C quit, Ctrl+L
   redraw or Ctrl+Z suspend) and no slash commands: a line starting with /
   is a message, and every action is a button, as in the window (the
-  attach button beside the message box, as Ctrl+O; the offer strip's
+  paper clip beside the message box, as Ctrl+O; the offer strip's
   Accept the file and Decline the file, the key strip's Compare the
   keys). A terminal without the kitty keyboard protocol has
   Alt+Enter and Alt+, for Shift+Enter and Ctrl+,. The page has no Quit (a

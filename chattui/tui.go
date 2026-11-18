@@ -164,11 +164,11 @@ func (u *UI) build() {
 	u.composer.OnChange(func(typed string) { u.noteTyping(typed != "") })
 	prompt := widgets.NewLabel("> ")
 	// The window's attach button beside the message box (the owner,
-	// 2026-11-18): the paper clip, titled as the TUI's other icon buttons
-	// are (the window's is the clip alone, its tip naming Ctrl+O); it does
-	// what Ctrl+O does, and is greyed while nobody else is
-	// connected to the server (drawAttach).
-	u.attachBtn = widgets.NewButton("Attach", u.attach)
+	// 2026-11-18): the paper clip alone, no word, exactly as the window's
+	// (as Settings' gear here); Tab reaches it and a click presses it. It
+	// does what Ctrl+O does, and is greyed while nobody else is connected
+	// to the server (drawAttach).
+	u.attachBtn = widgets.NewButton("", u.attach)
 	u.attachBtn.SetIcon(ui.Glyph(string(goframeworkglyphs.Paperclip)))
 	u.attachBtn.SetFlat(true)
 	u.attachBtn.SetDisabled(true)
@@ -524,7 +524,7 @@ Return        send
 Every action has a button as well (the top bar: the channels and users
 shown or hidden, Settings; the Channels header: a new channel; a
 channel's row: leave, delete; a user's row: block or unblock; the message
-box: attach; a file offered: accept, decline; a server's new key: compare
+box: the paper clip, a file to send; a file offered: accept, decline; a server's new key: compare
 and accept).`
 
 func (u *UI) showHelp() {

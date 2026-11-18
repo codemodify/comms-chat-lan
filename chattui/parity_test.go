@@ -9,6 +9,7 @@ import (
 	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chatclient"
 	"github.com/codemodify/comms-chat-lan/chatclientd"
+	"goframework.io/graphics-fonts/goframeworkglyphs"
 	widgets "goframework.io/terminal-ui-widgets"
 	"goframework.io/terminal-ui/uitest"
 )
@@ -182,16 +183,25 @@ func TestOnlyTheWindowsKeys(t *testing.T) {
 }
 
 // TestTheAttachButton: the window's attach button beside the message box
-// (the owner, 2026-11-18), in the terminal: on screen next to the composer,
-// greyed while nobody else is connected to the server, as the window's;
-// pressed with someone here in a one-to-one conversation it asks for the
-// path, as Ctrl+O (which stays); in a channel it says files go to one peer.
+// (the owner, 2026-11-18), in the terminal: the paper clip alone, no word,
+// exactly as the window's, on screen next to the composer, greyed while
+// nobody else is connected to the server, as the window's; Tab reaches it
+// from the composer once someone is here; pressed with someone here in a
+// one-to-one conversation it asks for the path, as Ctrl+O (which stays);
+// in a channel it says files go to one peer.
 func TestTheAttachButton(t *testing.T) {
 	u, _, driver := newTestUI(t)
 	driver.Start(u.Root())
 	driver.App.Do(u.Start)
-	driver.Wait(shows(driver, "Channels", "Attach"))
+	clip := driver.App.GlyphText(string(goframeworkglyphs.Paperclip)) // the clip, or its stand-in
+	driver.Wait(shows(driver, "Channels", clip))
 	driver.Wait(u.composer.Focused)
+	if u.attachBtn.Icon().Word != string(goframeworkglyphs.Paperclip) {
+		t.Error("the attach button is not the paper clip")
+	}
+	if strings.Contains(driver.Screen(), "Attach") {
+		t.Errorf("the screen says Attach; the window's button is the clip alone:\n%s", driver.Screen())
+	}
 	// (driver.Wait runs the app's loop, so a Do is waited for with it)
 	greyed, read := false, make(chan struct{})
 	driver.App.Do(func() { greyed = !u.attachBtn.Focusable(); close(read) })
@@ -200,7 +210,21 @@ func TestTheAttachButton(t *testing.T) {
 		t.Fatal("the attach button is on with nobody else here")
 	}
 
-	// someone here, a channel open: what Ctrl+O says
+	// someone here: Tab from the composer reaches the clip
+	focused := make(chan struct{})
+	driver.App.Do(func() {
+		u.mu.Lock()
+		u.online = 1
+		u.mu.Unlock()
+		u.drawAttach()
+		u.composer.Focus()
+		close(focused)
+	})
+	driver.Wait(closed(focused))
+	driver.Press("tab")
+	driver.Wait(u.attachBtn.Focused)
+
+	// a channel open: what Ctrl+O says
 	driver.App.Do(func() {
 		u.mu.Lock()
 		u.online = 1
