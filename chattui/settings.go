@@ -21,8 +21,8 @@ import (
 // Settings, on the terminal: the button at the right end of the top bar
 // (no menu bar, the owner 2026-11-14). Who you are and the notifications
 // are clientd's, as the window's are; the theme is this program's own,
-// kept in ~/.config/comms-chat-lan/comms-chat-lan-client-tui.json. The
-// panels the slash commands open are a button each here too.
+// kept in ~/.config/comms-chat-lan/comms-chat-lan-client-tui.json. About
+// and Keyboard, the window's last tabs, are buttons here.
 
 // Prefs is what the terminal keeps of its own.
 type Prefs struct {
@@ -239,7 +239,7 @@ func (u *UI) showSettings() {
 	form.AddStartButton("Connect", connect)
 	form.AddStartButton("Another name", func() { _ = nick.SetValue(chat.RandomNick()) }).SetIcon(ui.Glyph(string(goframeworkglyphs.Refresh)))
 	// a key held for the server: compared here, as in the window's Me
-	compare = form.AddStartButton("Compare keys…", func() { dialog.Close(); u.showFingerprints() })
+	compare = form.AddStartButton("Compare keys…", func() { dialog.Close(); u.showKeyChange() })
 	compare.SetIcon(ui.Glyph(string(goframeworkglyphs.Key)))
 	compare.SetHidden(st.KeyChange == nil)
 	form.SetButtons("Save", "Cancel")
@@ -252,7 +252,7 @@ func (u *UI) showSettings() {
 	}
 	panels := ui.Row(
 		iconButton(goframeworkglyphs.Info, "About", open(u.showAbout)),
-		iconButton(goframeworkglyphs.Help, "Keys and commands", open(u.showHelp)),
+		iconButton(goframeworkglyphs.Help, "Keyboard", open(u.showHelp)),
 	)
 	panels.SetGap(1)
 

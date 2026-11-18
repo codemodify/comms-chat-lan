@@ -55,12 +55,21 @@ type UI struct {
 	// the joined line, the one key a new user is told about, and Settings
 	// at its right end; the problem line under it, there only while
 	// something is wrong.
-	joined         *widgets.Label
-	kitty          bool // the terminal speaks the kitty keyboard protocol: the window's keys alone (bindKeys)
-	settingsBtn    *widgets.Button
-	problem        *widgets.Label
-	settings       *widgets.Dialog // Settings, while it is up
-	settingsFormOf *widgets.Form
+	joined      *widgets.Label
+	kitty       bool // the terminal speaks the kitty keyboard protocol: the window's keys alone (bindKeys)
+	settingsBtn *widgets.Button
+	problem     *widgets.Label
+	// problemRow is the problem line and, while a server is refused for
+	// its key, the window's Compare the keys (serverkey.go).
+	problemRow *ui.Flex
+	compareBtn *widgets.Button
+	// The window's offer strip: a file waiting for an answer in the
+	// conversation on screen, Accept and Decline (offers.go).
+	offerBar             *ui.Flex
+	offerText            *widgets.Label
+	acceptBtn, declineBt *widgets.Button
+	settings             *widgets.Dialog // Settings, while it is up
+	settingsFormOf       *widgets.Form
 
 	// entries is what the pane shows: the conversation, then the lines
 	// this UI wrote itself (note), which the next reload drops.
@@ -165,16 +174,21 @@ func (u *UI) build() {
 	u.problem = widgets.NewLabel("")
 	u.problem.SetTone(widgets.ToneWarning)
 	u.problem.SetTruncate(widgets.TruncateEnd)
-	u.problem.SetHidden(true)
+	u.problem.SetWidth(ui.Fill(1))
+	u.compareBtn = iconButton(goframeworkglyphs.Key, "Compare the keys", u.showKeyChange)
+	u.compareBtn.SetFlat(true)
+	u.problemRow = ui.Row(u.problem, u.compareBtn)
+	u.problemRow.SetHidden(true)
+	u.buildOfferBar()
 
-	right := ui.Column(u.pane, u.typingLine, input)
+	right := ui.Column(u.pane, u.offerBar, u.typingLine, input)
 	right.SetWidth(ui.Fill(1))
 	u.channelList.SetHeight(ui.Fill(1))
 	u.userList.SetHeight(ui.Fill(1))
 	// The Channels header carries New channel (the owner, 2026-11-16): a
 	// row over the list, its name and a + button at its end.
 	u.newBtn = iconButton(goframeworkglyphs.Plus, "New", func() {
-		u.prompt("Channel Name", "", func(s string) { u.submit("/join " + s) })
+		u.prompt("Channel Name", "", u.joinChannel)
 	})
 	u.newBtn.SetFlat(true)
 	channelsHead := widgets.NewLabel(" Channels")
@@ -192,7 +206,7 @@ func (u *UI) build() {
 	}
 	body := ui.Row(left, right)
 	body.SetHeight(ui.Fill(1))
-	u.root = ui.Column(top, u.problem, body)
+	u.root = ui.Column(top, u.problemRow, body)
 
 	// The window's keys, exactly (the owner, 2026-11-18): Enter sends,
 	// Shift+Enter starts a line (Alt+Enter in an older terminal, which
@@ -206,7 +220,7 @@ func (u *UI) build() {
 	u.app.Bind("cursor.pageDown")
 	for _, command := range []ui.Command{
 		{Name: "chat.join", Title: "A new channel, or join one", Keys: []string{"ctrl+n"}, Run: func() {
-			u.prompt("Channel Name", "", func(s string) { u.submit("/join " + s) })
+			u.prompt("Channel Name", "", u.joinChannel)
 		}},
 		// the window's keys (its menus' before 2026-11-14): a file to the
 		// peer in this conversation, this conversation marked read, quit
@@ -218,7 +232,7 @@ func (u *UI) build() {
 			case u.othersHere() == 0:
 				u.warn("nobody else is connected to the server, so there is no one to send a file to")
 			default:
-				u.prompt("Send a file: its path", "", func(path string) { u.submit("/send " + path) })
+				u.prompt("Send a file: its path", "", u.offerFile)
 			}
 		}},
 		{Name: "chat.markRead", Title: "Mark read", Keys: []string{"ctrl+r"}, Hidden: true, Run: func() {
@@ -230,7 +244,9 @@ func (u *UI) build() {
 				}()
 			}
 		}},
-		{Name: "chat.quit", Title: "Quit", Keys: []string{"ctrl+q"}, Run: func() { u.app.Quit() }},
+		// Ctrl+Q, the window's, and Alt+X, every suite TUI's quit (the
+		// owner, 2026-11-18): terminalKeys
+
 		// the list hidden or shown, as the top bar's button (the owner,
 		// 2026-11-16); the composer binds nothing to it
 		{Name: "chat.pane", Title: "Hide or show the list", Keys: []string{"alt+w"}, Run: func() { u.togglePane() }},
@@ -247,6 +263,17 @@ func (u *UI) build() {
 	} {
 		u.app.AddCommand(command)
 	}
+}
+
+// terminalKeys leaves the terminal only the window's keys (the owner,
+// 2026-11-18): Ctrl+Q quits, as the window's, and Alt+X, every suite
+// TUI's quit; terminal-ui's Ctrl+C quit, Ctrl+L redraw and Ctrl+Z suspend
+// have no meaning in the window, so they go. The starting screen has them
+// too.
+func terminalKeys(app *ui.App) {
+	app.Bind("app.quit", "ctrl+q", "alt+x")
+	app.Bind("app.suspend")
+	app.Bind("app.redraw")
 }
 
 // Root is the UI's widget, to run in the app.
@@ -371,168 +398,84 @@ func (u *UI) moveSelection(delta int) {
 
 // ------------------------------------------------------------- the commands
 
-// submit handles one line from the composer: a slash command, or a
-// message. The commands are the ones a terminal user expects to exist,
-// and each is a single RPC.
+// submit sends one line from the composer as a message to the
+// conversation open. The window's composer has no commands, and neither
+// has this one (the owner, 2026-11-18): a line starting with / is a
+// message like any other; what the commands did are the buttons, as the
+// window's.
 func (u *UI) submit(text string) {
-	if !strings.HasPrefix(text, "/") {
-		conv := u.currentConv()
-		if conv == "" {
-			u.warn("pick a conversation first (Tab, then the arrows)")
-			return
-		}
-		if _, err := u.client.Send(conv, text); err != nil {
-			u.fail(err)
-		}
-		u.noteTyping(false)
+	conv := u.currentConv()
+	if conv == "" {
+		u.warn("pick a conversation first (Tab, then the arrows)")
 		return
 	}
-
-	cmd, arg := text, ""
-	if i := strings.IndexByte(text, ' '); i > 0 {
-		cmd, arg = text[:i], strings.TrimSpace(text[i+1:])
+	if _, err := u.client.Send(conv, text); err != nil {
+		u.fail(err)
 	}
-	switch cmd {
-	case "/help", "/?":
-		u.showHelp()
-	case "/join":
-		if arg == "" {
-			u.warn("usage: /join <channel>")
-			return
-		}
-		room, err := u.client.JoinRoom(arg)
-		if err != nil {
-			u.fail(err)
-			return
-		}
-		u.reloadConvs()
-		u.selectConv(chat.RoomConv(room))
-	case "/leave":
-		conv := u.currentConv()
-		if arg == "" && conv.IsRoom() {
-			arg = conv.Room()
-		}
-		if arg == "" {
-			u.warn("usage: /leave <channel>")
-			return
-		}
-		if err := u.client.LeaveRoom(arg); err != nil {
-			u.fail(err)
-			return
-		}
-		u.reloadConvs()
-	case "/nick":
-		if arg == "" {
-			u.warn("usage: /nick <name>")
-			return
-		}
-		u.mu.Lock()
-		id := u.self
-		u.mu.Unlock()
-		id.Nick = arg
-		out, err := u.client.SetIdentity(id)
-		if err != nil {
-			u.fail(err)
-			return
-		}
-		u.mu.Lock()
-		u.self = out
-		u.mu.Unlock()
-		u.drawStatus()
-	case "/send":
-		if arg == "" {
-			u.warn("usage: /send <path to a file>")
-			return
-		}
-		conv := u.currentConv()
-		if conv == "" || conv.IsRoom() {
-			u.warn("files go to one peer, not to a channel")
-			return
-		}
-		if u.othersHere() == 0 {
-			u.warn("nobody else is connected to the server, so there is no one to send a file to")
-			return
-		}
-		go func() {
-			if _, err := u.client.OfferFile(conv, arg); err != nil {
-				u.post(func() { u.fail(err) })
-			}
-		}()
-	case "/accept", "/decline":
-		u.answerTransfer(cmd == "/accept", arg)
-	case "/delete":
-		conv := u.currentConv()
-		if arg == "" && conv.IsRoom() {
-			arg = conv.Room()
-		}
-		if arg == "" {
-			u.warn("usage: /delete <channel>")
-			return
-		}
-		u.confirmDelete(chat.CanonRoom(arg))
-	case "/block", "/unblock":
-		u.setBlocked(cmd == "/block", arg)
-	case "/notify":
-		u.setNotify(arg)
-	case "/about":
-		u.showAbout()
-	case "/server":
-		u.setServer(arg)
-	case "/fingerprints":
-		u.showFingerprints()
-	case "/accept-key":
-		u.acceptKey()
-	case "/quit":
-		u.app.Quit()
-	default:
-		u.warn("no such command: " + cmd + "  (/help)")
-	}
+	u.noteTyping(false)
 }
 
-// setBlocked blocks or unblocks a peer, as the GUI's Block This Peer does:
-// the one named (a nickname, or the start of an id), or the peer of the
-// conversation open.
-func (u *UI) setBlocked(blocked bool, name string) {
-	verb := "block"
-	if !blocked {
-		verb = "unblock"
-	}
-	var peer chat.Peer
+// joinChannel is the Channels header's + and Ctrl+N: joins the channel
+// named (a new one if nobody uses the name) and opens it.
+func (u *UI) joinChannel(name string) {
+	name = strings.TrimSpace(name)
 	if name == "" {
-		id := chat.ConvPeer(u.currentConv())
-		if id == "" {
-			u.warn("/" + verb + " applies to one peer: open a conversation with them, or /" + verb + " <name>")
-			return
-		}
-		peer.ID = id
-	} else {
-		peers, err := u.client.Peers()
-		if err != nil {
-			u.fail(err)
-			return
-		}
-		var found []chat.Peer
-		for _, p := range peers {
-			if strings.EqualFold(p.DisplayName(), name) || strings.HasPrefix(string(p.ID), name) {
-				found = append(found, p)
-			}
-		}
-		switch len(found) {
-		case 0:
-			u.warn("nobody here is called " + name + "  (/who)")
-			return
-		case 1:
-			peer = found[0]
-		default:
-			u.warn(fmt.Sprintf("%d peers match %s: give the start of an id  (/who)", len(found), name))
-			return
-		}
+		return
 	}
-	if err := u.client.Block(peer.ID, blocked); err != nil {
+	room, err := u.client.JoinRoom(name)
+	if err != nil {
 		u.fail(err)
 		return
 	}
-	who := peer.DisplayName()
+	u.reloadConvs()
+	u.selectConv(chat.RoomConv(room))
+}
+
+// leaveChannel is a channel's Leave: the others stay.
+func (u *UI) leaveChannel(room string) {
+	if err := u.client.LeaveRoom(room); err != nil {
+		u.fail(err)
+		return
+	}
+	u.reloadConvs()
+}
+
+// offerFile is Ctrl+O's path: offers the file to the peer in this
+// conversation.
+func (u *UI) offerFile(path string) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return
+	}
+	conv := u.currentConv()
+	if conv == "" || conv.IsRoom() {
+		u.warn("files go to one peer, not to a channel")
+		return
+	}
+	if u.othersHere() == 0 {
+		u.warn("nobody else is connected to the server, so there is no one to send a file to")
+		return
+	}
+	go func() {
+		if _, err := u.client.OfferFile(conv, path); err != nil {
+			u.post(func() { u.fail(err) })
+		}
+	}()
+}
+
+// setBlocked blocks or unblocks a peer, as the window's Block and Unblock
+// on a user's row.
+func (u *UI) setBlocked(blocked bool, id chat.PeerID) {
+	if err := u.client.Block(id, blocked); err != nil {
+		u.fail(err)
+		return
+	}
+	u.mu.Lock()
+	who := u.peerName[id]
+	u.mu.Unlock()
+	if who == "" {
+		who = chat.ShortID(id)
+	}
 	if blocked {
 		u.note(widgets.ToneMuted, who+" is blocked here: the server still relays them, this machine drops them")
 	} else {
@@ -541,174 +484,48 @@ func (u *UI) setBlocked(blocked bool, name string) {
 	u.reloadConvs()
 }
 
-// setNotify shows or changes when new messages ring, the preferences the
-// GUI's dialog shows: on or off, every message or one-to-one ones only, and
-// a channel message naming you all the same.
-func (u *UI) setNotify(arg string) {
-	prefs, err := u.client.NotifyPrefs()
-	if err != nil {
-		u.fail(err)
-		return
-	}
-	switch strings.Join(strings.Fields(strings.ToLower(arg)), " ") {
-	case "":
-		u.note(widgets.ToneMuted, notifyLine(prefs))
-		return
-	case "on":
-		prefs.Enabled = true
-	case "off":
-		prefs.Enabled = false
-	case "all":
-		prefs.Enabled, prefs.DirectOnly = true, false
-	case "direct":
-		prefs.Enabled, prefs.DirectOnly = true, true
-	case "mentions on":
-		prefs.Mentions = true
-	case "mentions off":
-		prefs.Mentions = false
-	default:
-		u.warn("usage: /notify [on | off | all | direct | mentions on | mentions off]")
-		return
-	}
-	out, err := u.client.SetNotifyPrefs(prefs)
-	if err != nil {
-		u.fail(err)
-		return
-	}
-	u.note(widgets.ToneMuted, notifyLine(out))
-}
-
-// notifyLine says when new messages ring.
-func notifyLine(p chat.NotifyPrefs) string {
-	switch {
-	case !p.Enabled:
-		return "notifications: off"
-	case p.DirectOnly && p.Mentions:
-		return "notifications: one-to-one messages, and channel messages that name you"
-	case p.DirectOnly:
-		return "notifications: one-to-one messages only"
-	default:
-		return "notifications: every new message"
-	}
-}
-
-// answerTransfer accepts or declines an offer. With no argument it acts on
-// the oldest offer still waiting, which is what a person means nine times
-// out of ten.
-func (u *UI) answerTransfer(accept bool, id string) {
-	list, err := u.client.Transfers()
-	if err != nil {
-		u.fail(err)
-		return
-	}
-	var pick chat.Transfer
-	found := false
-	for i := len(list) - 1; i >= 0; i-- {
-		tr := list[i]
-		if tr.State != chat.TransferIncoming {
-			continue
-		}
-		if id != "" && !strings.HasPrefix(string(tr.ID), id) && tr.Name != id {
-			continue
-		}
-		pick, found = tr, true
-		break
-	}
-	if !found {
-		u.warn("no file offer is waiting")
-		return
-	}
-	if accept {
-		err = u.client.AcceptFile(pick.ID)
-	} else {
-		err = u.client.DeclineFile(pick.ID, "declined")
-	}
-	if err != nil {
-		u.fail(err)
-	}
-}
-
 // ------------------------------------------------------------- the panels
 
-const helpText = `Keys
-  Tab / Shift+Tab   move between the list, the transcript and the composer
-  Alt+Up / Alt+Down previous / next conversation, without leaving the composer
-  Page Up / Down    scroll the transcript, from the composer too
-  Ctrl+N            a new channel, or join one
-  Ctrl+O            send a file to the peer in this conversation
-  Ctrl+R            mark this conversation read
-  Alt+W             hide or show the list (channels and users)
-  Ctrl+,            Settings
-  Ctrl+Q            quit
-  Escape            close a panel
+// keysText is Settings' Keyboard: the window's (chatui's Settings ›
+// Keyboard), and Alt+X, every suite TUI's quit.
+const keysText = `Ctrl+N        a new channel, or join one
+Ctrl+O        send a file to the peer in this conversation
+Ctrl+R        mark this conversation read
+Ctrl+Q        quit (Alt+X too)
+Ctrl+,        Settings
+Alt+W         hide or show the list (channels and users)
+Alt+Up/Down   previous / next conversation
+Page Up/Down  scroll the conversation
+Escape        close a panel
+Tab           move between the list, the transcript and the composer
+Return        send
 
-Commands
-  /join <channel>   join a channel (a new one if nobody uses the name) and open it
-  /leave [channel]  leave a channel (the current one by default); the others stay
-  /delete [channel] delete a channel for everybody: everyone in it moves to #default
-  /nick <name>      change the name the LAN sees
-  /send <path>      offer a file to the peer in this conversation
-  /accept [name]    accept the waiting file offer
-  /decline [name]   refuse it
-  /block [name]     drop a peer's messages on this machine (this conversation's peer by default)
-  /unblock [name]   take them back
-  /notify [...]     when new messages ring: on, off, all, direct, mentions on|off
-  /server [address] the server (host or host:port): shows it, or connects there
-  /about            where the data lives, the ids and the keys
-  /fingerprints     this machine's key and the server's, to compare
-  /accept-key       accept the server's new key, once compared
-  /quit             quit
-
-What this is
-  A LAN chat with one server on your own network and no accounts.
-  Enrolment is open: anyone who can reach the server can join in. What
-  goes between this machine and the server is encrypted (TLS 1.3), and
-  each end pins the other's key the first time they meet: a server with
-  another key is refused until you compare and accept it (/fingerprints).
-  See docs/security.md.`
+Every action has a button as well (the top bar: the channels and users
+shown or hidden, Settings; the Channels header: a new channel; a
+channel's row: leave, delete; a user's row: block or unblock; a file
+offered: accept, decline; a server's new key: compare and accept).`
 
 func (u *UI) showHelp() {
-	text := helpText
+	text := keysText
 	if !u.kitty {
 		// an older terminal: the window's keys it cannot send, on Alt+
 		// (the owner, 2026-11-18: said only where the terminal needs it)
-		text = strings.Replace(text, "\n\nCommands", "\n\nThis terminal cannot send Shift+Enter or Ctrl+,: they are on Alt+ that key here\n  Alt+Enter         a new line in the message\n  Alt+,             Settings\n\nCommands", 1)
+		text += "\n\nThis terminal cannot send Shift+Enter or Ctrl+,: they are on Alt+ that key here\n  Alt+Enter     a new line in the message\n  Alt+,         Settings"
 	}
-	u.showText("Keys and commands", text)
+	u.showText("Keyboard", text)
 }
 
 // bindKeys puts the window's keys an older terminal cannot send (Shift+Enter,
 // Ctrl+,) on Alt+ that key as well, once the terminal has told whether it
 // speaks the kitty keyboard protocol (Start); under it, the window's alone.
 func (u *UI) bindKeys() {
+	terminalKeys(u.app)
 	u.kitty = u.app.Terminal().Capabilities.KittyKeyboard
 	if u.kitty {
 		return
 	}
 	u.app.Bind("edit.newline", "alt+enter", "shift+enter")
 	u.app.Bind("chat.settings", "alt+,", "ctrl+,")
-}
-
-func (u *UI) showPeers() {
-	peers, err := u.client.Peers()
-	if err != nil {
-		u.fail(err)
-		return
-	}
-	var b strings.Builder
-	if len(peers) == 0 {
-		b.WriteString("Nobody else is here yet.\n\nEveryone enrolled with the same server appears a few seconds after\nthey start. If nobody ever appears, this machine may not have found\nthe server: see /status, and docs/protocol.md.")
-	}
-	for _, p := range peers {
-		mark := " "
-		if p.Blocked {
-			mark = "x"
-		}
-		fmt.Fprintf(&b, "%s %-24s  %-8s %-21s %s\n",
-			mark, p.DisplayName(), map[bool]string{true: "here", false: "not here"}[p.Connected], p.Addr, strings.Join(p.Rooms, " "))
-	}
-	b.WriteString("\nx = blocked here: the server still relays them, this machine drops them.")
-	u.showText("Who is here", b.String())
 }
 
 // showAbout is Settings' About: the five things chat.AboutItems names
@@ -727,26 +544,10 @@ func (u *UI) showAbout() {
 	u.showText("About", strings.TrimRight(b.String(), "\n"))
 }
 
-// setServer is /server and Settings' Server: with nothing, where the
-// server is; with an address, that server, connected at once (TCP only,
-// typed: the owner, 2026-11-16), and what came of it in the transcript.
+// setServer is Settings' Server: that server, connected at once (TCP
+// only, typed: the owner, 2026-11-16), and what came of it in the
+// transcript.
 func (u *UI) setServer(typed string) {
-	if strings.TrimSpace(typed) == "" {
-		st, err := u.client.Status()
-		if err != nil {
-			u.fail(err)
-			return
-		}
-		switch {
-		case st.ServerSet == "":
-			u.warn("No server set: /server host:port (the port is 47772 unless the server says otherwise).")
-		case st.Connected:
-			u.note(widgets.ToneSuccess, "Connected to "+chat.OrNone(st.ServerAddr, st.ServerSet)+".")
-		default:
-			u.warn("The server is " + st.ServerSet + ": " + chat.OrNone(st.Note, "not connected") + ".")
-		}
-		return
-	}
 	addr, err := chat.ServerAddress(typed)
 	if err != nil {
 		u.warn(err.Error())
@@ -763,7 +564,7 @@ func (u *UI) setServer(typed string) {
 			case r.Connected:
 				u.note(widgets.ToneSuccess, "Connected to "+r.Server+".")
 			case r.KeyChange:
-				// the warning and /accept-key come with reloadKeys
+				// the warning and Compare the keys come with reloadKeys
 			default:
 				u.warn(r.Problem + ".")
 			}
@@ -1042,9 +843,10 @@ func (u *UI) currentConv() chat.ConversationID {
 }
 
 func (u *UI) reloadMessages() {
+	u.drawOfferBar()
 	conv := u.currentConv()
 	if conv == "" {
-		u.pane.SetEmpty("Nothing selected yet. Peers appear on the left a few seconds after they start; Ctrl+N joins a channel; Settings › Keys and commands lists every key and command.")
+		u.pane.SetEmpty("Nothing selected yet. Peers appear on the left a few seconds after they start; Ctrl+N joins a channel; Settings › Keyboard lists every key.")
 		u.setEntries(nil)
 		return
 	}
@@ -1199,7 +1001,7 @@ func (u *UI) drawActions(conv chat.ConversationID) {
 
 func (u *UI) leaveSelected() {
 	if conv := u.currentConv(); conv.IsRoom() {
-		u.submit("/leave " + conv.Room())
+		u.leaveChannel(conv.Room())
 	}
 }
 
@@ -1214,11 +1016,7 @@ func (u *UI) blockSelected() {
 	if peer == "" {
 		return
 	}
-	if u.blockShowsUnblock {
-		u.submit("/unblock " + string(peer))
-	} else {
-		u.submit("/block " + string(peer))
-	}
+	u.setBlocked(!u.blockShowsUnblock, peer)
 	u.drawHeadline()
 }
 
@@ -1271,7 +1069,7 @@ func (u *UI) drawStatus() {
 	case !up:
 		text = "comms-chat-lan-clientd is not answering — reconnecting…"
 	case u.keyChangeShown():
-		text = "WARNING: the server's key changed — refused until accepted.   /fingerprints compares   /accept-key accepts"
+		text = "WARNING: the server's key changed — refused until accepted."
 	case !st.Connected && st.Server != "" && st.Server != chat.ServerNotSet:
 		text = "The server is unreachable — showing what this machine already has."
 		if why, ok := strings.CutPrefix(reason, "server: "); ok && why != "" {
@@ -1279,7 +1077,8 @@ func (u *UI) drawStatus() {
 		}
 	}
 	u.problem.SetText(" " + text)
-	u.problem.SetHidden(text == "")
+	u.compareBtn.SetHidden(!u.keyChangeShown())
+	u.problemRow.SetHidden(text == "")
 }
 
 // note puts one line in the transcript that came from us rather than from
@@ -1360,9 +1159,6 @@ func transferLine(tr chat.Transfer) string {
 	line := fmt.Sprintf("%s %-32s %9s  %s", dir, tr.Name, humanSize(tr.Size), state)
 	if tr.Error != "" {
 		line += "  " + tr.Error
-	}
-	if tr.State == chat.TransferIncoming {
-		line += "   /accept or /decline"
 	}
 	return line
 }

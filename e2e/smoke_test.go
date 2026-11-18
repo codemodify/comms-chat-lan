@@ -243,8 +243,10 @@ func TestSmoke(t *testing.T) {
 		anaTUI.send(t, keyEscape)
 		anaTUI.waitUntil(t, "the prompt closed", smokeWait, func(screen string) bool { return !strings.Contains(screen, "Channel Name") })
 	})
-	step(t, "ana's terminal UI: /join a room", func(t *testing.T) {
-		anaTUI.typeText(t, "/join lobby")
+	step(t, "ana's terminal UI: Ctrl+N joins a room (no slash commands: the window has none)", func(t *testing.T) {
+		anaTUI.send(t, ctrl('n'))
+		anaTUI.waitFor(t, "the prompt", smokeWait, "Channel Name")
+		anaTUI.typeText(t, "lobby")
 		anaTUI.send(t, keyEnter)
 		anaTUI.waitFor(t, "the room", smokeWait, "lobby")
 		deadline := time.Now().Add(smokeWait)
@@ -259,9 +261,8 @@ func TestSmoke(t *testing.T) {
 			time.Sleep(25 * time.Millisecond)
 		}
 	})
-	step(t, "ana's terminal UI: /send in a room says files go to one peer", func(t *testing.T) {
-		anaTUI.typeText(t, "/send /etc/hostname")
-		anaTUI.send(t, keyEnter)
+	step(t, "ana's terminal UI: Ctrl+O in a room says files go to one peer", func(t *testing.T) {
+		anaTUI.send(t, ctrl('o'))
 		anaTUI.waitFor(t, "the warning", smokeWait, "files go to one peer")
 	})
 	step(t, "bob's clientd connects", func(t *testing.T) {
@@ -275,8 +276,10 @@ func TestSmoke(t *testing.T) {
 	step(t, "bob's terminal UI: ana in his Users list, connected", func(t *testing.T) {
 		bobTUI.waitFor(t, "ana in Users, a filled (green) dot", smokeWait, "● ana")
 	})
-	step(t, "bob's terminal UI: /join the same room", func(t *testing.T) {
-		bobTUI.typeText(t, "/join lobby")
+	step(t, "bob's terminal UI: Ctrl+N joins the same room", func(t *testing.T) {
+		bobTUI.send(t, ctrl('n'))
+		bobTUI.waitFor(t, "the prompt", smokeWait, "Channel Name")
+		bobTUI.typeText(t, "lobby")
 		bobTUI.send(t, keyEnter)
 		bobTUI.waitFor(t, "the channel with two people, its buttons", smokeWait, "# lobby  2", "Leave", "Delete")
 		if strings.Contains(bobTUI.text(), "2 here") {
@@ -313,17 +316,26 @@ func TestSmoke(t *testing.T) {
 		bobTUI.waitFor(t, "the title names her", smokeWait, "bob@"+server+"/ana")
 	})
 	var sent []byte
-	step(t, "bob sends ana a small file, ana accepts it, it lands in her Downloads", func(t *testing.T) {
+	step(t, "bob sends ana a small file (Ctrl+O), ana accepts it on the offer strip, it lands in her Downloads", func(t *testing.T) {
 		sent = []byte("a small file from bob, " + time.Now().Format(time.RFC3339Nano) + "\n")
 		path := filepath.Join(bob.places.Home, "note.txt")
 		if err := os.WriteFile(path, sent, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		bobTUI.typeText(t, "/send "+path)
+		bobTUI.send(t, ctrl('o'))
+		bobTUI.waitFor(t, "the path asked", smokeWait, "Send a file: its path")
+		bobTUI.typeText(t, path)
 		bobTUI.send(t, keyEnter)
-		anaTUI.waitFor(t, "the offer", smokeWait, "note.txt")
-		anaTUI.typeText(t, "/accept")
-		anaTUI.send(t, keyEnter)
+		for range 12 {
+			if onPeer(anaTUI, "bob") {
+				break
+			}
+			anaTUI.send(t, "\x1b[1;3B") // Alt+Down: the next conversation
+			time.Sleep(150 * time.Millisecond)
+		}
+		anaTUI.waitFor(t, "the offer strip, as the window's", smokeWait, "bob offers note.txt", "Accept the file", "Decline the file")
+		anaTUI.save("offer")
+		anaTUI.click(t, "Accept the file")
 		landed := filepath.Join(ana.places.Home, "Downloads", "note.txt")
 		deadline := time.Now().Add(smokeWait)
 		for {
@@ -337,9 +349,10 @@ func TestSmoke(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 		}
 	})
-	step(t, "bob deletes #lobby: both are moved into #default", func(t *testing.T) {
-		bobTUI.typeText(t, "/delete lobby")
-		bobTUI.send(t, keyEnter)
+	step(t, "bob deletes #lobby (its row's Delete): both are moved into #default", func(t *testing.T) {
+		bobTUI.click(t, "# lobby")
+		bobTUI.waitFor(t, "lobby open", smokeWait, "bob@"+server+"/#lobby")
+		bobTUI.click(t, "Delete")
 		bobTUI.waitFor(t, "the question", smokeWait, "Delete #lobby?", "Everyone in it moves to #default.")
 		bobTUI.save("delete")
 		bobTUI.send(t, keyTab) // from Cancel, the default, to Delete
@@ -443,9 +456,10 @@ func TestSmoke(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 		}
 	})
-	step(t, "ana's terminal UI: /about shows where the data lives, both ids and both keys, and nothing else", func(t *testing.T) {
-		anaTUI.typeText(t, "/about")
-		anaTUI.send(t, keyEnter)
+	step(t, "ana's terminal UI: Settings' About shows where the data lives, both ids and both keys, and nothing else", func(t *testing.T) {
+		anaTUI.send(t, "\x1b[44;5u") // Ctrl+,
+		anaTUI.waitFor(t, "Settings", smokeWait, "Settings — Escape cancels", "Keyboard")
+		anaTUI.click(t, "About")
 		status, _ := ana.client.Status()
 		anaTUI.waitFor(t, "the five", smokeWait, "Storage", "Server's id", "Your id", "Your key", "Server's key",
 			status.ServerID, string(status.Self.ID))
@@ -458,12 +472,18 @@ func TestSmoke(t *testing.T) {
 		anaTUI.send(t, keyEscape)
 		anaTUI.waitUntil(t, "About closed", smokeWait, func(screen string) bool { return !strings.Contains(screen, "Server's id") })
 	})
-	step(t, "ana's terminal UI: /server to an address nobody answers says so, and back connects again", func(t *testing.T) {
-		anaTUI.typeText(t, "/server 127.0.0.1:1")
-		anaTUI.send(t, keyEnter)
+	step(t, "ana's terminal UI: Settings' Server to an address nobody answers says so, and back connects again", func(t *testing.T) {
+		setServer := func(address string) {
+			anaTUI.send(t, "\x1b[44;5u") // Ctrl+,: Settings, the Nickname focused (a server is set)
+			anaTUI.waitFor(t, "Settings", smokeWait, "Settings — Escape cancels", "Server")
+			anaTUI.send(t, "\x1b[Z") // Shift+Tab: the Server field, before it
+			anaTUI.send(t, strings.Repeat(keyBackspace, 40))
+			anaTUI.typeText(t, address)
+			anaTUI.send(t, "\x13") // Ctrl+S: the form's Save
+		}
+		setServer("127.0.0.1:1")
 		anaTUI.waitFor(t, "can't reach", smokeWait, "can't reach 127.0.0.1:1")
-		anaTUI.typeText(t, "/server "+server)
-		anaTUI.send(t, keyEnter)
+		setServer(server)
 		connected(t, ana)
 		anaTUI.waitFor(t, "connected again", smokeWait, "Connected to "+server)
 	})
@@ -478,7 +498,7 @@ func TestSmoke(t *testing.T) {
 		}
 	})
 	step(t, "bob quits his front ends, his clientd running: gray in ana's Users within seconds", func(t *testing.T) {
-		bobTUI.quit(t, ctrl('c'))
+		bobTUI.quit(t, ctrl('q')) // the window's Ctrl+Q
 		start := time.Now()
 		bob.client.Close()
 		anaTUI.waitFor(t, "bob gray", smokeWait, "○ bob")
@@ -499,14 +519,20 @@ func TestSmoke(t *testing.T) {
 			time.Sleep(150 * time.Millisecond)
 		}
 		anaTUI.waitUntil(t, "bob's conversation", smokeWait, func(string) bool { return anaPeer() })
-		anaTUI.typeText(t, "/send /etc/hostname")
-		anaTUI.send(t, keyEnter)
+		anaTUI.send(t, ctrl('o'))
 		anaTUI.waitFor(t, "nobody to send to", smokeWait, "nobody else is connected")
 		anaTUI.waitFor(t, "bob gone, with a conversation: a hollow (gray) dot", smokeWait, "○ bob")
 		anaTUI.save("nobody")
 	})
-	step(t, "ana's terminal UI: Ctrl+C quits", func(t *testing.T) {
-		anaTUI.quit(t, ctrl('c'))
+	step(t, "ana's terminal UI: Ctrl+C and Ctrl+L are not the terminal's quit and redraw; Alt+X quits, as every suite TUI", func(t *testing.T) {
+		anaTUI.send(t, ctrl('c')+ctrl('l'))
+		time.Sleep(time.Second)
+		select {
+		case <-anaTUI.ended:
+			t.Fatal("Ctrl+C or Ctrl+L ended the terminal UI")
+		default:
+		}
+		anaTUI.quit(t, "\x1b[120;3u") // Alt+X, as the kitty keyboard protocol sends it
 	})
 }
 

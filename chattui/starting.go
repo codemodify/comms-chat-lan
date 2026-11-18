@@ -13,7 +13,7 @@ import (
 // is not running and the first connection is made (goframework R115): it
 // says "Connecting…", or "Starting comms-chat-lan-clientd…" when it starts
 // it, then gives the screen to the chat (New). When that fails the screen
-// stays, saying why in the daemon's own words, with Retry (Ctrl+C quits).
+// stays, saying why in the daemon's own words, with Retry (Ctrl+Q or Alt+X quits).
 type Starting struct {
 	app     *ui.App
 	connect func(starting func()) (*chatclient.Client, error)
@@ -33,6 +33,7 @@ type Starting struct {
 // tells starting when it starts clientd.
 func NewStarting(app *ui.App, connect func(starting func()) (*chatclient.Client, error)) *Starting {
 	s := &Starting{app: app, connect: connect}
+	terminalKeys(app)
 	s.status = widgets.NewLabel("Connecting to comms-chat-lan-clientd…")
 	s.detail = widgets.NewLabel("")
 	s.detail.SetWrap(true)

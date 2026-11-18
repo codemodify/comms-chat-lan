@@ -60,7 +60,7 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 
 // The whole of it on the terminal, against real daemons: the server comes
 // back with its ID and another key; the problem line and the transcript
-// warn, /fingerprints shows both keys, /accept-key accepts the one shown,
+// warn, Compare the keys shows them, Accept the New Key accepts the one shown,
 // and the link comes back.
 func TestTheTerminalWarnsOfAChangedServerKeyAndAccepts(t *testing.T) {
 	home := t.TempDir()
@@ -92,10 +92,9 @@ func TestTheTerminalWarnsOfAChangedServerKeyAndAccepts(t *testing.T) {
 	if got := u.joined.Text(); !strings.Contains(got, "@127.0.0.1:") {
 		t.Fatalf("the top bar says %q", got)
 	}
-	if !u.problem.Hidden() {
+	if !u.problemRow.Hidden() {
 		t.Fatalf("a problem line while connected: %q", u.problem.Text())
 	}
-	u.submit("/fingerprints")
 	st, _ := cli.Status()
 	if st.ServerKey != srv.Fingerprint().Grouped() || st.Fingerprint == "" {
 		t.Fatalf("Status: %q, %q", st.ServerKey, st.Fingerprint)
@@ -105,7 +104,7 @@ func TestTheTerminalWarnsOfAChangedServerKeyAndAccepts(t *testing.T) {
 	waitFor(t, "the client to notice", func() bool { return !connected() })
 	u.reloadKeys()
 	u.drawStatus()
-	if u.problem.Hidden() || !strings.Contains(u.problem.Text(), "unreachable") || strings.Contains(u.joined.Text(), "@127.0.0.1:") {
+	if u.problemRow.Hidden() || !strings.Contains(u.problem.Text(), "unreachable") || strings.Contains(u.joined.Text(), "@127.0.0.1:") {
 		t.Fatalf("the server gone: top bar %q, problem line %q (hidden %v)", u.joined.Text(), u.problem.Text(), u.problem.Hidden())
 	}
 	if err := os.Remove(filepath.Join(serverDir, chatwire.KeyFile)); err != nil {
@@ -121,23 +120,20 @@ func TestTheTerminalWarnsOfAChangedServerKeyAndAccepts(t *testing.T) {
 	if got := u.transcriptText(); !strings.Contains(got, "Warning: the server's key changed.") || !strings.Contains(got, srv2.Fingerprint().Grouped()[:14]) {
 		t.Fatalf("the transcript:\n%s", got)
 	}
-	if !u.keyChangeShown() || !strings.Contains(u.problem.Text(), "key changed") || u.problem.Hidden() {
-		t.Fatalf("the problem line does not warn: %q", u.problem.Text())
+	if !u.keyChangeShown() || !strings.Contains(u.problem.Text(), "key changed") || u.problemRow.Hidden() || u.compareBtn.Hidden() {
+		t.Fatalf("the problem line does not warn, with Compare the keys: %q", u.problem.Text())
 	}
 	if connected() {
 		t.Fatal("connected to a server with a changed key")
 	}
-	u.submit("/accept-key")
+	u.acceptKey(*u.keyChange) // Compare the keys › Accept the New Key
 	waitFor(t, "the link to come back", connected)
 	if got := u.transcriptText(); !strings.Contains(got, "Accepted the server's key") {
-		t.Fatalf("the transcript after /accept-key:\n%s", got)
+		t.Fatalf("the transcript after Accept the New Key:\n%s", got)
 	}
 	u.reloadKeys()
-	if u.keyChangeShown() {
+	u.drawStatus()
+	if u.keyChangeShown() || !u.compareBtn.Hidden() {
 		t.Fatal("still warning after the key was accepted")
-	}
-	u.submit("/accept-key")
-	if got := u.transcriptText(); !strings.Contains(got, "No server's key is waiting") {
-		t.Fatalf("a second /accept-key said:\n%s", got)
 	}
 }

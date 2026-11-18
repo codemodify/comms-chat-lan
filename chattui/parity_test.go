@@ -65,7 +65,7 @@ func TestTheWindowsKeys(t *testing.T) {
 	driver.Wait(shows(driver, "files go to one peer, not to a channel"))
 	driver.Press("ctrl+r")
 	for _, key := range []string{"Ctrl+O", "Ctrl+R", "Ctrl+Q"} {
-		if !strings.Contains(helpText, key) {
+		if !strings.Contains(keysText, key) {
 			t.Errorf("the help does not list %s", key)
 		}
 	}
@@ -74,10 +74,44 @@ func TestTheWindowsKeys(t *testing.T) {
 	}
 }
 
+// TestAltXQuitsAndTerminalKeysAreGone (the owner, 2026-11-18): Alt+X
+// quits, as every suite TUI, and Ctrl+Q, the window's; terminal-ui's
+// Ctrl+C quit, Ctrl+L redraw and Ctrl+Z suspend are no keys here.
+func TestAltXQuitsAndTerminalKeysAreGone(t *testing.T) {
+	for _, key := range []string{"alt+x", "ctrl+q"} {
+		u, _, driver := newTestUI(t)
+		driver.Start(u.Root())
+		driver.App.Do(u.Start)
+		driver.Wait(shows(driver, "Channels"))
+		driver.Wait(u.composer.Focused)
+		if key == "alt+x" {
+			driver.Press("ctrl+c", "ctrl+l", "ctrl+z")
+			driver.Settle()
+			select {
+			case <-driver.App.Done():
+				t.Fatal("a terminal-only key quit")
+			default:
+			}
+			for _, name := range []string{"app.redraw", "app.suspend"} {
+				if c, ok := driver.App.Command(name); ok && len(c.Keys) > 0 {
+					t.Fatalf("%s still on %v", name, c.Keys)
+				}
+			}
+		}
+		driver.Press(key)
+		select {
+		case <-driver.App.Done():
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s did not quit:\n%s", key, driver.Screen())
+		}
+	}
+}
+
 // TestOnlyTheWindowsKeys (the owner, 2026-11-18): the terminal has the
 // window's keys and no others: Ctrl+G and Ctrl+U/Ctrl+D do nothing of
-// their own (the help is Settings' Keys and commands), Shift+Enter starts
-// a line, Enter sends; no Files panel or /files (the window has none). In
+// their own (the keys are Settings' Keyboard), Shift+Enter starts
+// a line, Enter sends; no Files panel, no slash commands (the window has
+// none). In
 // an older terminal Alt+Enter starts a line and Alt+, opens Settings, and
 // the help says so; under the kitty protocol it does not.
 func TestOnlyTheWindowsKeys(t *testing.T) {
@@ -88,8 +122,8 @@ func TestOnlyTheWindowsKeys(t *testing.T) {
 	driver.Wait(u.composer.Focused)
 	driver.Press("ctrl+g")
 	driver.Settle()
-	if strings.Contains(driver.Screen(), "Keys and commands") {
-		t.Fatal("Ctrl+G opened the help: the window has no such key")
+	if strings.Contains(driver.Screen(), "Keyboard — Escape closes") {
+		t.Fatal("Ctrl+G opened the keys: the window has no such key")
 	}
 	driver.Type("one")
 	driver.Press("shift+enter")
@@ -98,22 +132,17 @@ func TestOnlyTheWindowsKeys(t *testing.T) {
 	if got := u.composer.Text(); got != "one\ntwo" {
 		t.Fatalf("Shift+Enter: the composer holds %q", got)
 	}
-	for _, gone := range []string{"/files", "Ctrl+G", "Ctrl+U", "Alt+Enter", "Alt+,"} {
-		if strings.Contains(helpText, gone) {
-			t.Errorf("the help still names %s", gone)
+	for _, gone := range []string{"/files", "/join", "Ctrl+G", "Ctrl+U", "Ctrl+C", "Ctrl+L", "Alt+Enter", "Alt+,"} {
+		if strings.Contains(keysText, gone) {
+			t.Errorf("the keys list still names %s", gone)
 		}
 	}
 	driver.App.Do(u.showHelp)
-	driver.Wait(shows(driver, "Keys and commands"))
+	driver.Wait(shows(driver, "Keyboard — Escape closes"))
 	if strings.Contains(driver.Screen(), "Alt+,") {
 		t.Error("the help names Alt+, under the kitty protocol")
 	}
 	driver.Press("escape")
-	driver.App.Do(func() { u.submit("/files") })
-	driver.Settle()
-	if strings.Contains(driver.Screen(), "No files have been offered") {
-		t.Error("/files still lists the transfers")
-	}
 
 	t.Run("older terminal", func(t *testing.T) {
 		t.Setenv(chat.EnvHome, t.TempDir())
@@ -146,7 +175,7 @@ func TestOnlyTheWindowsKeys(t *testing.T) {
 		driver.App.Do(u.showHelp)
 		driver.Wait(shows(driver, "Alt+Enter", "Alt+,"))
 		driver.Press("escape")
-		driver.Wait(func() bool { return !strings.Contains(driver.Screen(), "Keys and commands") })
+		driver.Wait(func() bool { return !strings.Contains(driver.Screen(), "Keyboard — Escape closes") })
 		driver.Press("alt+,")
 		driver.Wait(shows(driver, "Settings — Escape cancels"))
 	})

@@ -157,8 +157,8 @@ No menus and no status bar, in all three (the owner, 2026-11-14):
   colour; files accepted without asking), notifications, the
   appearance, security (the encryption, both keys, Compare keys when a
   server's key changed), the keys, about. The terminal's Settings opens
-  Who is here, Files, Fingerprints, Status and Keys and commands as
-  buttons; the page's has a Files page.
+  About and Keyboard as buttons (no Files list in any front end since
+  2026-11-18).
 * **The appearance is each front end's own.** The window is Breeze light
   (the owner's light default for every app, 2026-11-15), whatever
   look.json says, until Settings › Appearance picks one for comms-chat-lan
@@ -214,13 +214,19 @@ No menus and no status bar, in all three (the owner, 2026-11-14):
   there is no Security page; About shows only where the data lives
   (the profile's folder), the server's id, your id, your key and the
   server's key, each copyable. The terminal's Settings has the Server
-  field and an About button (`/about`; `/server` shows or sets it).
-* **Keys** are those of before: Ctrl+N, Ctrl+O, Ctrl+R, Ctrl+Q,
-  Alt+Up/Down, Page Up/Down, Escape in the window (Ctrl+G and the slash
-  commands in the terminal; the page's Alt keys and F1, which opens
-  Settings › Keyboard). Settings is Ctrl+, in all three (the owner,
-  2026-11-15; in a terminal where it tells Ctrl+, from ",": the kitty
-  keyboard protocol).
+  field and an About button.
+* **Keys** are the window's in all three (the owner, 2026-11-18): Ctrl+N,
+  Ctrl+O, Ctrl+R, Ctrl+Q, Alt+W, Alt+Up/Down, Page Up/Down, Escape, and
+  Ctrl+, for Settings. The terminal also quits on Alt+X, as every suite
+  TUI, and has none of a terminal's own keys (no Ctrl+C quit, Ctrl+L
+  redraw or Ctrl+Z suspend) and no slash commands: a line starting with /
+  is a message, and every action is a button, as in the window (the
+  offer strip's Accept the file and Decline the file, the key strip's
+  Compare the keys). A terminal without the kitty keyboard protocol has
+  Alt+Enter and Alt+, for Shift+Enter and Ctrl+,. The page has no Quit (a
+  tab cannot close itself) and leaves Ctrl+N to the browser (the + by
+  Channels does it); Settings › Notifications has Let this browser show
+  notifications while the browser has not been asked.
 
 ```sh
 comms-chat-lan-server --name "the office"      # what it calls itself
@@ -329,14 +335,14 @@ whoever can reach the server is in.**
   another server answering in place of the one it was with, is refused
   before a byte of the conversation goes to it, and all three front ends
   say so: a warning strip with Compare Keys… in the window, a warning on
-  the line under the top bar and in the transcript (with `/fingerprints` and
-  `/accept-key`) in the terminal, an alert strip with Compare keys… on the
+  the line under the top bar (with Compare the keys and Accept the New
+  Key, as the window's) and in the transcript in the terminal, an alert strip with Compare keys… on the
   web page. It stays refused until the person compares the fingerprints
   with the server's (comms-chat-lan-server prints its key when it starts)
   by phone or in person and accepts the new key.
 * **Fingerprints to compare.** Each front end shows this machine's key
   and the server's (Settings › About in the window and on the page,
-  `/about` and `/fingerprints` in the terminal), as 16 groups of four
+  Settings › About and Compare the keys in the terminal), as 16 groups of four
   hexadecimal digits: the SHA-256 of the key.
 * **A client's id is its key's.** The server pins each client's key
   under its id at its first enrolment (`clients.pins`); another key cannot

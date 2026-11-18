@@ -8,10 +8,11 @@ import (
 	"github.com/codemodify/comms-chat-lan/chat"
 )
 
-// The keys, on the terminal: /fingerprints shows this machine's key and
-// the server's; when clientd refused a server for its key the line under
-// the top bar says so for as long as it lasts, the transcript gets the whole warning
-// once (with the bell), and /accept-key accepts the key it showed.
+// The keys, on the terminal, as in the window: when clientd refused a
+// server for its key the line under the top bar says so for as long as it
+// lasts, with Compare the keys (and Settings' Compare keys…), which shows
+// both keys and Accept the New Key; the transcript gets the whole warning
+// once (with the bell).
 
 // reloadKeys reads Status: where the messages go, the fingerprints, and
 // any server refused for its key.
@@ -37,7 +38,7 @@ func (u *UI) reloadKeys() {
 	change := st.KeyChange
 	if change != nil && (before == nil || before.Server != change.Server || before.Presented != change.Presented) {
 		u.note(widgets.ToneDanger, wrap(chat.KeyChangeHeadline(*change)+"\n\n"+chat.KeyChangeText(*change)+
-			"\n\n/fingerprints shows both keys again; /accept-key accepts the one that answered.", 76))
+			"\n\nCompare the keys, over this line, shows them again and accepts the one that answered.", 76))
 		u.app.Bell()
 	}
 }
@@ -48,30 +49,36 @@ func (u *UI) keyChangeShown() bool {
 	return u.keyChange != nil
 }
 
-func (u *UI) showFingerprints() {
-	u.reloadKeys()
-	u.mu.Lock()
-	own, server, change := u.ownKey, u.serverKey, u.keyChange
-	u.mu.Unlock()
-	u.showText("Fingerprints", wrap(chat.FingerprintsText(own, server, change), 76))
-}
-
-// acceptKey accepts the key of the server held for its key: the one the
-// warning and /fingerprints showed.
-func (u *UI) acceptKey() {
+// showKeyChange is the window's dialog behind the strip: both keys, and
+// Accept the New Key; Not Now, the default, leaves the server refused.
+func (u *UI) showKeyChange() {
 	u.reloadKeys()
 	u.mu.Lock()
 	change := u.keyChange
 	u.mu.Unlock()
 	if change == nil {
-		u.warn("No server's key is waiting to be accepted.")
+		u.drawStatus()
 		return
 	}
-	if err := u.client.AcceptServerKey(change.Server, change.Presented); err != nil {
+	held := *change
+	var dialog *widgets.Dialog
+	accept := widgets.NewButton("Accept the New Key", func() {
+		dialog.Close()
+		u.acceptKey(held)
+	})
+	later := widgets.NewButton("Not Now", func() { dialog.Close() })
+	body := widgets.NewLabel(wrap(chat.KeyChangeText(held), 72))
+	dialog = widgets.ShowDialog(u.app, chat.KeyChangeHeadline(held)+" — Escape closes", body, accept, later)
+	later.Focus()
+}
+
+// acceptKey accepts the key the server held for its key presented.
+func (u *UI) acceptKey(held chat.KeyChange) {
+	if err := u.client.AcceptServerKey(held.Server, held.Presented); err != nil {
 		u.fail(err)
 		return
 	}
-	u.note(widgets.ToneSuccess, "Accepted the server's key "+change.Presented+".")
+	u.note(widgets.ToneSuccess, "Accepted the server's key "+held.Presented+".")
 	u.reloadKeys()
 	u.drawStatus()
 }

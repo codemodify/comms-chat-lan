@@ -41,7 +41,7 @@ answering in place of the one the client was enrolled with, is refused in
 the handshake, before the hello: nothing of the conversation, not even the
 client's name, reaches it. Every front end then says so and keeps saying
 so (the window's warning strip and its Compare Keys… dialog, the
-terminal's line under its top bar, transcript, `/fingerprints` and `/accept-key`, the
+terminal's line under its top bar with Compare the keys and its dialog, the transcript, the
 web page's alert strip and dialog), showing the pinned key and the one
 presented (and Settings › Me shows Compare keys beside the server's
 connection state while a key is held). The person compares the presented

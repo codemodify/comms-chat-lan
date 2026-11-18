@@ -142,47 +142,53 @@ func TestTheTerminalUIShowsTheConversationItIsGiven(t *testing.T) {
 	}
 }
 
-func TestSlashCommandsReachTheDaemon(t *testing.T) {
+// TestTheButtonsReachTheDaemon: what the slash commands did (gone: the
+// owner, 2026-11-18) the window's buttons do, through clientd: a channel
+// joined (the Channels header's +, Ctrl+N), a message sent, the channel
+// left (its row's Leave).
+func TestTheButtonsReachTheDaemon(t *testing.T) {
 	u, cli, _ := newTestUI(t)
 
-	u.submit("/join general")
+	u.joinChannel("general")
 	rooms, err := cli.Rooms()
 	if err != nil || len(rooms) != 2 || rooms[1].Room != "general" { // #default, then general
-		t.Fatalf("/join did not join: %#v %v", rooms, err)
+		t.Fatalf("joining did not join: %#v %v", rooms, err)
 	}
-
-	u.submit("/nick sam")
-	id, err := cli.Identity()
-	if err != nil || id.Nick != "sam" {
-		t.Fatalf("/nick did not change the nickname: %#v %v", id, err)
+	if u.currentConv() != chat.RoomConv("general") {
+		t.Fatalf("the channel joined is not open: %v", u.currentConv())
 	}
-
-	u.selectConv(chat.RoomConv("general"))
 	u.submit("hello everyone")
 	msgs, err := cli.Messages(chat.RoomConv("general"), 0)
 	if err != nil || len(msgs) != 1 || msgs[0].Body != "hello everyone" {
 		t.Fatalf("the message did not reach the daemon: %#v %v", msgs, err)
 	}
-
-	u.submit("/leave")
+	u.leaveSelected()
 	if rooms, err := cli.Rooms(); err != nil || len(rooms) != 1 { // #default stays
-		t.Fatalf("/leave did not leave: %#v %v", rooms, err)
+		t.Fatalf("Leave did not leave: %#v %v", rooms, err)
 	}
 }
 
-func TestAnUnknownCommandSaysSoRatherThanSendingIt(t *testing.T) {
+// TestASlashIsAMessage: no slash commands (the owner, 2026-11-18, strict
+// parity with the window, whose composer has none): a line starting with
+// / goes to the conversation as it is, as in the window.
+func TestASlashIsAMessage(t *testing.T) {
 	u, cli, _ := newTestUI(t)
-	u.submit("/join general")
-	u.selectConv(chat.RoomConv("general"))
-	u.selectIndex(0)
-
-	u.submit("/nonsense")
-	if got := u.transcriptText(); !strings.Contains(got, "no such command") {
-		t.Fatalf("no complaint about an unknown command:\n%s", got)
+	u.joinChannel("general")
+	for _, line := range []string{"/join lobby", "/nick sam", "/quit"} {
+		u.submit(line)
 	}
 	msgs, _ := cli.Messages(chat.RoomConv("general"), 0)
-	if len(msgs) != 0 {
-		t.Fatalf("a mistyped command was sent to the room as a message: %#v", msgs)
+	if len(msgs) != 3 || msgs[0].Body != "/join lobby" || msgs[2].Body != "/quit" {
+		t.Fatalf("the lines were not sent as messages: %#v", msgs)
+	}
+	if rooms, _ := cli.Rooms(); len(rooms) != 2 {
+		t.Fatalf("/join acted: %#v", rooms)
+	}
+	if id, _ := cli.Identity(); id.Nick == "sam" {
+		t.Fatal("/nick acted")
+	}
+	if strings.Contains(u.transcriptText(), "no such command") {
+		t.Fatalf("the transcript speaks of commands:\n%s", u.transcriptText())
 	}
 }
 
@@ -213,13 +219,13 @@ func TestTheTerminalUIDrawsOnASimulatedTerminal(t *testing.T) {
 	})
 	driver.Wait(shows(driver, "on my way"))
 
-	// Settings › Keys and commands puts the help up (the window's
-	// Keyboard page; no key of its own, as in the window).
+	// Settings › Keyboard puts the keys up (the window's Keyboard page;
+	// no key of its own, as in the window).
 	driver.App.Do(u.showHelp)
-	driver.Wait(shows(driver, "Keys and commands"))
+	driver.Wait(shows(driver, "Keyboard — Escape closes", "Ctrl+Q        quit (Alt+X too)"))
 	// And Escape had better take it away again.
 	driver.Press("escape")
-	driver.Wait(func() bool { return !strings.Contains(driver.Screen(), "Keys and commands") })
+	driver.Wait(func() bool { return !strings.Contains(driver.Screen(), "Keyboard — Escape closes") })
 }
 
 func shows(driver *uitest.Driver, texts ...string) func() bool {
@@ -280,61 +286,11 @@ func TestAMessageLineShowsWhetherItGotThere(t *testing.T) {
 	}
 }
 
-// TestNotifyAndBlockFromTheTerminal: /notify shows and changes the same
-// preferences as the GUI's dialog, and /block and /unblock say what they
-// need when there is nobody to block (the terminal had neither: the GUI's
-// parity, release-gaps.md).
-func TestNotifyAndBlockFromTheTerminal(t *testing.T) {
-	u, cli, _ := newTestUI(t)
-
-	u.submit("/notify")
-	if got := u.transcriptText(); !strings.Contains(got, "notifications: every new message") {
-		t.Fatalf("/notify did not say how it stands:\n%s", got)
-	}
-	u.submit("/notify direct")
-	if p, err := cli.NotifyPrefs(); err != nil || !p.Enabled || !p.DirectOnly || !p.Mentions {
-		t.Fatalf("/notify direct: %+v %v", p, err)
-	}
-	if got := u.transcriptText(); !strings.Contains(got, "one-to-one messages, and channel messages that name you") {
-		t.Fatalf("/notify direct said:\n%s", got)
-	}
-	u.submit("/notify mentions off")
-	if p, err := cli.NotifyPrefs(); err != nil || p.Mentions || !p.DirectOnly {
-		t.Fatalf("/notify mentions off: %+v %v", p, err)
-	}
-	u.submit("/notify off")
-	if p, err := cli.NotifyPrefs(); err != nil || p.Enabled {
-		t.Fatalf("/notify off: %+v %v", p, err)
-	}
-	u.submit("/notify all")
-	if p, err := cli.NotifyPrefs(); err != nil || !p.Enabled || p.DirectOnly {
-		t.Fatalf("/notify all: %+v %v", p, err)
-	}
-	u.submit("/notify loudly")
-	if got := u.transcriptText(); !strings.Contains(got, "usage: /notify") {
-		t.Fatalf("a wrong /notify said:\n%s", got)
-	}
-
-	u.submit("/block")
-	if got := u.transcriptText(); !strings.Contains(got, "/block applies to one peer") {
-		t.Fatalf("/block with no conversation said:\n%s", got)
-	}
-	u.submit("/unblock nobody")
-	if got := u.transcriptText(); !strings.Contains(got, "nobody here is called nobody") {
-		t.Fatalf("/unblock of a stranger said:\n%s", got)
-	}
-}
-
-// No presence (the owner, 2026-11-14): no /presence and nothing in the
-// help; and Ctrl+P is no key of the terminal's (the 2026-11-13 round).
+// No presence (the owner, 2026-11-14): nothing in the keys list; and
+// Ctrl+P is no key of the terminal's (the 2026-11-13 round).
 func TestThereIsNoPresence(t *testing.T) {
-	u, _, _ := newTestUI(t)
-	if strings.Contains(helpText, "Ctrl+P") || strings.Contains(helpText, "presence") {
-		t.Error("the help still lists Ctrl+P or presence")
-	}
-	u.submit("/presence away")
-	if got := u.transcriptText(); !strings.Contains(got, "no such command: /presence") {
-		t.Fatalf("/presence said:\n%s", got)
+	if strings.Contains(keysText, "Ctrl+P") || strings.Contains(keysText, "presence") {
+		t.Error("the keys list still has Ctrl+P or presence")
 	}
 }
 
@@ -424,14 +380,14 @@ func TestCtrlCommaOpensSettings(t *testing.T) {
 	if got := u.composer.Text(); got != "" {
 		t.Fatalf("Ctrl+, typed %q into the composer", got)
 	}
-	if !strings.Contains(helpText, "Ctrl+,") {
+	if !strings.Contains(keysText, "Ctrl+,") {
 		t.Error("the help does not list Ctrl+,")
 	}
 }
 
 // No header over the conversation (the owner, 2026-11-15): the selected
 // channel's Leave and Delete under the list (no Delete on #default), the
-// new-channel prompt titled "Channel Name", /delete asks, then moves
+// new-channel prompt titled "Channel Name", Delete asks, then moves
 // everyone to #default.
 func TestTheChannelsButtonsAndDelete(t *testing.T) {
 	u, cli, driver := newTestUI(t)
@@ -453,7 +409,7 @@ func TestTheChannelsButtonsAndDelete(t *testing.T) {
 		if u.leaveBtn.Hidden() || !u.deleteBtn.Hidden() {
 			t.Errorf("on #default: leave hidden %v, delete hidden %v", u.leaveBtn.Hidden(), u.deleteBtn.Hidden())
 		}
-		u.submit("/delete default")
+		u.confirmDelete(chat.DefaultRoom)
 		close(done)
 	})
 	driver.Wait(closed(done))
@@ -487,10 +443,6 @@ func TestTwoListsAndThePaneToggle(t *testing.T) {
 	driver.App.Do(func() { u.paneBtn.Press(); close(again) })
 	driver.Wait(closed(again))
 	driver.Wait(shows(driver, "Channels", "Users"))
-	u2 := make(chan struct{})
-	driver.App.Do(func() { u.submit("/who"); close(u2) })
-	driver.Wait(closed(u2))
-	driver.Wait(shows(driver, "no such command: /who"))
 	_ = cli
 }
 
@@ -508,25 +460,20 @@ func TestAltWTogglesTheList(t *testing.T) {
 	if got := u.composer.Text(); got != "" {
 		t.Fatalf("Alt+W typed %q", got)
 	}
-	if !strings.Contains(helpText, "Alt+W") {
+	if !strings.Contains(keysText, "Alt+W") {
 		t.Error("the help lacks Alt+W")
 	}
 }
 
 // The server is typed (TCP only, no discovery: the owner, 2026-11-16):
-// /server says none is set, refuses what is not an address, and About is
-// the five things and nothing else.
+// Settings' Server refuses what is not an address.
 func TestTheServerIsTypedInTheTerminal(t *testing.T) {
 	u, _, _ := newTestUI(t)
-	u.submit("/server")
-	if got := u.transcriptText(); !strings.Contains(got, "No server set") {
-		t.Fatalf("/server with none set:\n%s", got)
-	}
-	u.submit("/server http://kestrel/")
+	u.setServer("http://kestrel/")
 	if got := u.transcriptText(); !strings.Contains(got, "only host or host:port") {
-		t.Fatalf("/server with a URL:\n%s", got)
+		t.Fatalf("a URL for the server:\n%s", got)
 	}
-	if strings.Contains(helpText, "/status") || strings.Contains(helpText, "/fingerprints     ") && !strings.Contains(helpText, "/about") {
-		t.Fatal("the help still lists /status, or not /about")
+	if strings.Contains(keysText, "/") && strings.Contains(keysText, "/fingerprints") {
+		t.Fatal("the keys list still names a command")
 	}
 }

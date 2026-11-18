@@ -416,8 +416,10 @@ def smoke(s):
     with s.step("GUI: the window shows bob's answer (a screen reader reads it)"):
         s.wait("bob's answer in the window", lambda: any("hi ana, bob here" in t for t in gui.texts()), timeout=8)
         gui.shot("answered")
-    with s.step("TUI: ana's terminal joins the room, reads it, writes in it"):
-        tui.type("/join lobby")
+    with s.step("TUI: ana's terminal joins the room (Ctrl+N, no slash commands), reads it, writes in it"):
+        tui.key("n", mods=["ctrl"])
+        s.wait("the prompt", lambda: "Channel Name" in tui.screen_text(), timeout=8)
+        tui.type("lobby")
         tui.key("Return")
         s.wait("the room's messages", lambda: "hi ana, bob here" in tui.screen_text(), timeout=10, seen=lambda: tui.screen_text()[-400:])
         tui.type("and from ana's terminal")
@@ -425,7 +427,9 @@ def smoke(s):
         bob_page.wait("the terminal's message", "document.querySelector('#messages')?.textContent.includes(\"and from ana's terminal\")")
         tui.shot("room")
     with s.step("TUI: bob's terminal reads the room"):
-        bob_tui.type("/join lobby")
+        bob_tui.key("n", mods=["ctrl"])
+        s.wait("the prompt", lambda: "Channel Name" in bob_tui.screen_text(), timeout=8)
+        bob_tui.type("lobby")
         bob_tui.key("Return")
         s.wait("the room's messages", lambda: "and from ana's terminal" in bob_tui.screen_text(), timeout=10)
         bob_tui.shot("room")
@@ -480,6 +484,9 @@ def smoke(s):
                       "[...document.querySelectorAll('#dlg-settings [role=tab]')].map(t => t.textContent).join('|') === 'Me|Notifications|Appearance|Keyboard|About'")
         ana_page.wait("Light and Dark only, Light the default", "[...document.querySelectorAll('input[name=theme]')].map(r => r.value).join('|') === 'light|dark' && "
                       "document.documentElement.dataset.theme === 'light'")
+        ana_page.wait("Notifications has Let this browser show notifications (the owner, 2026-11-18), there while the browser has not been asked",
+                      "(() => { const b = document.querySelector('#pf-browser'); return !!b && b.textContent === 'Let this browser show notifications' && "
+                      "b.hidden === (!('Notification' in window) || Notification.permission !== 'default'); })()")
         ana_page.key("Escape")
         ana_page.wait("Settings closed", "document.querySelector('#dlg-settings')?.open !== true")
         ana_page.key("F1")
@@ -501,14 +508,18 @@ def smoke(s):
         s.check("Files" not in tui.screen_text(), "Settings still has a Files button (the window has none)", tui.screen_text()[-400:])
         tui.key("Escape")
         s.wait("Settings closed", lambda: "Nickname" not in tui.screen_text(), timeout=8)
-    with s.step("TUI: only the window's keys: Ctrl+G opens nothing, /files lists nothing"):
+    with s.step("TUI: only the window's keys: Ctrl+G opens nothing; a slash line is a message (no commands), Ctrl+L and Ctrl+C do nothing"):
         tui.key("g", mods=["ctrl"])
         time.sleep(0.5)
-        s.check("Keys and commands" not in tui.screen_text(), "Ctrl+G opened the help", tui.screen_text()[-400:])
+        s.check("Keyboard — Escape" not in tui.screen_text(), "Ctrl+G opened the keys", tui.screen_text()[-400:])
         tui.type("/files")
         tui.key("Return")
-        time.sleep(0.5)
-        s.check("No files have been offered" not in tui.screen_text() and "Files — Escape" not in tui.screen_text(), "/files still lists the transfers", tui.screen_text()[-400:])
+        s.wait("the slash line sent as ana's message", lambda: "me  /files" in tui.screen_text(), timeout=8, seen=lambda: tui.screen_text()[-400:])
+        s.check("no such command" not in tui.screen_text(), "the terminal speaks of commands", tui.screen_text()[-400:])
+        tui.key("l", mods=["ctrl"])
+        tui.key("c", mods=["ctrl"])
+        time.sleep(1)
+        s.check(tui.alive() and bool(tui.windows()), "Ctrl+L or Ctrl+C ended the terminal UI")
     with s.step("TUI: the window's Ctrl+O in a channel says files go to one peer"):
         tui.key("o", mods=["ctrl"])
         s.wait("said", lambda: "files go to one peer" in tui.screen_text(), timeout=8, seen=lambda: tui.screen_text()[-400:])
@@ -530,7 +541,7 @@ def smoke(s):
         s.program("clientd-carol", "comms-chat-lan-clientd", client + ["--profile", "carol", "--nick", "carol"], home=people)
         carol_tui = s.terminal("tui-carol", ["comms-chat-lan-client-tui", "--profile", "carol"], home=people)
         s.wait("carol in ana's Users", lambda: gui.find("carol, connected", "list item", exact=False), timeout=15)
-        carol_tui.key("c", mods=["ctrl"])
+        carol_tui.key("x", mods=["alt"])  # Alt+X, every suite TUI's quit
         s.wait("carol gone from ana's Users", lambda: not gui.find("carol", "list item", exact=False), timeout=10)
         ana_page.wait("carol gone from ana's page", "![...document.querySelectorAll('#users li .title')].some(t => t.textContent.includes('carol'))", timeout=10)
     with s.step("no program opened a UDP socket (TCP only): the server, ana's and bob's clientd"):
@@ -540,7 +551,7 @@ def smoke(s):
                 raise AssertionError(f"{name} holds {n} UDP sockets")
     with s.step("bob quits his front ends, his clientd running: gray in ana's Users within seconds"):
         bob_page.check_errors("bob's page, before he leaves")
-        bob_tui.key("c", mods=["ctrl"])
+        bob_tui.key("q", mods=["ctrl"])  # the window's Ctrl+Q
         bob_page.eval("location.href = 'about:blank'; true")
         # a page gone without a goodbye is noticed by clientd's heartbeat
         # (5 s), then 2 s more: gray within about 8 s
@@ -554,8 +565,8 @@ def smoke(s):
         s.wait("bob gray in ana's Users (not connected, a conversation)", lambda: gui.find("bob, not connected", "list item", exact=False), timeout=10)
         ana_page.wait("bob's gray dot on ana's page", "[...document.querySelectorAll('#users li .title')].some(t => t.textContent.includes('bob') && t.querySelector('.dot.history'))", timeout=10)
         gui.shot("bob-gone")
-    with s.step("TUI: Ctrl+Q (the window's key) quits ana's terminal UI"):
-        tui.key("q", mods=["ctrl"])
+    with s.step("TUI: Alt+X (every suite TUI's quit) quits ana's terminal UI"):
+        tui.key("x", mods=["alt"])
         s.wait("ended", lambda: not tui.alive() or not tui.windows(), timeout=10)
     with s.step("GUI: closing the window ends it, clientd serves on"):
         s.session.msg(f"[pid={gui.pid}] kill")
