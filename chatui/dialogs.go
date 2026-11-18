@@ -5,36 +5,13 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/codemodify/comms-chat-lan/chat"
 	widgets "goframework.io/desktop-ui-widgets"
 )
 
 // colorName gives an avatar colour a word, because a combo box of hex
 // codes is unreadable and a swatch alone carries meaning by colour only.
-func colorName(hex string) string {
-	switch hex {
-	case "#2f6fd0":
-		return "Blue"
-	case "#0f8f6f":
-		return "Green"
-	case "#b5651d":
-		return "Amber"
-	case "#8b4fbf":
-		return "Violet"
-	case "#c0392b":
-		return "Red"
-	case "#1f8fa8":
-		return "Teal"
-	case "#7a8b1f":
-		return "Olive"
-	case "#d0507f":
-		return "Pink"
-	case "#4f5f8f":
-		return "Slate"
-	case "#a07000":
-		return "Bronze"
-	}
-	return hex
-}
+func colorName(hex string) string { return chat.ColorName(hex) } // the names every front end lists
 
 func (s *session) showPeers() {
 	peers, err := s.cli.Peers()

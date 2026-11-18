@@ -209,6 +209,29 @@ func (u *UI) build() {
 			u.prompt("Channel Name", "", func(s string) { u.submit("/join " + s) })
 		}},
 		{Name: "chat.help", Title: "Keys and commands", Keys: []string{"ctrl+g"}, Run: u.showHelp},
+		// the window's keys (its menus' before 2026-11-14): a file to the
+		// peer in this conversation, this conversation marked read, quit
+		{Name: "chat.sendFile", Title: "Send a file", Keys: []string{"ctrl+o"}, Run: func() {
+			conv := u.currentConv()
+			switch {
+			case conv == "" || conv.IsRoom():
+				u.warn("files go to one peer, not to a channel")
+			case u.othersHere() == 0:
+				u.warn("nobody else is connected to the server, so there is no one to send a file to")
+			default:
+				u.prompt("Send a file: its path", "", func(path string) { u.submit("/send " + path) })
+			}
+		}},
+		{Name: "chat.markRead", Title: "Mark read", Keys: []string{"ctrl+r"}, Hidden: true, Run: func() {
+			if conv := u.currentConv(); conv != "" {
+				go func() {
+					if _, err := u.client.MarkRead(conv); err == nil {
+						u.post(u.reloadConvs)
+					}
+				}()
+			}
+		}},
+		{Name: "chat.quit", Title: "Quit", Keys: []string{"ctrl+q"}, Run: func() { u.app.Quit() }},
 		// the list hidden or shown, as the top bar's button (the owner,
 		// 2026-11-16); the composer binds nothing to it
 		{Name: "chat.pane", Title: "Hide or show the list", Keys: []string{"alt+w"}, Run: func() { u.togglePane() }},
@@ -615,10 +638,12 @@ const helpText = `Keys
   Alt+Up / Alt+Down previous / next conversation, without leaving the composer
   Ctrl+U / Ctrl+D   scroll the transcript up / down
   Ctrl+N            a new channel, or join one
+  Ctrl+O            send a file to the peer in this conversation
+  Ctrl+R            mark this conversation read
   Alt+W             hide or show the list (channels and users)
   Ctrl+,            Settings (where the terminal tells it from ","; else the button top right)
   Ctrl+G            this help
-  Ctrl+C            quit
+  Ctrl+Q / Ctrl+C   quit
   Escape            close a panel
 
 Commands

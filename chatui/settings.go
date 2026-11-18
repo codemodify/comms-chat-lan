@@ -313,19 +313,7 @@ func (b *sized) Arrange(r paint2d.Rect) {
 func (b *sized) Paint(*paint2d.Context) {}
 
 // serverState is Me's line under the server: connected to it, or why not.
-func serverState(st chat.DaemonStatus) string {
-	switch {
-	case st.KeyChange != nil:
-		return chat.KeyChangeHeadline(*st.KeyChange) + " Compare the keys before accepting."
-	case st.Connected:
-		return "Connected to " + chat.OrNone(st.ServerAddr, st.ServerSet) + "."
-	case st.ServerSet == "":
-		return "No server set: type its address (host, or host:port; the port is 47772 unless the server says otherwise) and Connect."
-	case st.ServerFrom != "" && st.ServerFrom != "settings":
-		return "Given with " + st.ServerFrom + " for this run. " + capital(chat.OrNone(st.Note, "not connected")) + "."
-	}
-	return capital(chat.OrNone(st.Note, "not connected")) + "."
-}
+func serverState(st chat.DaemonStatus) string { return chat.ServerLine(st) } // every front end's words
 
 func serverTone(st chat.DaemonStatus) widgets.LabelTone {
 	switch {

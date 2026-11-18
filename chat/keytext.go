@@ -73,3 +73,54 @@ func AboutItems(st DaemonStatus) [][2]string {
 		{"Server's key", OrNone(st.ServerKey, "no server met yet")},
 	}
 }
+
+// ColorName is an avatar colour's name, as Settings › Me lists it in
+// every front end; a colour not in AvatarColors is its hex.
+func ColorName(hex string) string {
+	switch hex {
+	case "#2f6fd0":
+		return "Blue"
+	case "#0f8f6f":
+		return "Green"
+	case "#b5651d":
+		return "Amber"
+	case "#8b4fbf":
+		return "Violet"
+	case "#c0392b":
+		return "Red"
+	case "#1f8fa8":
+		return "Teal"
+	case "#7a8b1f":
+		return "Olive"
+	case "#d0507f":
+		return "Pink"
+	case "#4f5f8f":
+		return "Slate"
+	case "#a07000":
+		return "Bronze"
+	}
+	return hex
+}
+
+// ServerLine is Settings › Me's line under the server, in every front
+// end: connected to it, or why not.
+func ServerLine(st DaemonStatus) string {
+	switch {
+	case st.KeyChange != nil:
+		return KeyChangeHeadline(*st.KeyChange) + " Compare the keys before accepting."
+	case st.Connected:
+		return "Connected to " + OrNone(st.ServerAddr, st.ServerSet) + "."
+	case st.ServerSet == "":
+		return "No server set: type its address (host, or host:port; the port is 47772 unless the server says otherwise) and Connect."
+	case st.ServerFrom != "" && st.ServerFrom != "settings":
+		return "Given with " + st.ServerFrom + " for this run. " + capitalized(OrNone(st.Note, "not connected")) + "."
+	}
+	return capitalized(OrNone(st.Note, "not connected")) + "."
+}
+
+func capitalized(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}

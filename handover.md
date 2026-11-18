@@ -559,3 +559,37 @@ Tests: chatui TestTheTitleBarAndThePane (the floors, the latched sidebar icon, t
 3. **About shows only** Storage (the profile's folder), the server's id, your id, your key, the server's key (chat.AboutItems): read-only fields in the window and on the page (selectable, copyable), /about in the terminal (was /status; the Fingerprints and Status buttons became About).
 Tests: chat TestAServerAddressIsCheckedAndGetsItsPort; chatclientd TestTheServerIsTypedKeptAndChanged (none set, a URL refused, can't reach, connected and kept, another server by hand not held, --server over the profile's); chatui TestNoServerAsksForOneAndAboutHasFive, the five pages; chattui TestTheServerIsTypedInTheTerminal; chatwui TestThePageSetsTheServerAndAboutHasFive; TestSmoke: ana's clientd starts with no server, her terminal asks and she types it (Ctrl+S), server.json kept, /about's five, /server to 127.0.0.1:1 says can't reach and back connects, no UDP socket in the server or either clientd (/proc); vm.py: the window opens Settings › Me by itself, no Security page, ana types the address and Connects, About's five fields, bob's page Me shows the server given by --server and About's five, no UDP socket in the server or the clientds.
 - The gate: PASS (276 s; 46 VM steps), commits 6475a0f and 82ff5cd (About now follows a server connected from Me; the first gate run, PASS, showed it stale).
+
+## The TUI and the WUI in line with the signed-off GUI, 2026-11-17 (the owner's parity round)
+The owner signed the GUI off on 2026-11-16 (rounds 1-8, Settings, TCP
+only). Most of it was already in all three; the three-way table (item |
+GUI | TUI | WUI | action) is in the coordinator's scratchpad,
+parity/comms-chat-lan.md. What was left, now done:
+
+- **TUI Settings = the window's Me and Notifications**: Server with a
+  Connect start button and the result line in the form (connected / can't
+  reach / given with --server for this run; chat.ServerLine), Compare
+  keys… while a key is held (the fingerprints panel), Avatar colour,
+  Accept files under (KiB), the window's four notification checkboxes
+  (a multi-choice: tell me, on the desktop, one-to-one only, …names me;
+  the desktop one was missing), the no-account note in the window's words.
+  The form scrolls in a short terminal (80x24 shows its top and its
+  buttons; Files, About and Keys and commands stay over it).
+- **TUI keys = the window's**: Ctrl+O (send a file to the peer here: a
+  path prompt, or why not), Ctrl+R (mark read), Ctrl+Q (quit; Ctrl+C
+  kept). The help lists them.
+- **Shared, the GUI identical**: chat.ColorName and chat.ServerLine (the
+  GUI's colorName and serverState now call them; same words).
+- **WUI**: the Settings button's tip no longer names the removed Security
+  page; the keys page no longer names the removed Who is here; Me's
+  no-account note after the fields, as the window's.
+- Tests: chattui TestSettingsHasTheWindowsMe, TestTheWindowsKeys; TestSmoke
+  (the terminal's Settings shows Connect, Avatar colour, Accept files
+  under, the desktop checkbox); vm.py (ana's terminal Settings with the
+  window's fields, Ctrl+O in a channel says files go to one peer, Ctrl+Q
+  quits it).
+- Questions for the owner: the Files list (the TUI's Files… and /files,
+  the page's Files tab and Alt+T) has no counterpart in the window: keep or
+  remove? The page's keys the window has not got (Alt+N, as Ctrl+N is the
+  browser's; Alt+B, Alt+L, Alt+T, F1, ?) and the terminal's (Ctrl+G help,
+  Ctrl+U/Ctrl+D scroll): keep?

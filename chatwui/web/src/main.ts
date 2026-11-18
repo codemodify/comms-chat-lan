@@ -1197,10 +1197,10 @@ F1 or ?       Settings, at Keyboard: this list (? outside the message box)
 Tab           move between the buttons, the conversations and the messages;
               in the conversations, Up/Down/Home/End choose one
 
-The buttons on the page do the same: join and who is here over the
-conversations, block and leave over a conversation, attach and send by the
-message box, and Settings at the top right. Nothing on this page can only
-be reached with the mouse.`;
+The buttons on the page do the same: the list shown or hidden and Settings
+at the top right, a new channel by the Channels header, leave and delete on
+a channel's row, block or unblock on a user's, attach and send by the
+message box. Nothing on this page can only be reached with the mouse.`;
 
 // fillAbout is Settings › About: where the data lives, the server's id,
 // this machine's id, its key and the server's key, and nothing else (the

@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/codemodify/comms-chat-lan/chat"
@@ -96,38 +98,41 @@ func SavePrefs(path string, p Prefs) error {
 	return disk.WriteFile(path, append(b, '\n'), vfs.Mode(0o600))
 }
 
-// The notification choices, in the order Settings lists them.
-var notifyChoices = []string{
-	"Off",
-	"Every new message",
-	"One-to-one messages only",
-	"One-to-one, and channel messages that name me",
+// notifyLines are Settings' notification choices, the window's four
+// checkboxes in its words and order.
+var notifyLines = []string{
+	"Tell me about new messages",
+	"Put a notification on the desktop",
+	"Only for one-to-one messages, not channels",
+	"…but still when a channel message names me",
 }
 
-func notifyChoice(p chat.NotifyPrefs) int {
+// notifyChecked is what notifyLines checks for p.
+func notifyChecked(p chat.NotifyPrefs) []string {
+	var on []string
+	for i, set := range []bool{p.Enabled, p.Desktop, p.DirectOnly, p.Mentions} {
+		if set {
+			on = append(on, notifyLines[i])
+		}
+	}
+	return on
+}
+
+// notifyFrom is the prefs the lines checked say.
+func notifyFrom(checked []string) chat.NotifyPrefs {
+	return chat.NotifyPrefs{Enabled: slices.Contains(checked, notifyLines[0]), Desktop: slices.Contains(checked, notifyLines[1]),
+		DirectOnly: slices.Contains(checked, notifyLines[2]), Mentions: slices.Contains(checked, notifyLines[3])}
+}
+
+// serverTone is the tone of Me's line under the server, as the window's.
+func serverTone(st chat.DaemonStatus) widgets.LabelTone {
 	switch {
-	case !p.Enabled:
-		return 0
-	case p.DirectOnly && p.Mentions:
-		return 3
-	case p.DirectOnly:
-		return 2
+	case st.Connected && st.KeyChange == nil:
+		return widgets.ToneSuccess
+	case st.ServerSet == "":
+		return widgets.ToneMuted
 	}
-	return 1
-}
-
-func notifyFrom(choice int, p chat.NotifyPrefs) chat.NotifyPrefs {
-	switch choice {
-	case 0:
-		p.Enabled = false
-	case 1:
-		p.Enabled, p.DirectOnly = true, false
-	case 2:
-		p.Enabled, p.DirectOnly, p.Mentions = true, true, false
-	case 3:
-		p.Enabled, p.DirectOnly, p.Mentions = true, true, true
-	}
-	return p
+	return widgets.ToneDanger
 }
 
 // iconButton is a button with an icon (GoFramework Glyphs, or its plain
@@ -157,11 +162,30 @@ func (u *UI) showSettings() {
 	server := widgets.NewTextField("host:port, like 192.168.1.20:47772")
 	_ = server.SetValue(st.ServerSet)
 	form.AddField("server", "Server", server)
+	// Connect (a start button) makes it the server at once and says here
+	// what came of it, as the window's Me does.
+	result := form.AddText(chat.ServerLine(st))
+	result.SetTone(serverTone(st))
 	nick := widgets.NewTextField("your name on this network")
 	_ = nick.SetValue(self.Nick)
 	form.AddField("nick", "Nickname", nick)
-	notify := widgets.NewSelectField(notifyChoices...)
-	_ = notify.SetValue(notifyChoices[notifyChoice(prefs)])
+	colors := chat.AvatarColors()
+	colorNames := make([]string, len(colors))
+	colorAt := 0
+	for i, c := range colors {
+		colorNames[i] = chat.ColorName(c)
+		if c == self.Color {
+			colorAt = i
+		}
+	}
+	colour := widgets.NewSelectField(colorNames...)
+	_ = colour.SetValue(colorNames[colorAt])
+	form.AddField("colour", "Avatar colour", colour)
+	auto := widgets.NewIntegerField(0, 1<<40)
+	_ = auto.SetValue(self.AutoAcceptFiles / 1024)
+	form.AddField("auto", "Accept files under (KiB)", auto)
+	notify := widgets.NewMultiChoiceField(notifyLines...)
+	_ = notify.SetValue(notifyChecked(prefs))
 	form.AddField("notify", "Notifications", notify)
 	titles := make([]string, len(Themes))
 	at := 0
@@ -176,11 +200,49 @@ func (u *UI) showSettings() {
 	// The theme applies as it is chosen, and is kept at once.
 	theme.OnChange(func(any) { u.applyTheme(theme.Index()) })
 	form.AddField("theme", "Theme", theme)
-	form.AddText("The server is found by its address alone: host, or host:port (47772 unless it says otherwise). A nickname is the whole of your identity here: there is no account. The theme is this terminal program's alone and applies at once.")
+	form.AddText("There is no account to sign in to. A nickname and a colour are the whole of your identity here, and anyone on the network can claim any of both. The theme is this terminal program's alone and applies at once.")
+	var dialog *widgets.Dialog
+	var compare *widgets.Button
+	connect := func() {
+		addr, err := chat.ServerAddress(server.Text())
+		if err != nil {
+			result.SetText(err.Error())
+			result.SetTone(widgets.ToneDanger)
+			return
+		}
+		_ = server.SetValue(addr)
+		result.SetText("Connecting to " + addr + "…")
+		result.SetTone(widgets.ToneMuted)
+		// up to a dial's time: off the loop, the answer back on it
+		go func() {
+			r, err := u.client.SetServer(addr)
+			u.post(func() {
+				switch {
+				case err != nil:
+					result.SetText(err.Error())
+					result.SetTone(widgets.ToneDanger)
+				case r.Connected:
+					result.SetText("Connected to " + r.Server + ".")
+					result.SetTone(widgets.ToneSuccess)
+				default:
+					st, _ := u.client.Status()
+					result.SetText(chat.ServerLine(st))
+					result.SetTone(widgets.ToneDanger)
+				}
+				u.reloadKeys()
+				compare.SetHidden(!r.KeyChange && !u.keyChangeShown())
+				u.drawStatus()
+			})
+		}()
+	}
+	form.AddStartButton("Connect", connect)
 	form.AddStartButton("Another name", func() { _ = nick.SetValue(chat.RandomNick()) }).SetIcon(ui.Glyph(string(goframeworkglyphs.Refresh)))
+	// a key held for the server: compared here, as in the window's Me
+	compare = form.AddStartButton("Compare keys…", func() { dialog.Close(); u.showFingerprints() })
+	compare.SetIcon(ui.Glyph(string(goframeworkglyphs.Key)))
+	compare.SetHidden(st.KeyChange == nil)
 	form.SetButtons("Save", "Cancel")
 
-	var dialog *widgets.Dialog
 	open := func(show func()) func() {
 		return func() {
 			dialog.Close()
@@ -202,7 +264,14 @@ func (u *UI) showSettings() {
 		}
 		next := self
 		next.Nick = strings.TrimSpace(nick.Text())
-		if _, err := u.client.SetNotifyPrefs(notifyFrom(notify.Index(), prefs)); err != nil {
+		if i := colour.Index(); i >= 0 && i < len(colors) {
+			next.Color = colors[i]
+		}
+		if kib, err := strconv.ParseInt(strings.TrimSpace(auto.Text()), 10, 64); err == nil && kib >= 0 {
+			next.AutoAcceptFiles = kib * 1024
+		}
+		checked, _ := notify.Value().([]string)
+		if _, err := u.client.SetNotifyPrefs(notifyFrom(checked)); err != nil {
 			u.fail(err)
 			return
 		}
@@ -216,6 +285,9 @@ func (u *UI) showSettings() {
 		u.mu.Unlock()
 		u.drawStatus()
 	})
+	// The form scrolls in a short terminal (80x24 holds its top), the
+	// panels' buttons stay over it.
+	form.SetHeight(ui.Fill(1))
 	content := ui.Column(panels, form)
 	content.SetGap(1)
 	content.SetWidth(ui.Cells(min(max(u.app.Size().Width-8, 40), 96)))

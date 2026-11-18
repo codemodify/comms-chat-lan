@@ -478,12 +478,18 @@ def smoke(s):
         ana_page.wait("Settings open", "document.querySelector('#dlg-settings')?.open === true")
         ana_page.key("Escape")
         ana_page.wait("Settings closed", "document.querySelector('#dlg-settings')?.open !== true")
-    with s.step("TUI: Ctrl+, opens Settings, Escape closes it"):
+    with s.step("TUI: Ctrl+, opens Settings with the window's Me and Notifications (Connect, avatar colour, files under, the four checkboxes), Escape closes it"):
         tui.key("comma", mods=["ctrl"])
         s.wait("Settings shown", lambda: "Settings" in tui.screen_text() and "Nickname" in tui.screen_text(), timeout=8, seen=lambda: tui.screen_text()[:300])
+        wanted = ("Connect", "Connected to", "Avatar colour", "Accept files under (KiB)", "Tell me about new messages", "Put a notification on the desktop")  # (the form scrolls for the rest)
+        s.wait("the window's fields", lambda: all(w in tui.screen_text() for w in wanted), timeout=8,
+               seen=lambda: [w for w in wanted if w not in tui.screen_text()])
         tui.shot("settings")
         tui.key("Escape")
         s.wait("Settings closed", lambda: "Nickname" not in tui.screen_text(), timeout=8)
+    with s.step("TUI: the window's Ctrl+O in a channel says files go to one peer"):
+        tui.key("o", mods=["ctrl"])
+        s.wait("said", lambda: "files go to one peer" in tui.screen_text(), timeout=8, seen=lambda: tui.screen_text()[-400:])
     with s.step("GUI: Settings opens within the screen"):
         gui.press("Settings", exact=False)
         s.wait("Settings shown", lambda: len(gui.windows()) > 1 or gui.find("Nickname"), timeout=8)
@@ -526,8 +532,8 @@ def smoke(s):
         s.wait("bob gray in ana's Users (not connected, a conversation)", lambda: gui.find("bob, not connected", "list item", exact=False), timeout=10)
         ana_page.wait("bob's gray dot on ana's page", "[...document.querySelectorAll('#users li .title')].some(t => t.textContent.includes('bob') && t.querySelector('.dot.history'))", timeout=10)
         gui.shot("bob-gone")
-    with s.step("TUI: Ctrl+C quits ana's terminal UI"):
-        tui.key("c", mods=["ctrl"])
+    with s.step("TUI: Ctrl+Q (the window's key) quits ana's terminal UI"):
+        tui.key("q", mods=["ctrl"])
         s.wait("ended", lambda: not tui.alive() or not tui.windows(), timeout=10)
     with s.step("GUI: closing the window ends it, clientd serves on"):
         s.session.msg(f"[pid={gui.pid}] kill")

@@ -231,7 +231,7 @@
       </div>
     </div>
     <button type="button" class="quiet icon-btn" id="act-pane" title="Hide the list (Alt+W)" aria-label="Hide the list (Alt+W)" aria-pressed="true" aria-controls="side"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor"/><rect class="col" x="2" y="3" width="4" height="10" fill="none" stroke="currentColor" stroke-width="0"/><line x1="6" y1="2.5" x2="6" y2="13.5" stroke="currentColor"/></svg></button>
-    <button type="button" class="quiet icon-btn" id="act-settings" title="Settings (Ctrl+,): me, notifications, appearance, files, security, keys, about" aria-label="Settings" aria-keyshortcuts="Control+Comma" aria-haspopup="dialog"><span class="icon" aria-hidden="true">&#xF0013;</span></button>
+    <button type="button" class="quiet icon-btn" id="act-settings" title="Settings (Ctrl+,): me, notifications, appearance, files, keys, about" aria-label="Settings" aria-keyshortcuts="Control+Comma" aria-haspopup="dialog"><span class="icon" aria-hidden="true">&#xF0013;</span></button>
   </header>
 
   <div id="problem-slot">
@@ -293,12 +293,12 @@
             <button type="button" id="pf-connect">Connect</button></div></div>
         <div class="server-state"><p id="pf-server-state" role="status"></p>
           <button type="button" id="pf-server-compare" hidden>Compare keys…</button></div>
-        <p class="lead">There is no account to sign in to. A nickname and a colour are the whole of your identity here, and anyone on the network can claim any of both.</p>
         <div class="row"><label for="pf-nick">Nickname</label>
           <div class="field"><input type="text" id="pf-nick" maxlength="32" placeholder="your name on this network">
             <button type="button" class="icon-btn" id="pf-random" title="Pick another random name" aria-label="Pick another random name"><span class="icon" aria-hidden="true">&#xF0023;</span></button></div></div>
         <div class="row"><label for="pf-color">Avatar colour</label><select id="pf-color"></select></div>
         <div class="row"><label for="pf-auto">Accept files under (KiB)</label><input type="number" id="pf-auto" min="0" step="1"></div>
+        <p class="lead">There is no account to sign in to. A nickname and a colour are the whole of your identity here, and anyone on the network can claim any of both.</p>
       </section>
 
       <section role="tabpanel" id="pane-notify" aria-labelledby="tab-notify" hidden>

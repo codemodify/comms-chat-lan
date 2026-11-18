@@ -200,7 +200,9 @@ func TestSmoke(t *testing.T) {
 		// Ctrl+, as a terminal with the kitty keyboard protocol sends it
 		// (CSI 44;5u): a legacy one cannot tell it from ","
 		anaTUI.send(t, "\x1b[44;5u")
-		anaTUI.waitFor(t, "Settings", smokeWait, "Settings — Escape cancels", "Server", "Nickname", "About")
+		anaTUI.waitFor(t, "Settings", smokeWait, "Settings — Escape cancels", "Server", "Nickname", "About",
+			// the window's Me and Notifications (the owner signed the GUI off, 2026-11-16)
+			"Connect", "Avatar colour", "Accept files under (KiB)", "Put a notification on the desktop")
 		if strings.Contains(anaTUI.text(), "Fingerprints") {
 			t.Fatal("Settings still has Fingerprints (Security is gone)")
 		}
