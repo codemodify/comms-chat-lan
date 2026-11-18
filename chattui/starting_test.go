@@ -44,7 +44,7 @@ func TestTheTerminalSaysWhyClientdCannotStart(t *testing.T) {
 
 	fail.Store(false)
 	driver.App.Do(s.Start) // what Retry does
-	driver.Wait(shows(driver, "Channels", "Ctrl+G keys and commands"))
+	driver.Wait(shows(driver, "Channels"))
 	if cli := s.Client(); cli == nil {
 		t.Fatal("no client after Retry")
 	} else {

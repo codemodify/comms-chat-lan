@@ -593,3 +593,31 @@ parity/comms-chat-lan.md. What was left, now done:
   remove? The page's keys the window has not got (Alt+N, as Ctrl+N is the
   browser's; Alt+B, Alt+L, Alt+T, F1, ?) and the terminal's (Ctrl+G help,
   Ctrl+U/Ctrl+D scroll): keep?
+
+## Parity round 2, 2026-11-18 (the owner's answers to round 1's questions)
+The owner's rules: TUI and page use the window's keys only; a TUI has
+exactly them under the kitty keyboard protocol and, in an older terminal,
+Alt+ that key for what it cannot send, said only there; Light (default)
+and Dark only; nothing the window has not got. Table: the coordinator's
+scratchpad, parity/comms-chat-lan.md ("Round 2").
+
+- **TUI** (chattui): the Files panel and /files gone; Ctrl+G (and the top
+  bar's "Ctrl+G keys and commands"), Ctrl+U/Ctrl+D scrolling gone (the help
+  is Settings › Keys and commands; the text area's own Ctrl+U/Ctrl+D are
+  back); Page Up/Page Down scroll the transcript from the composer (the text
+  area gives them up); Shift+Enter starts a line. `bindKeys` at Start reads
+  `App.Terminal().Capabilities.KittyKeyboard`: in an older terminal
+  Alt+Enter (a line) and Alt+, (Settings) as well, and the help lists them
+  there only. Themes: Light (default) and Dark; a kept "ansi" reads Light.
+- **Page** (chatwui/web): the Files tab gone; Alt+N, Alt+B, Alt+L, Alt+T,
+  F1 and ? gone (the buttons do them; Ctrl+N is the browser's); the theme
+  Light (default) or Dark, no System, no prefers-color-scheme.
+- Tests: chattui TestOnlyTheWindowsKeys (kitty and Legacy),
+  TestTheThemesAreLightAndDark; chatwui TestThePageIsLightByDefault (no
+  page keys of its own, no System), the index checks (no Files tab).
+  vm.py: the page's tabs and themes, F1 and Alt+N open nothing; the
+  terminal's Settings without Files, Ctrl+G and /files do nothing.
+- Kept, for the owner to say: the page's "Let this browser show
+  notifications" button (the window's desktop checkbox needs the browser's
+  leave), and the terminal's slash commands (/join, /block, /server, …: the
+  terminal's command line; the window has none).

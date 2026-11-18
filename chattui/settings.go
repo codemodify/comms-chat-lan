@@ -26,7 +26,8 @@ import (
 
 // Prefs is what the terminal keeps of its own.
 type Prefs struct {
-	// Theme is one of Themes' names; "" is the terminal's own colours.
+	// Theme is one of Themes' names; "" (or one no longer offered) is
+	// Light.
 	Theme string `json:"theme,omitempty"`
 	// PaneHidden: the channels and users are hidden (the top bar's first
 	// button).
@@ -40,11 +41,11 @@ type Theme struct {
 }
 
 // Themes are the terminal's themes, as Settings lists them; the first is
-// the default.
+// the default. Light and Dark, nothing else (the owner, 2026-11-18: a
+// terminal UI offers those two, Light by default).
 var Themes = []Theme{
-	{"ansi", "The terminal's own colours", ui.ANSITheme},
-	{"dark", "Dark", ui.DarkTheme},
 	{"light", "Light", ui.LightTheme},
+	{"dark", "Dark", ui.DarkTheme},
 }
 
 // ThemeNamed is the theme called name, the default for "" or a name it
@@ -250,7 +251,6 @@ func (u *UI) showSettings() {
 		}
 	}
 	panels := ui.Row(
-		iconButton(goframeworkglyphs.Download, "Files", open(u.showTransfers)),
 		iconButton(goframeworkglyphs.Info, "About", open(u.showAbout)),
 		iconButton(goframeworkglyphs.Help, "Keys and commands", open(u.showHelp)),
 	)

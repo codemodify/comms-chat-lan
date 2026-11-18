@@ -13,6 +13,7 @@ import (
 	"github.com/codemodify/comms-chat-lan/chatclientd"
 	colors "goframework.io/terminal-colors"
 	widgets "goframework.io/terminal-ui-widgets"
+	ui "goframework.io/terminal-ui"
 	"goframework.io/terminal-ui/uitest"
 	"goframework.io/terminal/terminaltest"
 )
@@ -199,7 +200,7 @@ func TestTheTerminalUIDrawsOnASimulatedTerminal(t *testing.T) {
 
 	driver.Start(u.Root())
 	driver.App.Do(u.Start)
-	driver.Wait(shows(driver, "standup", "Channels", "morning", "Ctrl+G keys and commands"))
+	driver.Wait(shows(driver, "standup", "Channels", "morning"))
 	driver.Wait(u.composer.Focused)
 	t.Logf("the first screen:\n%s", driver.Screen())
 
@@ -212,9 +213,9 @@ func TestTheTerminalUIDrawsOnASimulatedTerminal(t *testing.T) {
 	})
 	driver.Wait(shows(driver, "on my way"))
 
-	// Ctrl+G is the one key a new user is told about, so it had better
-	// put the help up.
-	driver.Press("ctrl+g")
+	// Settings › Keys and commands puts the help up (the window's
+	// Keyboard page; no key of its own, as in the window).
+	driver.App.Do(u.showHelp)
 	driver.Wait(shows(driver, "Keys and commands"))
 	// And Escape had better take it away again.
 	driver.Press("escape")
@@ -347,7 +348,7 @@ func TestSettingsFromTheTopBar(t *testing.T) {
 	t.Cleanup(func() { SetPrefsFile("") })
 	driver.Start(u.Root())
 	driver.App.Do(u.Start)
-	driver.Wait(shows(driver, "Channels", "Ctrl+G keys and commands"))
+	driver.Wait(shows(driver, "Channels"))
 	if u.settingsBtn.Icon().IsZero() {
 		t.Fatal("the Settings button has no icon")
 	}
@@ -379,9 +380,20 @@ func TestSettingsFromTheTopBar(t *testing.T) {
 	driver.Wait(shows(driver, "jolly-teapot"))
 }
 
-func TestThemeNamedFallsBackToTheTerminals(t *testing.T) {
-	if ThemeNamed("") == nil || ThemeNamed("no such") == nil || ThemeNamed("dark") == nil {
-		t.Fatal("a theme is nil")
+// TestTheThemesAreLightAndDark: Light (the default) and Dark, nothing else
+// (the owner, 2026-11-18); a theme no longer offered ("ansi") is Light.
+func TestTheThemesAreLightAndDark(t *testing.T) {
+	if len(Themes) != 2 || Themes[0].Title != "Light" || Themes[1].Title != "Dark" {
+		t.Fatalf("the themes: %+v", Themes)
+	}
+	light := ui.LightTheme()
+	for _, name := range []string{"", "ansi", "no such"} {
+		if got := ThemeNamed(name); got == nil || got.Name != light.Name {
+			t.Errorf("ThemeNamed(%q) is not Light", name)
+		}
+	}
+	if ThemeNamed("dark") == nil {
+		t.Fatal("no Dark")
 	}
 }
 
@@ -403,7 +415,7 @@ func TestCtrlCommaOpensSettings(t *testing.T) {
 	u, _, driver := newTestUI(t)
 	driver.Start(u.Root())
 	driver.App.Do(u.Start)
-	driver.Wait(shows(driver, "Ctrl+G keys and commands"))
+	driver.Wait(shows(driver, "Channels"))
 	driver.Wait(u.composer.Focused)
 	driver.Press("ctrl+,")
 	driver.Wait(shows(driver, "Settings — Escape cancels", "Nickname"))
@@ -425,7 +437,7 @@ func TestTheChannelsButtonsAndDelete(t *testing.T) {
 	u, cli, driver := newTestUI(t)
 	driver.Start(u.Root())
 	driver.App.Do(u.Start)
-	driver.Wait(shows(driver, "Ctrl+G keys and commands"))
+	driver.Wait(shows(driver, "Channels"))
 	driver.Wait(u.composer.Focused)
 	driver.Press("ctrl+n")
 	driver.Wait(shows(driver, "Channel Name"))

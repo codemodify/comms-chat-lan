@@ -98,8 +98,8 @@ function randomNick(): string {
 }
 
 // The page's own theme (Settings > Appearance): "light" (the default: the
-// owner's light default for every app, 2026-11-15) and "dark" are
-// data-theme on <html>, "system" follows the browser's light or dark.
+// owner's light default for every app, 2026-11-15) or "dark", data-theme
+// on <html>; nothing else (the owner, 2026-11-18).
 // Kept in this browser (localStorage, which may be refused: then the page
 // is light and keeps nothing).
 const themeKey = "comms-chat-lan-client-wui.theme";
@@ -107,21 +107,20 @@ const themeKey = "comms-chat-lan-client-wui.theme";
 function savedTheme(): string {
 	try {
 		const kept = localStorage.getItem(themeKey);
-		return kept === "system" || kept === "dark" ? kept : "light";
+		return kept === "dark" ? kept : "light";
 	} catch {
 		return "light";
 	}
 }
 
 function applyTheme(theme: string): void {
-	if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
-	else delete document.documentElement.dataset.theme;
+	document.documentElement.dataset.theme = theme === "dark" ? "dark" : "light";
 }
 
 function setTheme(theme: string): void {
 	applyTheme(theme);
 	try {
-		if (theme === "system" || theme === "dark") localStorage.setItem(themeKey, theme);
+		if (theme === "dark") localStorage.setItem(themeKey, theme);
 		else localStorage.removeItem(themeKey);
 	} catch {
 		/* kept for this visit only */
@@ -517,7 +516,7 @@ function rowActions(c: Conversation): HTMLElement {
 	};
 	if (c.room) {
 		const room = c.room;
-		add("row-leave", icons.leave, `Leave #${room}`, () => leaveRoom(room), `Leave #${room}: you stop getting its messages; the others stay (Alt+L)`);
+		add("row-leave", icons.leave, `Leave #${room}`, () => leaveRoom(room), `Leave #${room}: you stop getting its messages; the others stay`);
 		if (room !== "default") add("row-delete", icons.trash, `Delete #${room}`, () => deleteRoom(room), `Delete #${room}: everyone in it moves to #default`);
 	} else {
 		const id = peerOfConv(c.id);
@@ -525,7 +524,7 @@ function rowActions(c: Conversation): HTMLElement {
 		const name = c.title;
 		add("row-block", blocked ? icons.unlock : icons.lock, blocked ? `Unblock ${name}` : `Block ${name}`,
 			() => void setBlocked(id, !blocked),
-			blocked ? `Unblock ${name}: their messages and files reach you again (Alt+B)` : `Block ${name}: nothing of theirs reaches you (Alt+B)`);
+			blocked ? `Unblock ${name}: their messages and files reach you again` : `Block ${name}: nothing of theirs reaches you`);
 	}
 	return box;
 }
@@ -902,7 +901,7 @@ async function send(): Promise<void> {
 	const text = box.value.trim();
 	if (!text) return;
 	if (!current) {
-		toast("Nowhere to send it: pick a conversation on the left, or press Alt+N to join a channel.");
+		toast("Nowhere to send it: pick a conversation on the left, or make a channel with + by Channels.");
 		return;
 	}
 	const conv = current;
@@ -975,7 +974,7 @@ for (const dialog of document.querySelectorAll<HTMLDialogElement>("dialog")) {
 // Settings: one dialog, its pages behind tabs. You, Notifications and the
 // files' size are saved with Save, as Preferences were; the theme applies
 // at once; Files, Keyboard and About are read as they are.
-const pages = ["you", "notify", "look", "files", "keys", "about"] as const;
+const pages = ["you", "notify", "look", "keys", "about"] as const;
 type Page = (typeof pages)[number];
 let page: Page = "you";
 
@@ -989,7 +988,6 @@ function showPage(next: Page): void {
 		$(`pane-${each}`).hidden = each !== next;
 	}
 	switch (next) {
-		case "files": void fillFiles(); break;
 		case "keys": $("keys-body").textContent = keysText; break;
 		case "about": void fillAbout(); break;
 	}
@@ -1129,52 +1127,6 @@ $("file-form").addEventListener("submit", async (event) => {
 	await reloadMessages();
 });
 
-async function fillFiles(): Promise<void> {
-	await reloadTransfers();
-	const table = $("files-table");
-	const list = [...transfers.values()].sort((a, b) => (a.at < b.at ? 1 : -1));
-	$("files-lead").textContent = list.length
-		? "A file nobody agreed to is never written to disk. Accepted files go to your Downloads folder."
-		: "No file offered or received yet. Send one with Ctrl+O in a conversation with one peer.";
-	if (!list.length) {
-		table.replaceChildren();
-		return;
-	}
-	const head = document.createElement("tr");
-	for (const title of ["File", "With", "State", ""]) {
-		const th = document.createElement("th");
-		th.scope = "col";
-		th.textContent = title;
-		head.append(th);
-	}
-	const rows = list.map((t) => {
-		const row = document.createElement("tr");
-		const state = t.state === "running" ? `${t.size > 0 ? Math.floor((t.done * 100) / t.size) : 0}%` :
-			t.state === "done" && t.incoming && t.path ? "saved to " + t.path : t.state === "failed" ? "failed: " + (t.error ?? "") : t.state;
-		for (const text of [`${t.name} (${humanSize(t.size)})`, (t.incoming ? "from " : "to ") + peerName(t.peer), state]) {
-			const td = document.createElement("td");
-			td.textContent = text;
-			row.append(td);
-		}
-		const actions = document.createElement("td");
-		if (t.state === "incoming") {
-			actions.append(
-				iconButton(icons.check, `Accept ${t.name}`, async () => { await answer(t, true); await fillFiles(); }, true),
-				document.createTextNode(" "),
-				iconButton(icons.close, `Decline ${t.name}`, async () => { await answer(t, false); await fillFiles(); }),
-			);
-		} else if (t.state === "offered" || t.state === "running") {
-			actions.append(iconButton(icons.close, `Cancel ${t.name}`, async () => {
-				await run("The transfer was not cancelled", (c) => c.DeclineFile({ transfer: t.id, reason: "cancelled" }));
-				await fillFiles();
-			}));
-		}
-		row.append(actions);
-		return row;
-	});
-	table.replaceChildren(head, ...rows);
-}
-
 function showText(title: string, body: string): void {
 	$("text-title").textContent = title;
 	$("text-body").textContent = body;
@@ -1183,22 +1135,18 @@ function showText(title: string, body: string): void {
 
 const keysText = `Enter         send (Shift+Enter: a new line)
 Ctrl+,        Settings
-Alt+N         a new channel, or join one (Ctrl+N is the browser's own)
 Alt+W         hide or show the list (channels and users)
 Ctrl+O        send a file to the peer in this conversation
 Ctrl+R        mark this conversation read (opening one marks it read)
 Alt+Up/Down   previous / next conversation
-Alt+B         block or unblock the peer in this conversation
-Alt+T         Settings, at Files: files offered and received
-Alt+L         leave this channel
 Page Up/Down  scroll the conversation
 Escape        put the cursor back in the message box
-F1 or ?       Settings, at Keyboard: this list (? outside the message box)
 Tab           move between the buttons, the conversations and the messages;
               in the conversations, Up/Down/Home/End choose one
 
 The buttons on the page do the same: the list shown or hidden and Settings
-at the top right, a new channel by the Channels header, leave and delete on
+at the top right, a new channel by the Channels header (the window's Ctrl+N
+is the browser's own), leave and delete on
 a channel's row, block or unblock on a user's, attach and send by the
 message box. Nothing on this page can only be reached with the mouse.`;
 
@@ -1271,7 +1219,6 @@ function onEvent(ev: Event): void {
 			if (ev.transfer) transfers.set(ev.transfer.id, ev.transfer);
 			drawOffer();
 			drawMessages(false);
-			if ($<HTMLDialogElement>("dlg-settings").open && page === "files") void fillFiles();
 			break;
 		case "chat.notify":
 			notify(ev.title ?? "comms-chat-lan", ev.body ?? "", ev.conv ?? "");
@@ -1307,26 +1254,13 @@ document.addEventListener("visibilitychange", () => {
 // --- the keyboard ----------------------------------------------------------------------
 
 // altLetter runs Alt+<letter>, read by the key's place (event.code), so
-// that it works where Alt makes a letter of its own (macOS's Option).
+// that it works where Alt makes a letter of its own (macOS's Option): the
+// window's Alt+W, and no key of the page's own (the owner, 2026-11-18).
 function altLetter(code: string): boolean {
 	switch (code) {
-		case "KeyN": showJoin(); return true;
 		case "KeyW": setPaneHidden(!document.body.classList.contains("pane-hidden"), true); return true; // the list hidden or shown (2026-11-16)
-		case "KeyT": showSettings("files"); return true;
-		case "KeyB": {
-			const p = peerOfConv(current);
-			if (p) void setBlocked(p, !peer(p)?.blocked);
-			else toast("Blocking applies to one peer: pick somebody on the left first.");
-			return true;
-		}
-		case "KeyL": leaveRoom(); return true; // the channel open
 	}
 	return false;
-}
-
-function inText(target: EventTarget | null): boolean {
-	return target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement ||
-		(target instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit"].includes(target.type));
 }
 
 document.addEventListener("keydown", (event) => {
@@ -1352,11 +1286,6 @@ document.addEventListener("keydown", (event) => {
 			case "Escape": $("composer").focus(); break;
 			case "PageUp": $("messages").scrollBy({ top: -$("messages").clientHeight * 0.8 }); break;
 			case "PageDown": $("messages").scrollBy({ top: $("messages").clientHeight * 0.8 }); break;
-			case "F1": showSettings("keys"); break;
-			case "?":
-				if (inText(event.target)) handled = false;
-				else showSettings("keys");
-				break;
 			default: handled = false;
 		}
 	} else {

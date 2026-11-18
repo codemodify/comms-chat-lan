@@ -472,7 +472,20 @@ def smoke(s):
         s.wait("Settings shown", lambda: len(gui.windows()) > 1 or gui.find("Nickname"), timeout=8)
         gui.key("Escape")
         s.wait("Settings closed", lambda: len(gui.windows()) == 1 and not gui.find("Nickname"), timeout=8)
-    with s.step("web: Ctrl+, opens ana's Settings"):
+    with s.step("web: Ctrl+, opens ana's Settings: no Files tab, Appearance Light (the default) or Dark only; the page's own keys gone (Alt+N, F1)"):
+        ana_page.eval("document.querySelector('#composer').focus(); true")
+        ana_page.key(",", modifiers=2, code="Comma")
+        ana_page.wait("Settings open", "document.querySelector('#dlg-settings')?.open === true")
+        ana_page.wait("the window's tabs: Me, Notifications, Appearance, Keyboard, About",
+                      "[...document.querySelectorAll('#dlg-settings [role=tab]')].map(t => t.textContent).join('|') === 'Me|Notifications|Appearance|Keyboard|About'")
+        ana_page.wait("Light and Dark only, Light the default", "[...document.querySelectorAll('input[name=theme]')].map(r => r.value).join('|') === 'light|dark' && "
+                      "document.documentElement.dataset.theme === 'light'")
+        ana_page.key("Escape")
+        ana_page.wait("Settings closed", "document.querySelector('#dlg-settings')?.open !== true")
+        ana_page.key("F1")
+        ana_page.key("n", modifiers=1, code="KeyN")
+        time.sleep(0.5)
+        ana_page.wait("F1 and Alt+N open nothing", "document.querySelector('dialog[open]') === null")
         ana_page.eval("document.querySelector('#composer').focus(); true")
         ana_page.key(",", modifiers=2, code="Comma")
         ana_page.wait("Settings open", "document.querySelector('#dlg-settings')?.open === true")
@@ -485,8 +498,17 @@ def smoke(s):
         s.wait("the window's fields", lambda: all(w in tui.screen_text() for w in wanted), timeout=8,
                seen=lambda: [w for w in wanted if w not in tui.screen_text()])
         tui.shot("settings")
+        s.check("Files" not in tui.screen_text(), "Settings still has a Files button (the window has none)", tui.screen_text()[-400:])
         tui.key("Escape")
         s.wait("Settings closed", lambda: "Nickname" not in tui.screen_text(), timeout=8)
+    with s.step("TUI: only the window's keys: Ctrl+G opens nothing, /files lists nothing"):
+        tui.key("g", mods=["ctrl"])
+        time.sleep(0.5)
+        s.check("Keys and commands" not in tui.screen_text(), "Ctrl+G opened the help", tui.screen_text()[-400:])
+        tui.type("/files")
+        tui.key("Return")
+        time.sleep(0.5)
+        s.check("No files have been offered" not in tui.screen_text() and "Files — Escape" not in tui.screen_text(), "/files still lists the transfers", tui.screen_text()[-400:])
     with s.step("TUI: the window's Ctrl+O in a channel says files go to one peer"):
         tui.key("o", mods=["ctrl"])
         s.wait("said", lambda: "files go to one peer" in tui.screen_text(), timeout=8, seen=lambda: tui.screen_text()[-400:])

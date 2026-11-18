@@ -286,7 +286,10 @@ func TestThePageIsBuilt(t *testing.T) {
 	// status bar; Settings is one dialog, opened by the one button at the
 	// right end of the bar on top, a gear of GoFramework Glyphs.
 	for _, gone := range []string{`<nav`, `class="actions"`, `<footer`, `class="status"`, `id="dlg-help"`, `id="dlg-prefs"`,
-		`id="dlg-files"`, `id="act-prefs"`, `id="act-help"`, `id="act-files"`, `id="act-file"`, `id="act-read"`, `id="presence"`} {
+		`id="dlg-files"`, `id="act-prefs"`, `id="act-help"`, `id="act-files"`, `id="act-file"`, `id="act-read"`, `id="presence"`,
+		// the Files tab (the window has none) and System, the theme the
+		// window has not got (the owner, 2026-11-18)
+		`id="pane-files"`, `id="tab-files"`, `id="theme-system"`, `prefers-color-scheme`} {
 		if strings.Contains(text, gone) {
 			t.Errorf("index.html still has %s", gone)
 		}
@@ -299,7 +302,7 @@ func TestThePageIsBuilt(t *testing.T) {
 		t.Errorf("the bar on top does not end with the Settings button:\n%s", bar)
 	}
 	for _, needed := range []string{`id="dlg-settings"`, `role="tablist"`, `id="pane-you"`, `id="pane-notify"`, `id="pane-look"`,
-		`id="pane-files"`, `id="pane-keys"`, `id="pane-about"`, `id="pf-random"`,
+		`id="pane-keys"`, `id="pane-about"`, `id="pf-random"`,
 		`aria-label="Settings"`, `&#xF0013;</span>`, `id="problem" hidden`} {
 		if !strings.Contains(text, needed) {
 			t.Errorf("index.html lacks %s", needed)
@@ -661,7 +664,8 @@ func TestThePageSetsTheServerAndAboutHasFive(t *testing.T) {
 
 // The page is light by default (the owner's light default for every app,
 // 2026-11-15): <html> starts light, and the bundle reads light where this
-// browser keeps nothing; System and Dark are kept when chosen.
+// browser keeps nothing; Dark is kept when chosen, and nothing else is
+// offered (the owner, 2026-11-18).
 func TestThePageIsLightByDefault(t *testing.T) {
 	index, err := frontend.Files.ReadFile("index.html")
 	if err != nil {
@@ -674,8 +678,15 @@ func TestThePageIsLightByDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(script), `"system"||`) || !strings.Contains(string(script), `:"light"`) {
-		t.Error("the bundle's theme does not default to light")
+	if !strings.Contains(string(script), `==="dark"?`) || !strings.Contains(string(script), `:"light"`) || strings.Contains(string(script), `"system"||`) {
+		t.Error("the bundle's theme does not default to light, or offers System")
+	}
+	// the page's keys are the window's (the owner, 2026-11-18): none of its
+	// own (Alt+N, Alt+B, Alt+L, Alt+T, F1, ?)
+	for _, gone := range []string{`case"KeyN"`, `case"KeyB"`, `case"KeyL"`, `case"KeyT"`, `case"F1"`, `case"?"`, "Alt+N", "Alt+B", "Alt+L", "Alt+T", "F1 or ?"} {
+		if strings.Contains(string(script)+string(index), gone) {
+			t.Errorf("the page still has %s", gone)
+		}
 	}
 }
 
@@ -779,7 +790,7 @@ func TestThePageHasChannelsAndUsersAndAPaneToggle(t *testing.T) {
 		t.Error("the pane's toggle is not just before Settings")
 	}
 	// a user's status dots, colours for light and dark
-	if !strings.Contains(text, `.dot.here { background: var(--here); }`) || strings.Count(text, "--here:") != 3 || !strings.Contains(code, `"dot "+`) {
+	if !strings.Contains(text, `.dot.here { background: var(--here); }`) || strings.Count(text, "--here:") != 2 || !strings.Contains(code, `"dot "+`) {
 		t.Error("no status dots, or no --here for every theme")
 	}
 	for _, gone := range []string{`id="convs"`, `id="act-who"`, `id="dlg-who"`} {
@@ -794,7 +805,7 @@ func TestThePageHasChannelsAndUsersAndAPaneToggle(t *testing.T) {
 		}
 	}
 	// Alt+W toggles the list (the owner, 2026-11-16)
-	if !strings.Contains(code, `case"KeyW":`) || !strings.Contains(code, "Alt+W         hide or show the list") {
+	if !strings.Contains(code, `"KeyW"`) || !strings.Contains(code, "Alt+W         hide or show the list") {
 		t.Error("Alt+W does not toggle the list, or the keys do not say it")
 	}
 }

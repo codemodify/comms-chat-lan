@@ -56,7 +56,7 @@ type UI struct {
 	// at its right end; the problem line under it, there only while
 	// something is wrong.
 	joined         *widgets.Label
-	hint           *widgets.Label
+	kitty          bool // the terminal speaks the kitty keyboard protocol: the window's keys alone (bindKeys)
 	settingsBtn    *widgets.Button
 	problem        *widgets.Label
 	settings       *widgets.Dialog // Settings, while it is up
@@ -91,11 +91,14 @@ type UI struct {
 	askedServer bool
 }
 
-// The keys this UI's commands are bound to; Ctrl+G lists them.
-const (
-	listWidth  = 32
-	scrollStep = 10 // Ctrl+U, Ctrl+D
-)
+// The list's width.
+const listWidth = 32
+
+// pageStep is Page Up's and Page Down's: most of the transcript's rows, as
+// the window's (0.8 of its height).
+func (u *UI) pageStep() int {
+	return max(ui.NodeOf(u.pane).Bounds().Height*4/5, 1)
+}
 
 // New builds the terminal UI over a connected client, in app.
 func New(app *ui.App, cli *chatclient.Client) *UI {
@@ -155,12 +158,10 @@ func (u *UI) build() {
 	u.joined = widgets.NewLabel("")
 	u.joined.SetTruncate(widgets.TruncateEnd)
 	u.joined.SetWidth(ui.Fill(1))
-	u.hint = widgets.NewLabel("Ctrl+G keys and commands ")
-	u.hint.SetTone(widgets.ToneMuted)
 	u.settingsBtn = widgets.NewButton("", u.showSettings)
 	u.settingsBtn.SetIcon(ui.Glyph(string(goframeworkglyphs.Gear)))
 	u.settingsBtn.SetFlat(true)
-	top := ui.Row(u.joined, u.hint, u.paneBtn, u.settingsBtn) // the toggle before Settings (2026-11-16)
+	top := ui.Row(u.joined, u.paneBtn, u.settingsBtn) // the toggle before Settings (2026-11-16)
 	u.problem = widgets.NewLabel("")
 	u.problem.SetTone(widgets.ToneWarning)
 	u.problem.SetTruncate(widgets.TruncateEnd)
@@ -193,22 +194,20 @@ func (u *UI) build() {
 	body.SetHeight(ui.Fill(1))
 	u.root = ui.Column(top, u.problem, body)
 
-	// Enter sends, as the single-line composer always did; Alt+Enter
-	// starts a line (Shift+Enter where the terminal tells it apart).
+	// The window's keys, exactly (the owner, 2026-11-18): Enter sends,
+	// Shift+Enter starts a line (Alt+Enter in an older terminal, which
+	// cannot tell Shift+Enter: bindKeys, at Start); Page Up and Page Down
+	// scroll the transcript from the composer, as the window's, so the text
+	// area gives them up.
 	u.app.Bind("textarea.submit", "enter")
 	u.app.Retitle("textarea.submit", "Send")
-	u.app.Bind("edit.newline", "alt+enter", "shift+enter")
-	// Ctrl+U and Ctrl+D page the transcript without leaving the composer,
-	// where the cursor spends its life: the text area's own commands on
-	// them (delete to the line's start, delete forward) give them up;
-	// Delete still deletes forward.
-	u.app.Bind("edit.deleteToLineStart")
-	u.app.Bind("edit.deleteForward", "delete")
+	u.app.Bind("edit.newline", "shift+enter")
+	u.app.Bind("cursor.pageUp")
+	u.app.Bind("cursor.pageDown")
 	for _, command := range []ui.Command{
 		{Name: "chat.join", Title: "A new channel, or join one", Keys: []string{"ctrl+n"}, Run: func() {
 			u.prompt("Channel Name", "", func(s string) { u.submit("/join " + s) })
 		}},
-		{Name: "chat.help", Title: "Keys and commands", Keys: []string{"ctrl+g"}, Run: u.showHelp},
 		// the window's keys (its menus' before 2026-11-14): a file to the
 		// peer in this conversation, this conversation marked read, quit
 		{Name: "chat.sendFile", Title: "Send a file", Keys: []string{"ctrl+o"}, Run: func() {
@@ -237,11 +236,10 @@ func (u *UI) build() {
 		{Name: "chat.pane", Title: "Hide or show the list", Keys: []string{"alt+w"}, Run: func() { u.togglePane() }},
 		// Settings (the owner, 2026-11-15). A terminal sends Ctrl+, apart
 		// from "," only under the kitty keyboard protocol (or
-		// modifyOtherKeys): elsewhere the key types a comma, and the button
-		// at the top bar's right end is the way.
+		// modifyOtherKeys): in an older one Alt+, as well (bindKeys).
 		{Name: "chat.settings", Title: "Settings", Keys: []string{"ctrl+,"}, Run: u.showSettings},
-		{Name: "chat.scrollUp", Title: "Scroll up", Keys: []string{"ctrl+u"}, Hidden: true, Run: func() { u.pane.Scroll(-scrollStep) }},
-		{Name: "chat.scrollDown", Title: "Scroll down", Keys: []string{"ctrl+d"}, Hidden: true, Run: func() { u.pane.Scroll(scrollStep) }},
+		{Name: "chat.pageUp", Title: "Page up", Keys: []string{"pageup"}, Hidden: true, Run: func() { u.pane.Scroll(-u.pageStep()) }},
+		{Name: "chat.pageDown", Title: "Page down", Keys: []string{"pagedown"}, Hidden: true, Run: func() { u.pane.Scroll(u.pageStep()) }},
 		// Alt+Up / Alt+Down move between conversations from anywhere, so
 		// the hands never leave the composer.
 		{Name: "chat.previous", Title: "Previous", Keys: []string{"alt+up"}, Hidden: true, Run: func() { u.moveSelection(-1) }},
@@ -257,6 +255,7 @@ func (u *UI) Root() ui.Widget { return u.root }
 // Start connects the event stream, shows what the daemon has and puts
 // the cursor in the composer. It runs on the app's goroutine (App.Do).
 func (u *UI) Start() {
+	u.bindKeys()
 	u.client.OnEvent(u.onEvent)
 	u.client.AutoReconnect(func(up bool) {
 		u.mu.Lock()
@@ -471,8 +470,6 @@ func (u *UI) submit(text string) {
 			return
 		}
 		u.confirmDelete(chat.CanonRoom(arg))
-	case "/files":
-		u.showTransfers()
 	case "/block", "/unblock":
 		u.setBlocked(cmd == "/block", arg)
 	case "/notify":
@@ -636,14 +633,13 @@ func (u *UI) answerTransfer(accept bool, id string) {
 const helpText = `Keys
   Tab / Shift+Tab   move between the list, the transcript and the composer
   Alt+Up / Alt+Down previous / next conversation, without leaving the composer
-  Ctrl+U / Ctrl+D   scroll the transcript up / down
+  Page Up / Down    scroll the transcript, from the composer too
   Ctrl+N            a new channel, or join one
   Ctrl+O            send a file to the peer in this conversation
   Ctrl+R            mark this conversation read
   Alt+W             hide or show the list (channels and users)
-  Ctrl+,            Settings (where the terminal tells it from ","; else the button top right)
-  Ctrl+G            this help
-  Ctrl+Q / Ctrl+C   quit
+  Ctrl+,            Settings
+  Ctrl+Q            quit
   Escape            close a panel
 
 Commands
@@ -654,7 +650,6 @@ Commands
   /send <path>      offer a file to the peer in this conversation
   /accept [name]    accept the waiting file offer
   /decline [name]   refuse it
-  /files            every transfer this daemon knows about
   /block [name]     drop a peer's messages on this machine (this conversation's peer by default)
   /unblock [name]   take them back
   /notify [...]     when new messages ring: on, off, all, direct, mentions on|off
@@ -672,7 +667,27 @@ What this is
   another key is refused until you compare and accept it (/fingerprints).
   See docs/security.md.`
 
-func (u *UI) showHelp() { u.showText("Keys and commands", helpText) }
+func (u *UI) showHelp() {
+	text := helpText
+	if !u.kitty {
+		// an older terminal: the window's keys it cannot send, on Alt+
+		// (the owner, 2026-11-18: said only where the terminal needs it)
+		text = strings.Replace(text, "\n\nCommands", "\n\nThis terminal cannot send Shift+Enter or Ctrl+,: they are on Alt+ that key here\n  Alt+Enter         a new line in the message\n  Alt+,             Settings\n\nCommands", 1)
+	}
+	u.showText("Keys and commands", text)
+}
+
+// bindKeys puts the window's keys an older terminal cannot send (Shift+Enter,
+// Ctrl+,) on Alt+ that key as well, once the terminal has told whether it
+// speaks the kitty keyboard protocol (Start); under it, the window's alone.
+func (u *UI) bindKeys() {
+	u.kitty = u.app.Terminal().Capabilities.KittyKeyboard
+	if u.kitty {
+		return
+	}
+	u.app.Bind("edit.newline", "alt+enter", "shift+enter")
+	u.app.Bind("chat.settings", "alt+,", "ctrl+,")
+}
 
 func (u *UI) showPeers() {
 	peers, err := u.client.Peers()
@@ -694,25 +709,6 @@ func (u *UI) showPeers() {
 	}
 	b.WriteString("\nx = blocked here: the server still relays them, this machine drops them.")
 	u.showText("Who is here", b.String())
-}
-
-func (u *UI) showTransfers() {
-	list, err := u.client.Transfers()
-	if err != nil {
-		u.fail(err)
-		return
-	}
-	var b strings.Builder
-	if len(list) == 0 {
-		b.WriteString("No files have been offered in either direction.")
-	}
-	for _, tr := range list {
-		b.WriteString(transferLine(tr) + "\n")
-		if tr.Path != "" {
-			b.WriteString("    " + tr.Path + "\n")
-		}
-	}
-	u.showText("Files", strings.TrimRight(b.String(), "\n"))
 }
 
 // showAbout is Settings' About: the five things chat.AboutItems names
@@ -1048,7 +1044,7 @@ func (u *UI) currentConv() chat.ConversationID {
 func (u *UI) reloadMessages() {
 	conv := u.currentConv()
 	if conv == "" {
-		u.pane.SetEmpty("Nothing selected yet. Peers appear on the left a few seconds after they start; Ctrl+N joins a channel; Ctrl+G lists every key and command.")
+		u.pane.SetEmpty("Nothing selected yet. Peers appear on the left a few seconds after they start; Ctrl+N joins a channel; Settings › Keys and commands lists every key and command.")
 		u.setEntries(nil)
 		return
 	}

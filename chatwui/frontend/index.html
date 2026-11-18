@@ -20,17 +20,7 @@
       color-scheme: light;
     }
     /* the page's own theme (Settings > Appearance, kept in this browser):
-       data-theme="light" or "dark" on <html> wins over the system's */
-    @media (prefers-color-scheme: dark) {
-      :root:not([data-theme="light"]) {
-        --bg: #1e1e1e; --panel: #242424; --side: #2c2c2e; --line: #3a3a3d;
-        --text: #f2f2f3; --muted: #a8a8b0; --accent: #78aeed; --on-accent: #0b1a2b;
-        --hover: rgba(255,255,255,.06); --selected: #1d3a5c; --selected-text: #e3eefb;
-        --warn-bg: #3d3011; --warn-text: #f5d58a; --danger: #ff8a80; --mine: #23303f; --here: #57d17a;
-        --shadow: 0 2px 12px rgba(0,0,0,.5);
-        color-scheme: dark;
-      }
-    }
+       Light (the default) or Dark, data-theme on <html> */
     :root[data-theme="dark"] {
       --bg: #1e1e1e; --panel: #242424; --side: #2c2c2e; --line: #3a3a3d;
       --text: #f2f2f3; --muted: #a8a8b0; --accent: #78aeed; --on-accent: #0b1a2b;
@@ -231,7 +221,7 @@
       </div>
     </div>
     <button type="button" class="quiet icon-btn" id="act-pane" title="Hide the list (Alt+W)" aria-label="Hide the list (Alt+W)" aria-pressed="true" aria-controls="side"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor"/><rect class="col" x="2" y="3" width="4" height="10" fill="none" stroke="currentColor" stroke-width="0"/><line x1="6" y1="2.5" x2="6" y2="13.5" stroke="currentColor"/></svg></button>
-    <button type="button" class="quiet icon-btn" id="act-settings" title="Settings (Ctrl+,): me, notifications, appearance, files, keys, about" aria-label="Settings" aria-keyshortcuts="Control+Comma" aria-haspopup="dialog"><span class="icon" aria-hidden="true">&#xF0013;</span></button>
+    <button type="button" class="quiet icon-btn" id="act-settings" title="Settings (Ctrl+,): me, notifications, appearance, keys, about" aria-label="Settings" aria-keyshortcuts="Control+Comma" aria-haspopup="dialog"><span class="icon" aria-hidden="true">&#xF0013;</span></button>
   </header>
 
   <div id="problem-slot">
@@ -249,7 +239,7 @@
     <section class="side" id="side" aria-label="Channels and users">
       <div class="side-head">
         <h2 id="channels-title">Channels</h2>
-        <button type="button" class="quiet icon-btn" id="act-join" title="New channel, or join one (Alt+N)" aria-label="New channel, or join one" aria-haspopup="dialog"><span class="icon" aria-hidden="true">&#xF002D;</span></button>
+        <button type="button" class="quiet icon-btn" id="act-join" title="New channel, or join one" aria-label="New channel, or join one" aria-haspopup="dialog"><span class="icon" aria-hidden="true">&#xF002D;</span></button>
       </div>
       <ul id="channels" class="convlist" role="listbox" aria-label="Channels" tabindex="0"></ul>
       <div class="side-head">
@@ -282,7 +272,6 @@
         <button type="button" role="tab" id="tab-you" aria-controls="pane-you" aria-selected="true">Me</button>
         <button type="button" role="tab" id="tab-notify" aria-controls="pane-notify" aria-selected="false">Notifications</button>
         <button type="button" role="tab" id="tab-look" aria-controls="pane-look" aria-selected="false">Appearance</button>
-        <button type="button" role="tab" id="tab-files" aria-controls="pane-files" aria-selected="false">Files</button>
         <button type="button" role="tab" id="tab-keys" aria-controls="pane-keys" aria-selected="false">Keyboard</button>
         <button type="button" role="tab" id="tab-about" aria-controls="pane-about" aria-selected="false">About</button>
       </div>
@@ -314,15 +303,9 @@
         <fieldset>
           <legend>This page's theme</legend>
           <p class="lead">Applies at once, and is kept in this browser for this page alone.</p>
-          <label class="check"><input type="radio" name="theme" value="system" id="theme-system"> System (follow the browser)</label>
           <label class="check"><input type="radio" name="theme" value="light" id="theme-light"> Light</label>
           <label class="check"><input type="radio" name="theme" value="dark" id="theme-dark"> Dark</label>
         </fieldset>
-      </section>
-
-      <section role="tabpanel" id="pane-files" aria-labelledby="tab-files" hidden>
-        <p class="lead" id="files-lead"></p>
-        <div class="scroll"><table id="files-table" aria-label="Files offered and received"></table></div>
       </section>
 
       <section role="tabpanel" id="pane-keys" aria-labelledby="tab-keys" hidden>
