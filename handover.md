@@ -638,3 +638,8 @@ The owner answered round 2's questions (coordinator's scratchpad, `parity/owner-
 - README: the terminal's attach button; the page's button alone.
 - **Checks:** vet ./... on linux, windows, darwin, freebsd; `go test -race ./...` ok; **the pre-try gate: tests ok, build ok, VM ok → PASS** (coordinator's scratchpad `parity/gates/lan-r3b`). Screenshots looked at: the TUI's composer row ends with the paper clip and "Attach"; Attach in a one-to-one conversation opens "Send a file: its path". Commit 94a7de5.
 
+
+## Parity round 3c: the attach button is the paper clip alone, 2026-11-18
+- **TUI (the owner):** `attachBtn` (chattui/tui.go) has no word: the paper clip alone, exactly as the window's (built as Settings' gear: `widgets.NewButton("", …)` with the Paperclip glyph; its stand-in ⌇ where the terminal's font has no GoFramework Glyphs). Tab from the composer reaches it, a click presses it, Ctrl+O stays; greyed while nobody else is connected, as before. The Keyboard text says "the message box: the paper clip, a file to send"; README says the terminal's attach button is the clip alone.
+- **Tests:** chattui TestTheAttachButton (the clip on screen, no "Attach" word, Tab from the composer focuses it, then as before); e2e TestSmoke clicks the clip's stand-in (goframeworkglyphs.StandIn) and fails on an "Attach" word; vm.py waits for the clip (glyph or stand-in) and fails on an "Attach" word (shot "attach").
+- **Checks:** vet ./... on linux, windows, darwin, freebsd; `go test -race ./...` ok; **the pre-try gate: tests ok, build ok, VM ok → PASS** (coordinator's scratchpad `parity/gates/lan-r3c`). Screenshots looked at: the VM's TUI composer row ends with the clip alone; the host's bob row ends with ⌇. Commit d7601eb (code), then this handover.
