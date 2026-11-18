@@ -180,3 +180,57 @@ func TestOnlyTheWindowsKeys(t *testing.T) {
 		driver.Wait(shows(driver, "Settings — Escape cancels"))
 	})
 }
+
+// TestTheAttachButton: the window's attach button beside the message box
+// (the owner, 2026-11-18), in the terminal: on screen next to the composer,
+// greyed while nobody else is connected to the server, as the window's;
+// pressed with someone here in a one-to-one conversation it asks for the
+// path, as Ctrl+O (which stays); in a channel it says files go to one peer.
+func TestTheAttachButton(t *testing.T) {
+	u, _, driver := newTestUI(t)
+	driver.Start(u.Root())
+	driver.App.Do(u.Start)
+	driver.Wait(shows(driver, "Channels", "Attach"))
+	driver.Wait(u.composer.Focused)
+	// (driver.Wait runs the app's loop, so a Do is waited for with it)
+	greyed, read := false, make(chan struct{})
+	driver.App.Do(func() { greyed = !u.attachBtn.Focusable(); close(read) })
+	driver.Wait(closed(read))
+	if !greyed {
+		t.Fatal("the attach button is on with nobody else here")
+	}
+
+	// someone here, a channel open: what Ctrl+O says
+	driver.App.Do(func() {
+		u.mu.Lock()
+		u.online = 1
+		u.mu.Unlock()
+		u.drawAttach()
+		u.attachBtn.Press()
+	})
+	driver.Wait(shows(driver, "files go to one peer"))
+
+	// a one-to-one conversation: the path asked, as Ctrl+O
+	driver.App.Do(func() {
+		u.mu.Lock()
+		u.current = chat.DirectConv(chat.PeerID("bob"))
+		u.online = 1 // set again: a reload in between counts the real peers
+		u.mu.Unlock()
+		u.drawAttach()
+		u.attachBtn.Press()
+	})
+	driver.Wait(shows(driver, "Send a file: its path"))
+	t.Logf("the path asked from the attach button:\n%s", driver.Screen())
+	driver.Press("escape")
+	driver.Wait(func() bool { return !strings.Contains(driver.Screen(), "Send a file: its path") })
+
+	// Ctrl+O stays, and asks the same
+	driver.App.Do(func() {
+		u.mu.Lock()
+		u.online = 1
+		u.mu.Unlock()
+		u.composer.Focus()
+	})
+	driver.Press("ctrl+o")
+	driver.Wait(shows(driver, "Send a file: its path"))
+}

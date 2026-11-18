@@ -1036,26 +1036,18 @@ for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="the
 	});
 }
 
+// drawBrowserNotifications shows "Let this browser show notifications"
+// while the browser has not been asked; no note on how it stands (the
+// owner, 2026-11-18: the button only).
 function drawBrowserNotifications(): void {
-	const note = $("pf-browser-note"), ask = $("pf-browser");
-	if (!("Notification" in window)) {
-		note.textContent = "This browser shows no notifications: new messages ring in the tab's title instead.";
-		ask.hidden = true;
-		return;
-	}
-	const permission = Notification.permission;
-	note.textContent =
-		permission === "granted" ? "This browser shows them while the page is in the background." :
-		permission === "denied" ? "This browser was told not to show them: the tab's title counts new messages instead." :
-		"This browser asks before it shows them.";
-	ask.hidden = permission !== "default";
+	$("pf-browser").hidden = !("Notification" in window) || Notification.permission !== "default";
 }
 
 $("pf-browser").addEventListener("click", async () => {
 	try {
 		await Notification.requestPermission();
 	} catch {
-		/* an old browser's callback form: the note says how it stands */
+		/* an old browser's callback form: the button stays while it is not asked */
 	}
 	drawBrowserNotifications();
 });

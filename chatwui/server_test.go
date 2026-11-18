@@ -340,6 +340,18 @@ func TestThePageIsBuilt(t *testing.T) {
 	if strings.Contains(bar, "here") || strings.Contains(bar, "known") {
 		t.Errorf("the bar on top counts people:\n%s", bar)
 	}
+	// Settings › Notifications: the button "Let this browser show
+	// notifications" alone, no note on the browser's permission (the
+	// owner, 2026-11-18)
+	if !strings.Contains(text, `<button type="button" id="pf-browser" hidden>Let this browser show notifications</button>`) {
+		t.Error("Notifications lacks Let this browser show notifications")
+	}
+	for _, gone := range []string{"pf-browser-note", "This browser asks before it shows them", "This browser shows them while",
+		"This browser was told not to show them", "This browser shows no notifications"} {
+		if strings.Contains(string(script)+text, gone) {
+			t.Errorf("the page still has the browser's permission note (%q)", gone)
+		}
+	}
 }
 
 // The page has no Sign out (the owner, 2026-11-14: in either mode; a

@@ -221,12 +221,14 @@ No menus and no status bar, in all three (the owner, 2026-11-14):
   TUI, and has none of a terminal's own keys (no Ctrl+C quit, Ctrl+L
   redraw or Ctrl+Z suspend) and no slash commands: a line starting with /
   is a message, and every action is a button, as in the window (the
-  offer strip's Accept the file and Decline the file, the key strip's
-  Compare the keys). A terminal without the kitty keyboard protocol has
+  attach button beside the message box, as Ctrl+O; the offer strip's
+  Accept the file and Decline the file, the key strip's Compare the
+  keys). A terminal without the kitty keyboard protocol has
   Alt+Enter and Alt+, for Shift+Enter and Ctrl+,. The page has no Quit (a
   tab cannot close itself) and leaves Ctrl+N to the browser (the + by
   Channels does it); Settings › Notifications has Let this browser show
-  notifications while the browser has not been asked.
+  notifications while the browser has not been asked (the button alone,
+  no note on the browser's permission).
 
 ```sh
 comms-chat-lan-server --name "the office"      # what it calls itself

@@ -322,6 +322,14 @@ func TestSmoke(t *testing.T) {
 		if err := os.WriteFile(path, sent, 0o600); err != nil {
 			t.Fatal(err)
 		}
+		// the window's attach button beside the message box (the owner,
+		// 2026-11-18) asks for the path, as Ctrl+O, which stays
+		bobTUI.waitFor(t, "the attach button beside the message box", smokeWait, "Attach")
+		bobTUI.click(t, "Attach")
+		bobTUI.waitFor(t, "the path asked by the attach button", smokeWait, "Send a file: its path")
+		bobTUI.save("attach")
+		bobTUI.send(t, keyEscape)
+		bobTUI.waitUntil(t, "the prompt closed", smokeWait, func(screen string) bool { return !strings.Contains(screen, "Send a file: its path") })
 		bobTUI.send(t, ctrl('o'))
 		bobTUI.waitFor(t, "the path asked", smokeWait, "Send a file: its path")
 		bobTUI.typeText(t, path)

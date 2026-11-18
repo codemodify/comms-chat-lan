@@ -487,6 +487,9 @@ def smoke(s):
         ana_page.wait("Notifications has Let this browser show notifications (the owner, 2026-11-18), there while the browser has not been asked",
                       "(() => { const b = document.querySelector('#pf-browser'); return !!b && b.textContent === 'Let this browser show notifications' && "
                       "b.hidden === (!('Notification' in window) || Notification.permission !== 'default'); })()")
+        ana_page.wait("no note on the browser's permission, the button alone (the owner, 2026-11-18)",
+                      "document.querySelector('#pf-browser-note') === null && "
+                      "!document.querySelector('#pane-notify').textContent.includes('This browser')")
         ana_page.key("Escape")
         ana_page.wait("Settings closed", "document.querySelector('#dlg-settings')?.open !== true")
         ana_page.key("F1")
@@ -520,7 +523,9 @@ def smoke(s):
         tui.key("c", mods=["ctrl"])
         time.sleep(1)
         s.check(tui.alive() and bool(tui.windows()), "Ctrl+L or Ctrl+C ended the terminal UI")
-    with s.step("TUI: the window's Ctrl+O in a channel says files go to one peer"):
+    with s.step("TUI: the window's attach button beside the message box (the owner, 2026-11-18); Ctrl+O in a channel says files go to one peer"):
+        s.wait("Attach beside the composer", lambda: "Attach" in tui.screen_text(), timeout=8, seen=lambda: tui.screen_text()[-400:])
+        tui.shot("attach")
         tui.key("o", mods=["ctrl"])
         s.wait("said", lambda: "files go to one peer" in tui.screen_text(), timeout=8, seen=lambda: tui.screen_text()[-400:])
     with s.step("GUI: Settings opens within the screen"):

@@ -42,6 +42,7 @@ type UI struct {
 	newBtn                *widgets.Button
 	pane                  *transcript.Transcript
 	composer              *text.TextArea
+	attachBtn             *widgets.Button // the window's attach button, beside the composer
 	// typingLine is who is typing, over the composer, while they do (no
 	// header over the conversation: the owner, 2026-11-15).
 	typingLine *widgets.Label
@@ -162,7 +163,16 @@ func (u *UI) build() {
 	})
 	u.composer.OnChange(func(typed string) { u.noteTyping(typed != "") })
 	prompt := widgets.NewLabel("> ")
-	input := ui.Row(prompt, u.composer)
+	// The window's attach button beside the message box (the owner,
+	// 2026-11-18): the paper clip, titled as the TUI's other icon buttons
+	// are (the window's is the clip alone, its tip naming Ctrl+O); it does
+	// what Ctrl+O does, and is greyed while nobody else is
+	// connected to the server (drawAttach).
+	u.attachBtn = widgets.NewButton("Attach", u.attach)
+	u.attachBtn.SetIcon(ui.Glyph(string(goframeworkglyphs.Paperclip)))
+	u.attachBtn.SetFlat(true)
+	u.attachBtn.SetDisabled(true)
+	input := ui.Row(prompt, u.composer, u.attachBtn)
 
 	u.joined = widgets.NewLabel("")
 	u.joined.SetTruncate(widgets.TruncateEnd)
@@ -224,17 +234,7 @@ func (u *UI) build() {
 		}},
 		// the window's keys (its menus' before 2026-11-14): a file to the
 		// peer in this conversation, this conversation marked read, quit
-		{Name: "chat.sendFile", Title: "Send a file", Keys: []string{"ctrl+o"}, Run: func() {
-			conv := u.currentConv()
-			switch {
-			case conv == "" || conv.IsRoom():
-				u.warn("files go to one peer, not to a channel")
-			case u.othersHere() == 0:
-				u.warn("nobody else is connected to the server, so there is no one to send a file to")
-			default:
-				u.prompt("Send a file: its path", "", u.offerFile)
-			}
-		}},
+		{Name: "chat.sendFile", Title: "Send a file", Keys: []string{"ctrl+o"}, Run: u.attach},
 		{Name: "chat.markRead", Title: "Mark read", Keys: []string{"ctrl+r"}, Hidden: true, Run: func() {
 			if conv := u.currentConv(); conv != "" {
 				go func() {
@@ -440,6 +440,27 @@ func (u *UI) leaveChannel(room string) {
 	u.reloadConvs()
 }
 
+// attach is Ctrl+O and the attach button, as the window's: a path to
+// offer to the peer in this conversation.
+func (u *UI) attach() {
+	conv := u.currentConv()
+	switch {
+	case conv == "" || conv.IsRoom():
+		u.warn("files go to one peer, not to a channel")
+	case u.othersHere() == 0:
+		u.warn(noOneToSendTo)
+	default:
+		u.prompt("Send a file: its path", "", u.offerFile)
+	}
+}
+
+// noOneToSendTo is why the attach button is greyed, as the window's.
+const noOneToSendTo = "nobody else is connected to the server, so there is no one to send a file to"
+
+// drawAttach greys the attach button while nobody else is connected to the
+// server, as the window's (the owner, 2026-11-14).
+func (u *UI) drawAttach() { u.attachBtn.SetDisabled(u.othersHere() == 0) }
+
 // offerFile is Ctrl+O's path: offers the file to the peer in this
 // conversation.
 func (u *UI) offerFile(path string) {
@@ -453,7 +474,7 @@ func (u *UI) offerFile(path string) {
 		return
 	}
 	if u.othersHere() == 0 {
-		u.warn("nobody else is connected to the server, so there is no one to send a file to")
+		u.warn(noOneToSendTo)
 		return
 	}
 	go func() {
@@ -497,13 +518,14 @@ Alt+W         hide or show the list (channels and users)
 Alt+Up/Down   previous / next conversation
 Page Up/Down  scroll the conversation
 Escape        close a panel
-Tab           move between the list, the transcript and the composer
+Tab           move between the list, the transcript, the composer and the buttons
 Return        send
 
 Every action has a button as well (the top bar: the channels and users
 shown or hidden, Settings; the Channels header: a new channel; a
-channel's row: leave, delete; a user's row: block or unblock; a file
-offered: accept, decline; a server's new key: compare and accept).`
+channel's row: leave, delete; a user's row: block or unblock; the message
+box: attach; a file offered: accept, decline; a server's new key: compare
+and accept).`
 
 func (u *UI) showHelp() {
 	text := keysText
@@ -678,6 +700,7 @@ func (u *UI) reloadConvs() {
 
 	u.channelList.SetCount(len(channels))
 	u.userList.SetCount(len(users))
+	u.drawAttach()
 	if current == "" && len(channels) > 0 {
 		u.selectIndex(0)
 	}
