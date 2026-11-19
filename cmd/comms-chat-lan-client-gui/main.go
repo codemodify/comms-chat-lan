@@ -37,6 +37,7 @@ import (
 )
 
 func main() {
+	style.UseToolIcons() // its bars, menus and buttons draw the toolkit's tool icons
 	var (
 		profile  = flag.String("profile", "", "the profile: its clientd, socket and data (default: default; COMMS_CHAT_LAN_PROFILE)")
 		sock     = flag.String("socket", "", "comms-chat-lan-clientd Unix socket (default: the profile's)")
