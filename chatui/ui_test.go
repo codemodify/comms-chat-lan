@@ -20,7 +20,6 @@ import (
 	"goframework.io/desktop-ui/platform"
 	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
-	"goframework.io/graphics-paint2d"
 )
 
 // These tests build the real window offscreen. They never open anything on
@@ -290,7 +289,7 @@ func TestTheButtonsAreNamedIcons(t *testing.T) {
 	_, w, _ := openWindow(t, style.DarkLook())
 	s := sessionOf(t, w)
 	for _, b := range []*widgets.IconButton{s.sendBtn, s.attachBtn, s.joinBtn, s.paneBtn, s.settingsBtn,
-		s.acceptBtn, s.declineBt, s.leaveBtn, s.deleteBtn, s.blockBtn} {
+		s.acceptBtn, s.declineBt} {
 		if b.Icon == style.IconNone || strings.TrimSpace(b.Action) == "" || strings.TrimSpace(b.Tip) == "" {
 			t.Errorf("an icon button with icon %v, name %q, tip %q", b.Icon, b.Action, b.Tip)
 		}
@@ -512,7 +511,7 @@ func TestAttachWaitsForSomebodyToSendTo(t *testing.T) {
 
 // No header over the conversation (the owner, 2026-11-15): a channel's
 // Leave and Delete, a peer's Block, are in its row of the list, on the
-// hovered row, else the selected; #default has no Delete; the new-channel
+// hovered row and the selected (ListView.RowActions, R268); #default has no Delete; the new-channel
 // dialog is its title, the field and the buttons.
 func TestNoHeaderAndTheRowsActions(t *testing.T) {
 	a, w, _ := openWindow(t, style.DarkLook())
@@ -538,34 +537,43 @@ func TestNoHeaderAndTheRowsActions(t *testing.T) {
 		}
 		return -1
 	}
+	tips := func(acts []widgets.RowAction) []string {
+		var out []string
+		for _, a := range acts {
+			if a.Icon == style.IconNone || a.OnClick == nil {
+				t.Errorf("a row action with icon %v, tip %q", a.Icon, a.Tip)
+			}
+			out = append(out, a.Tip)
+		}
+		return out
+	}
 	s.selectConv(chat.RoomConv("general"))
 	a.PumpOnce()
-	s.drawRowActions()
-	if s.channelRows.target != rowOf(chat.RoomConv("general")) || !s.deleteBtn.Visible() || s.userRows.target != -1 {
-		t.Fatalf("on #general: target %d, delete %v, users' strip on %d", s.channelRows.target, s.deleteBtn.Visible(), s.userRows.target)
+	gen := rowOf(chat.RoomConv("general"))
+	if got := tips(s.channelList.RowActions(gen)); len(got) != 2 || got[0] != "Leave #general" || !strings.HasPrefix(got[1], "Delete #general") {
+		t.Fatalf("#general's row actions %q", got)
 	}
-	if s.leaveBtn.Action != "Leave #general" || !strings.HasPrefix(s.deleteBtn.Action, "Delete #general") {
-		t.Fatalf("named %q, %q", s.leaveBtn.Action, s.deleteBtn.Action)
-	}
-	// Hovering another row moves the strip there: #default has no Delete.
+	// #default has no Delete.
 	def := rowOf(chat.RoomConv(chat.DefaultRoom))
 	if def < 0 {
 		t.Fatal("no #default in the list")
 	}
-	r := s.channelList.RowRect(def)
-	s.channelList.MouseMove(widget.MouseEvent{Pos: paint2d.Pt(r.Min.X+4, r.Min.Y+r.Dy()/2)})
-	if s.channelRows.target != def || s.deleteBtn.Visible() {
-		t.Fatalf("on #default: target %d, delete %v", s.channelRows.target, s.deleteBtn.Visible())
+	if got := tips(s.channelList.RowActions(def)); len(got) != 1 || got[0] != "Leave #default" {
+		t.Fatalf("#default's row actions %q", got)
 	}
-	s.channelList.MouseExit()
-	if s.channelRows.target != rowOf(chat.RoomConv("general")) {
-		t.Fatalf("the pointer gone: the strip is on %d, want the selected row", s.channelRows.target)
+	// A peer's row: Block, then Unblock once blocked.
+	nadia := chat.PeerID("11112222333344445555666677778888")
+	row := rowOf(chat.DirectConv(nadia)) - s.nChannels
+	if got := tips(s.userList.RowActions(row)); len(got) != 1 || !strings.HasPrefix(got[0], "Block nadia") {
+		t.Fatalf("nadia's row actions %q", got)
 	}
-	// A peer's row: Block.
-	s.selectConv(chat.DirectConv("11112222333344445555666677778888"))
-	s.drawRowActions()
-	if s.userRows.target < 0 || s.channelRows.target != -1 || !strings.HasPrefix(s.blockBtn.Action, "Block nadia") {
-		t.Fatalf("on nadia: users' strip on %d, channels' on %d, %q", s.userRows.target, s.channelRows.target, s.blockBtn.Action)
+	s.mu.Lock()
+	p := s.peers[nadia]
+	p.Blocked = true
+	s.peers[nadia] = p
+	s.mu.Unlock()
+	if got := tips(s.userList.RowActions(row)); len(got) != 1 || got[0] != "Unblock nadia" {
+		t.Fatalf("nadia blocked: row actions %q", got)
 	}
 	// The new-channel dialog: "Channel Name", the field, Cancel and Join.
 	s.promptJoinRoom()
@@ -600,7 +608,7 @@ func TestTheTitleBarAndThePane(t *testing.T) {
 	// all three at the end, the toggle just before New channel (2026-11-16)
 	// the toggle and Settings at the end; New channel is in the Channels
 	// header (2026-11-16)
-	if len(order) != 2 || order[0] != s.paneBtn.Action || order[1] != s.settingsBtn.Action || s.joinBtn.Parent() == nil || s.joinBtn.Parent().Parent() != s.channelRows.Parent() {
+	if len(order) != 2 || order[0] != s.paneBtn.Action || order[1] != s.settingsBtn.Action || s.joinBtn.Parent() == nil || s.joinBtn.Parent().Parent() != s.channelList.Parent() {
 		t.Fatalf("the title bar's buttons: %q", order)
 	}
 	if s.channelList.Count < 2 || s.userList.Count != 2 { // #default, #general; nadia and theo

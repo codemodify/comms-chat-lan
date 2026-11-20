@@ -54,11 +54,10 @@ type session struct {
 	problemBar  *widgets.FlexBox
 	problemText *widgets.Label
 	// The left pane (lists.go): the channels' list over the users', each
-	// with its row actions (rows.go): Leave and Delete over a channel's
-	// row, Block or Unblock over a user's, on the hovered row, else the
+	// with its row actions (rows.go): Leave and Delete in a channel's
+	// row, Block or Unblock in a user's, on the hovered row and the
 	// selected one. The pane can be hidden (the title bar's toggle).
 	channelList, userList *widgets.ListView
-	channelRows, userRows *rowActions
 	nChannels             int // s.convs holds the channels, then the users
 	unreadOf              map[chat.PeerID]int
 	left, right           *widgets.FlexBox
@@ -66,9 +65,6 @@ type session struct {
 	body                  *widgets.FlexBox
 	paneHidden            bool
 	paneBtn               *widgets.IconButton
-	leaveBtn              *widgets.IconButton
-	deleteBtn             *widgets.IconButton
-	blockBtn              *widgets.IconButton
 	// settings is the Settings dialog's pages while it is open.
 	settings *widgets.TabView
 

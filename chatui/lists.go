@@ -37,17 +37,13 @@ func (s *session) buildLists() {
 		list.DisableTypeAhead = true
 		list.SetAccessibleName(name)
 	}
-	s.channelRows = s.newRowActions(s.channelList, func(i int) int { return i })
-	s.userRows = s.newRowActions(s.userList, func(i int) int { return s.nChannels + i })
-	s.leaveBtn = s.channelRows.add(style.IconQuit, "Leave the channel", "leave")
-	s.deleteBtn = s.channelRows.add(style.IconTrash, "Delete the channel", "delete")
-	s.blockBtn = s.userRows.add(style.IconLock, "Block", "block")
+	s.rowActions()
 
 	// The Channels header carries New channel, a + at its end (the owner,
 	// 2026-11-16: it left the title bar).
 	s.joinBtn = widgets.NewIconButton(style.IconPlus, "New channel, or join one (Ctrl+N)", s.promptJoinRoom)
 	s.joinBtn.Flat = true
-	section := func(title string, rows *rowActions, end widget.Component) *widgets.FlexBox {
+	section := func(title string, rows *widgets.ListView, end widget.Component) *widgets.FlexBox {
 		head := widgets.NewLabel(title)
 		head.Tone = widgets.ToneMuted
 		row := widgets.NewRow(head).WithAlign(layout.AlignCenter).WithPadding(6, 2, 4, 2)
@@ -59,7 +55,7 @@ func (s *session) buildLists() {
 		col.AddFlex(rows, 1)
 		return col
 	}
-	lists := widgets.NewSplitter(widgets.SplitRows, section("Channels", s.channelRows, s.joinBtn), section("Users", s.userRows, nil))
+	lists := widgets.NewSplitter(widgets.SplitRows, section("Channels", s.channelList, s.joinBtn), section("Users", s.userList, nil))
 	lists.Ratio = 0.5
 	s.left = widgets.NewColumn().WithGap(0)
 	s.left.AddFlex(lists, 1)
