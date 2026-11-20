@@ -643,3 +643,11 @@ The owner answered round 2's questions (coordinator's scratchpad, `parity/owner-
 - **TUI (the owner):** `attachBtn` (chattui/tui.go) has no word: the paper clip alone, exactly as the window's (built as Settings' gear: `widgets.NewButton("", …)` with the Paperclip glyph; its stand-in ⌇ where the terminal's font has no GoFramework Glyphs). Tab from the composer reaches it, a click presses it, Ctrl+O stays; greyed while nobody else is connected, as before. The Keyboard text says "the message box: the paper clip, a file to send"; README says the terminal's attach button is the clip alone.
 - **Tests:** chattui TestTheAttachButton (the clip on screen, no "Attach" word, Tab from the composer focuses it, then as before); e2e TestSmoke clicks the clip's stand-in (goframeworkglyphs.StandIn) and fails on an "Attach" word; vm.py waits for the clip (glyph or stand-in) and fails on an "Attach" word (shot "attach").
 - **Checks:** vet ./... on linux, windows, darwin, freebsd; `go test -race ./...` ok; **the pre-try gate: tests ok, build ok, VM ok → PASS** (coordinator's scratchpad `parity/gates/lan-r3c`). Screenshots looked at: the VM's TUI composer row ends with the clip alone; the host's bob row ends with ⌇. Commit d7601eb (code), then this handover.
+
+## 2026-11-20: R268, R286, R203, R236
+- The lists draw a row's Leave, Delete and Block themselves (`ListView.RowActions`, R268, acda49e); the pane toggle wears `style.IconSidebar` (R286, 660ad07).
+- The gate checks a server's new key (R203, 517ab4c): key file removed, server restarted; the window's strip, the terminal's WARNING and the page's strip show; accepted in the page; connected again.
+- e2e drives the TUI through `apptest/terminal` with `In(t)` per step (R236, 4f34c0c); tty_test.go gone.
+- R211: every destructive question already defaulted to Cancel in the three UIs.
+- pretry.py comms-chat-lan PASS (2026-11-20). Seen once each, not reproduced: the Server field missing typed text (wtype), the floor drag stopping at 414 wide.
+- Open: R113 (the beacon's multicast across two VMs with `vm.py start --lan`), not run.
