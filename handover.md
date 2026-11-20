@@ -651,3 +651,4 @@ The owner answered round 2's questions (coordinator's scratchpad, `parity/owner-
 - R211: every destructive question already defaulted to Cancel in the three UIs.
 - pretry.py comms-chat-lan PASS (2026-11-20). Seen once each, not reproduced: the Server field missing typed text (wtype), the floor drag stopping at 414 wide.
 - Open: R113 (the beacon's multicast across two VMs with `vm.py start --lan`), not run.
+- Flakes seen once (2026-11-20), no cause found: the Server field's typed address lost (the field focused, nothing in it) and the floor drag stopping at 414x300. The gate now types the address again once and drags on from where a drag stopped, noting it ("typed again", "dragged on"); two gate runs PASS without either. If either repeats, file it with the logs.
