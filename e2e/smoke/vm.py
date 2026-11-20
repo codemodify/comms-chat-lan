@@ -161,9 +161,33 @@ def smoke(s):
             raise AssertionError(f"Settings' pages: {tabs}")
         gui.shot("ask-server", window="all")
     with s.step("GUI: ana types the server's address and Connects: connected, kept in her profile", critical=True):
-        click_node(gui, "Server", role="entry")
+        # the keys go to the field only once it has the focus: typed before
+        # (a busy machine, the click still on its way), they were lost
+        # once (2026-11-20); the click again until the field says so
+        def server_focused():
+            found = gui.find("Server", "entry")
+            return bool(found) and "focused" in found[0]["states"]
+        for _ in range(3):
+            click_node(gui, "Server", role="entry")
+            try:
+                s.wait("the Server field focused", server_focused, timeout=3)
+                break
+            except Exception:
+                continue
+        s.check(server_focused(), "the Server field focused", [n["states"] for n in gui.find("Server", "entry")])
         gui.type(SERVER)
-        s.wait("the address typed", lambda: any(SERVER in t for t in gui.texts()), timeout=8)
+        typed = lambda: any(SERVER in t for t in gui.texts())
+        try:
+            s.wait("the address typed", typed, timeout=5)
+        except Exception:
+            # the keys lost on their way once (2026-11-20, the field focused,
+            # nothing in it): the window clicked and the address typed over
+            # whatever came through, once
+            s.note("the address did not come through: typed again")
+            click_node(gui, "Server", role="entry")
+            gui.key("a", mods=["ctrl"])
+            gui.type(SERVER)
+            s.wait("the address typed", typed, timeout=8)
         gui.press("Connect")
         s.wait("Connected to the server", lambda: any("Connected to 127.0.0.1:47772" in t for t in gui.texts()), timeout=15,
                seen=lambda: [t for t in gui.texts() if "onnect" in t or "reach" in t])
@@ -359,6 +383,23 @@ def smoke(s):
             if (width, height) != tuple(before):
                 break
             s.note(f"a drag from {inset} px inside the corner resized nothing")
+        # a drag the compositor took only part of (seen once on a busy
+        # machine, 2026-11-20: 414x300) is dragged on from where it stopped,
+        # as a person would; a floor really wider stays wider and fails below
+        for _ in range(2):
+            if width <= 340:
+                break
+            cx, cy, cw, ch = gui.window()["client"]
+            x0, y0 = cx + cw - 2, cy + ch - 2
+            pointer.move(x0, y0)
+            time.sleep(0.3)
+            pointer.button(True)
+            for i in range(1, 11):
+                pointer.move(x0 - (cw - 120) * i // 10, y0 - (ch - 120) * i // 10)
+                time.sleep(0.05)
+            pointer.button(False)
+            width, height = settled_size()
+            s.note(f"dragged on: {width}x{height}")
         s.note(f"dragged to about 120x120, the window is {width}x{height}")
         if not (320 <= width <= 340 and 300 <= height <= 320):
             raise AssertionError(f"the floor with the list hidden: {width}x{height}, want about 320x300")
