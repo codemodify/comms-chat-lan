@@ -655,7 +655,7 @@ func TestTheTitleBarAndThePane(t *testing.T) {
 	if mw, _ := w.MinSize(); mw != minConversationW+minListW {
 		t.Fatalf("the minimum with the list shown: %v", mw)
 	}
-	if !s.paneBtn.Checked || s.paneBtn.Icon != style.IconLayout {
+	if !s.paneBtn.Checked || s.paneBtn.Icon != style.IconSidebar {
 		t.Fatal("the toggle is not the sidebar icon, latched while the list shows")
 	}
 	// shown in a window narrowed to the floor while hidden: the window

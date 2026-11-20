@@ -270,8 +270,8 @@ func (s *session) setPaneHidden(hidden, keep bool) {
 	if hidden {
 		name = "Show the list (Alt+W)"
 	}
-	// the sidebar icon, latched while the list shows (goframework R286
-	// asks for a sidebar icon of its own)
+	// the sidebar icon (style.IconSidebar, goframework R286), latched
+	// while the list shows
 	s.paneBtn.Checked = !hidden
 	s.paneBtn.Action, s.paneBtn.Tip = name, name
 	s.paneBtn.SetAccessibleName(name)
