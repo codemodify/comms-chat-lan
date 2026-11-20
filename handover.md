@@ -22,6 +22,12 @@ smoke; results in ./pretry-<date>/; the tool's docstring is the manual).
 The smoke doubles as the regression test: a new feature or a fixed bug
 gets its step.
 
+- **w11 (2026-11-20):** `e2e/smoke/w11.py` (smoke.json's "w11"): the
+  gate's default steps now include w11 (Windows 11 VM): server and clientd,
+  the GUI (fits; #lobby's Delete asks with No focused, Enter and Escape
+  keep it, the Tab-diff ring), the TUI in Windows Terminal (a picture), the
+  page in Edge. `--steps w11` runs it alone. PASS 2026-11-20.
+
 - `e2e/smoke_test.go` (TestSmoke, host, no display, loopback only): a
   server and two people (ana, bob), each with folders and a clientd of
   their own (`--server`, `--no-discovery`, `--nick`, their own socket and
