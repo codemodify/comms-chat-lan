@@ -1,0 +1,36 @@
+{
+  "kind": "appkatalog/source",
+  "schema": 1,
+  "app": "codemodify.net/comms-chat-lan",
+  "publisher": {"name": {"en": "codemodify"}, "url": "https://codemodify.net"},
+  "title": {"en": "Chat (LAN)"},
+  "summary": {"en": "Chat with the people on your network: no accounts, no cloud"},
+  "description": {"en": "Chat with the people on your network. No accounts, no sign-up, no cloud: run one server somewhere on the LAN and everyone else just starts the client.\n\nIt is five programs: a server that holds the conversation, a client daemon on each machine that talks to it and keeps a local copy, and three front ends: a desktop window, a terminal one for the machines you only reach over ssh, and a web page in your browser. All three talk to the same client daemon, so you can have them open at once and they agree with each other.\n\nOne machine keeps the conversation: a message to somebody whose machine is asleep arrives when it wakes, and somebody who joins a channel sees what was said before. Each person keeps their own cache, so history still reads with the server switched off."},
+  "tags": ["chat", "lan", "messaging"],
+  "license": {"spdx": "LicenseRef-The-Free-License", "url": "https://licenseplanet.net/the-free-license"},
+  "links": {"source": "https://github.com/codemodify/comms-chat-lan"},
+  "channels": ["stable"],
+  "platforms": ["linux/amd64"],
+  "dist": "dist/{os}-{arch}",
+  "format": {"*": "tar.xz"},
+  "commands": [
+    {"name": "comms-chat-lan-client-gui", "main": true, "path": {"linux": "bin/comms-chat-lan-client-gui"},
+     "menu": {"title": {"en": "Chat (LAN)"}, "comment": {"en": "Chat with the people on your network"}, "icon": "icon", "categories": ["Network", "Chat"]}},
+    {"name": "comms-chat-lan-client-tui", "path": {"linux": "bin/comms-chat-lan-client-tui"},
+     "menu": {"title": {"en": "Chat (LAN, terminal)"}, "comment": {"en": "Chat with the people on your network, in a terminal"}, "icon": "icon", "terminal": true, "categories": ["Network", "Chat"]}},
+    {"name": "comms-chat-lan-client-wui", "path": {"linux": "bin/comms-chat-lan-client-wui"}},
+    {"name": "comms-chat-lan-clientd", "path": {"linux": "bin/comms-chat-lan-clientd"}},
+    {"name": "comms-chat-lan-server", "path": {"linux": "bin/comms-chat-lan-server"}}
+  ],
+  "media": {
+    "icon": "art/appkatalog/icon.png",
+    "screenshots": [
+      {"file": "art/appkatalog/screenshots/1-conversation.png", "caption": {"en": "A channel, its people and the conversation"}},
+      {"file": "art/appkatalog/screenshots/2-users.png", "caption": {"en": "Who is here"}},
+      {"file": "art/appkatalog/screenshots/3-terminal.png", "caption": {"en": "The same chat in a terminal"}},
+      {"file": "art/appkatalog/screenshots/4-web.png", "caption": {"en": "And in the browser"}}
+    ]
+  },
+  "permissions": ["network", "files-home", "notifications"],
+  "data": {"*": ["{home}/.config/comms-chat-lan", "{home}/.data/comms-chat-lan", "{home}/.data/comms-chat-lan-server"]}
+}
