@@ -658,3 +658,8 @@ The owner answered round 2's questions (coordinator's scratchpad, `parity/owner-
 - pretry.py comms-chat-lan PASS (2026-11-20). Seen once each, not reproduced: the Server field missing typed text (wtype), the floor drag stopping at 414 wide.
 - Open: R113 (the beacon's multicast across two VMs with `vm.py start --lan`), not run.
 - Flakes seen once (2026-11-20), no cause found: the Server field's typed address lost (the field focused, nothing in it) and the floor drag stopping at 414x300. The gate now types the address again once and drags on from where a drag stopped, noting it ("typed again", "dragged on"); two gate runs PASS without either. If either repeats, file it with the logs.
+
+## 2026-11-21: R179, a race fixed
+- R179 (the owner approved GoFramework UI and Code, 2026-11-21): nothing to re-record; the app keeps no goldens, and its tests pass with the host's fonts and with GOFRAMEWORK_DESKTOP_UI_SYSTEM_FONTS=0.
+- chatserver db1c6fb: a message filed while a client enrolled reached it twice (the backfill read past the welcome's cursor, and the live fan-out also sent it); the backfill now stops at that cursor. TestAResentMessageIsFiledOnce waits for a second message after the first, so it counts every copy. 27 of 1800 runs doubled under parallel load before, 0 of 1800 after.
+- pretry.py comms-chat-lan: desk PASS (r179-chatlan2, 2026-11-21); w11 last PASS r370-chatlan (2026-11-21), rerun waits for w11's SSH.
