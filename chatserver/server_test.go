@@ -438,11 +438,22 @@ func TestAResentMessageIsFiledOnce(t *testing.T) {
 			t.Fatalf("the resend was given sequence %d, the first %d", f.Seq, first.Seq)
 		}
 	}
-	if n := len(b.messages()); n != 1 {
+	// bob's copy travels on his own connection, apart from alice's answer:
+	// a second message after it, once arrived, says every copy of the
+	// first has arrived too (a connection keeps its order)
+	a.send(chatwire.Frame{Type: chatwire.FrameMsg, ID: "m2", Conv: chat.DirectConv(id('b')), Body: "after"})
+	b.waitForBody("after")
+	n := 0
+	for _, f := range b.messages() {
+		if f.ID == "m1" {
+			n++
+		}
+	}
+	if n != 1 {
 		t.Fatalf("bob received the message %d times", n)
 	}
-	if n := len(srv.Store.Messages(chat.DirectKey(id('a'), id('b')), 0)); n != 1 {
-		t.Fatalf("the server stored it %d times", n)
+	if n := len(srv.Store.Messages(chat.DirectKey(id('a'), id('b')), 0)); n != 2 {
+		t.Fatalf("the server stored %d messages, want the one and the one after", n)
 	}
 }
 

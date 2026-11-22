@@ -583,6 +583,12 @@ func (s *Server) backfill(c *clientConn, from uint64, reset bool, cursor uint64)
 
 	c.send(chatwire.Frame{Type: chatwire.FrameRoster, Peers: s.roster()})
 	for _, m := range missed {
+		// The connection was registered before the welcome's cursor was
+		// read, so whatever was filed after that cursor reaches it live
+		// (fanOut); sent here too, it would arrive twice.
+		if m.Seq > cursor {
+			continue
+		}
 		if conv, ok := convFor(m, c.peer, s.roomsOf(c.peer)); ok {
 			f := chatwire.MsgFrame(m)
 			f.Conv = conv
