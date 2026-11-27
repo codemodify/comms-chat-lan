@@ -12,6 +12,10 @@ left.
 To resume, open `~/go/src/github.com/codemodify/comms-chat-lan` and say:
 *"Read handover.md and carry on with the next step it lists."*
 
+## 2026-11-26: the release's platforms, Run
+
+- The owner, 2026-11-26: the release's platforms (linux/amd64, linux/arm64, windows/amd64, windows/arm64, freebsd/amd64, darwin/amd64 and darwin/arm64 as an unsigned preview) in appkatalog-app.json with each command's path per system (.exe and zip on Windows); `./build-all.sh` builds every release program into dist/<os>-<arch>/bin (footprint-apps.json's list); the ui roles (gui, tui, wui) in appkatalog-app.json; the WUI's `open` starts its server when nothing answers (serve.go, the suite's one shape: app-plugin/client/ensure at the page's address, this program, under a lock in the runtime folder, 10 s), then opens the signed link (test: TestOpenStartsTheServerFirst).
+
 ## 2026-11-26: the suite's one layout
 
 - The suite's one layout (the owner, 2026-11-26): clientd's socket (its token and the WUI key beside it) is in R(comms-chat-lan), $XDG_RUNTIME_DIR/comms-chat-lan/, a profile not default in <profile>/ there, no longer at the top of $XDG_RUNTIME_DIR or /tmp (chat.DefaultSocket; runtime files, nothing to move).

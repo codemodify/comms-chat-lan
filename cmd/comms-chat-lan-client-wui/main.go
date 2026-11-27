@@ -262,14 +262,38 @@ func launchKey(socket string) ([]byte, error) {
 // link is never on a command line other users of the machine may read
 // (xdg-open's, the browser's). With sign-in off, the page's plain address,
 // printed or opened as it is: it holds no secret.
+//
+// "open" first starts the server when none answers (serving), with the
+// flags it was given (the profile among them), so that App Katalog's Run
+// reaches the page whether it runs or not.
 func giveLink(opening bool) func(*cliflags.Invocation) error {
 	return func(invocation *cliflags.Invocation) error {
 		given, err := settingsOf(invocation).withFile()
 		if err != nil {
 			return err
 		}
+		if opening {
+			places, err := disk.UserPlaces("comms-chat-lan")
+			if err != nil {
+				return err
+			}
+			if err := serving(Name, given.Listen, serverArgs(os.Args[1:]), places); err != nil {
+				return err
+			}
+		}
 		return give(opening, given)
 	}
+}
+
+// serverArgs are the flags "open" was given, for the server it starts
+// (serving): its command line without "open".
+func serverArgs(args []string) []string {
+	for i, arg := range args {
+		if arg == "open" {
+			return append(append([]string(nil), args[:i]...), args[i+1:]...)
+		}
+	}
+	return args
 }
 
 // give prints or opens the page's link for given.

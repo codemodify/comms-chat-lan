@@ -10,17 +10,17 @@
   "license": {"spdx": "LicenseRef-The-Free-License", "url": "https://licenseplanet.net/the-free-license"},
   "links": {"source": "https://github.com/codemodify/comms-chat-lan"},
   "channels": ["stable"],
-  "platforms": ["linux/amd64"],
+  "platforms": ["linux/amd64", "linux/arm64", "windows/amd64", "windows/arm64", "freebsd/amd64", "darwin/amd64", "darwin/arm64"],
   "dist": "dist/{os}-{arch}",
-  "format": {"*": "tar.xz"},
+  "format": {"*": "tar.xz", "windows": "zip"},
   "commands": [
-    {"name": "comms-chat-lan-client-gui", "main": true, "path": {"linux": "bin/comms-chat-lan-client-gui"},
+    {"name": "comms-chat-lan-client-gui", "ui": "gui", "main": true, "path": {"linux": "bin/comms-chat-lan-client-gui", "freebsd": "bin/comms-chat-lan-client-gui", "darwin": "bin/comms-chat-lan-client-gui", "windows": "bin/comms-chat-lan-client-gui.exe"},
      "menu": {"title": {"en": "Chat (LAN)"}, "comment": {"en": "Chat with the people on your network"}, "icon": "icon", "categories": ["Network", "Chat"]}},
-    {"name": "comms-chat-lan-client-tui", "path": {"linux": "bin/comms-chat-lan-client-tui"},
+    {"name": "comms-chat-lan-client-tui", "ui": "tui", "path": {"linux": "bin/comms-chat-lan-client-tui", "freebsd": "bin/comms-chat-lan-client-tui", "darwin": "bin/comms-chat-lan-client-tui", "windows": "bin/comms-chat-lan-client-tui.exe"},
      "menu": {"title": {"en": "Chat (LAN, terminal)"}, "comment": {"en": "Chat with the people on your network, in a terminal"}, "icon": "icon", "terminal": true, "categories": ["Network", "Chat"]}},
-    {"name": "comms-chat-lan-client-wui", "path": {"linux": "bin/comms-chat-lan-client-wui"}},
-    {"name": "comms-chat-lan-clientd", "path": {"linux": "bin/comms-chat-lan-clientd"}},
-    {"name": "comms-chat-lan-server", "path": {"linux": "bin/comms-chat-lan-server"}}
+    {"name": "comms-chat-lan-client-wui", "ui": "wui", "path": {"linux": "bin/comms-chat-lan-client-wui", "freebsd": "bin/comms-chat-lan-client-wui", "darwin": "bin/comms-chat-lan-client-wui", "windows": "bin/comms-chat-lan-client-wui.exe"}},
+    {"name": "comms-chat-lan-clientd", "path": {"linux": "bin/comms-chat-lan-clientd", "freebsd": "bin/comms-chat-lan-clientd", "darwin": "bin/comms-chat-lan-clientd", "windows": "bin/comms-chat-lan-clientd.exe"}},
+    {"name": "comms-chat-lan-server", "path": {"linux": "bin/comms-chat-lan-server", "freebsd": "bin/comms-chat-lan-server", "darwin": "bin/comms-chat-lan-server", "windows": "bin/comms-chat-lan-server.exe"}}
   ],
   "media": {
     "icon": "art/appkatalog/icon.png",
