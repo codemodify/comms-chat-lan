@@ -12,6 +12,10 @@ left.
 To resume, open `~/go/src/github.com/codemodify/comms-chat-lan` and say:
 *"Read handover.md and carry on with the next step it lists."*
 
+## 2026-11-27: webui, socket folders
+
+- The owner, 2026-11-27: the WUI's open and link are goframework's app-plugin/client/ensure/webui (R408), its own serve.go and open-page code gone; checked on desk offline: with nothing running, link printed the address, open started the server and the page answered; the daemon's Unix socket is in disk.SocketFolder(runtime, len(name)) (R411), the same rule for the daemon, its is-it-running check and the UIs, so a deep %TEMP% or $TMPDIR no longer breaks bind.
+
 ## 2026-11-26: the release's platforms, Run
 
 - The owner, 2026-11-26: the release's platforms (linux/amd64, linux/arm64, windows/amd64, windows/arm64, freebsd/amd64, darwin/amd64 and darwin/arm64 as an unsigned preview) in appkatalog-app.json with each command's path per system (.exe and zip on Windows); `./build-all.sh` builds every release program into dist/<os>-<arch>/bin (footprint-apps.json's list); the ui roles (gui, tui, wui) in appkatalog-app.json; the WUI's `open` starts its server when nothing answers (serve.go, the suite's one shape: app-plugin/client/ensure at the page's address, this program, under a lock in the runtime folder, 10 s), then opens the signed link (test: TestOpenStartsTheServerFirst).
