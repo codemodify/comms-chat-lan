@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	disk "goframework.io/vfs-source-disk"
 )
 
 func write(t *testing.T, path, body string) {
@@ -103,7 +105,16 @@ func TestAProfileHasItsOwnPlaces(t *testing.T) {
 		t.Fatalf("default: %q %s", Profile(), DataDir())
 	}
 	defSock := DefaultSocket()
-	if defSock != filepath.Join(home, "run", "comms-chat-lan", "comms-chat-lan-clientd.sock") {
+	// the runtime folder, or the short one it takes where the socket's
+	// path would not fit (disk.SocketFolder, R411: a deep TMPDIR)
+	sockets := func(folder string) string {
+		short, err := disk.SocketFolder(folder, len("comms-chat-lan-clientd.sock"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return short
+	}
+	if defSock != filepath.Join(sockets(filepath.Join(home, "run", "comms-chat-lan")), "comms-chat-lan-clientd.sock") {
 		t.Fatalf("default socket %s", defSock)
 	}
 	if ws, page := WebPorts(DefaultProfile); ws != 47774 || page != 47775 {
@@ -118,7 +129,7 @@ func TestAProfileHasItsOwnPlaces(t *testing.T) {
 	if DataDir() != filepath.Join(DataRoot(), "bob") {
 		t.Fatalf("bob's data %s", DataDir())
 	}
-	if s := DefaultSocket(); s == defSock || filepath.Dir(s) != filepath.Join(home, "run", "comms-chat-lan", "bob") {
+	if s := DefaultSocket(); s == defSock || filepath.Dir(s) != sockets(filepath.Join(home, "run", "comms-chat-lan", "bob")) {
 		t.Fatalf("bob's socket %s", s)
 	}
 	ws, page := WebPorts("bob")
