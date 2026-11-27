@@ -19,7 +19,7 @@ func noServer(context.Context, ensure.Options) (ensure.Result, error) { return e
 
 // "open" starts the page's server when nothing answers (the suite's WUI
 // standard): ensure at the page's address, this program, the flags "open"
-// was given without "open".
+// was given without "open"; then the page opened.
 func TestOpenStartsTheServerFirst(t *testing.T) {
 	if got := strings.Join(serverArgs([]string{"--listen", "127.0.0.1:1", "open", "--sign-in"}), " "); got != "--listen 127.0.0.1:1 --sign-in" {
 		t.Fatalf("server args %q", got)
@@ -32,12 +32,15 @@ func TestOpenStartsTheServerFirst(t *testing.T) {
 		return ensure.Result{}, nil
 	}
 	defer func() { startServing = noServer }()
-	if err := serving(Name, "0.0.0.0:47775", []string{"--sign-in"}, places); err != nil {
-		t.Fatal(err)
+	var opened []string
+	openBrowser = func(target string) error { opened = append(opened, target); return nil }
+	defer func() { openBrowser = nil }()
+	if err := give(true, settings{Flags: Flags{Listen: "0.0.0.0:47775"}}, places); err != nil || len(opened) != 1 {
+		t.Fatalf("open: %v, opened %q", err, opened)
 	}
 	self, _ := os.Executable()
 	if len(started) != 1 || started[0].Name != Name || started[0].Address != "tcp://127.0.0.1:47775" || started[0].Program != self ||
-		strings.Join(started[0].Args, " ") != "--sign-in" || started[0].Logs != places.Logs || filepath.Dir(started[0].Lock) != places.Runtime {
+		strings.Join(started[0].Args, " ") != strings.Join(serverArgs(os.Args[1:]), " ") || started[0].Logs != places.Logs || filepath.Dir(started[0].Lock) != places.Runtime {
 		t.Fatalf("started %+v", started)
 	}
 }

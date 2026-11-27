@@ -12,8 +12,10 @@ import (
 
 	"github.com/codemodify/comms-chat-lan/chat"
 	"github.com/codemodify/comms-chat-lan/chatwui/frontend"
+	"goframework.io/app-plugin/client/ensure/webui"
 	"goframework.io/cliflags"
 	httpserver "goframework.io/networking-http-server"
+	disk "goframework.io/vfs-source-disk"
 )
 
 // pageAddress: where a link points for each listen address.
@@ -27,7 +29,7 @@ func TestPageAddress(t *testing.T) {
 		"localhost:47775":  "http://localhost:47775/",
 		"192.0.2.10:47775": "http://192.0.2.10:47775/",
 	} {
-		if got := pageAddress(listen); got != want {
+		if got := (webui.Page{Listen: listen}).Address(); got != want {
 			t.Errorf("%s: %s, want %s", listen, got, want)
 		}
 	}
@@ -41,11 +43,11 @@ func TestTheLinkCommandsKey(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(socket), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	server, err := launchKey(socket)
+	server, err := page(settings{Flags: Flags{Socket: socket}}, disk.Places{}).LaunchKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	command, err := launchKey(socket)
+	command, err := page(settings{Flags: Flags{Socket: socket}}, disk.Places{}).LaunchKey()
 	if err != nil || string(command) != string(server) {
 		t.Fatalf("the key read again: %v", err)
 	}
@@ -56,7 +58,7 @@ func TestTheLinkCommandsKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	link, err := httpserver.LaunchLink(command, pageAddress("127.0.0.1:47775"))
+	link, err := httpserver.LaunchLink(command, (webui.Page{Listen: "127.0.0.1:47775"}).Address())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,23 +68,6 @@ func TestTheLinkCommandsKey(t *testing.T) {
 		if recorder.Code != want || want == http.StatusOK && len(recorder.Result().Cookies()) != 1 {
 			t.Errorf("the link, time %d: %d", i+1, recorder.Code)
 		}
-	}
-}
-
-// The page that opens a link holds it where only the user reads it, and
-// writes it escaped.
-func TestTheOpenPage(t *testing.T) {
-	page, err := writeOpenPage(filepath.Join(t.TempDir(), "open.html"), `http://127.0.0.1:47775/?launch=a"b<c>&d`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	info, err := os.Stat(page)
-	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
-		t.Fatalf("the page: %v %v", info, err)
-	}
-	content, _ := os.ReadFile(page)
-	if strings.Contains(string(content), `a"b<c>`) || !strings.Contains(string(content), "a&quot;b&lt;c&gt;&amp;d") {
-		t.Errorf("the page: %s", content)
 	}
 }
 
@@ -191,15 +176,15 @@ func TestTheLinkCommandsBothWays(t *testing.T) {
 		t.Fatal(err)
 	}
 	var opened []string
-	saved := openAddress
-	openAddress = func(address string) error { opened = append(opened, address); return nil }
-	defer func() { openAddress = saved }()
+	saved := openBrowser
+	openBrowser = func(address string) error { opened = append(opened, address); return nil }
+	defer func() { openBrowser = saved }()
 
 	off := settings{Flags: Flags{Listen: "0.0.0.0:47775", Socket: socket}}
-	if got := captured(t, func() error { return give(false, off) }); got != "http://127.0.0.1:47775/\n" {
+	if got := captured(t, func() error { return give(false, off, disk.Places{}) }); got != "http://127.0.0.1:47775/\n" {
 		t.Errorf("link with sign-in off: %q", got)
 	}
-	if err := give(true, off); err != nil || len(opened) != 1 || opened[0] != "http://127.0.0.1:47775/" {
+	if err := give(true, off, disk.Places{}); err != nil || len(opened) != 1 || opened[0] != "http://127.0.0.1:47775/" {
 		t.Errorf("open with sign-in off: %v %q", err, opened)
 	}
 	if _, err := os.Stat(chat.RuntimeFile(socket, KeyName)); !os.IsNotExist(err) {
@@ -207,7 +192,7 @@ func TestTheLinkCommandsBothWays(t *testing.T) {
 	}
 
 	on := settings{Flags: Flags{Listen: "127.0.0.1:47775", Socket: socket, SignIn: true}}
-	if got := captured(t, func() error { return give(false, on) }); !strings.HasPrefix(got, "http://127.0.0.1:47775/?"+httpserver.LaunchParameter+"=") {
+	if got := captured(t, func() error { return give(false, on, disk.Places{}) }); !strings.HasPrefix(got, "http://127.0.0.1:47775/?"+httpserver.LaunchParameter+"=") {
 		t.Errorf("link with sign-in on: %q", got)
 	}
 	if _, err := os.Stat(chat.RuntimeFile(socket, KeyName)); err != nil {

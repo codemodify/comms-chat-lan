@@ -42,13 +42,14 @@ import (
 	"github.com/codemodify/comms-chat-lan/chatwui"
 	"github.com/codemodify/comms-chat-lan/chatwui/frontend"
 	app "goframework.io/app-as-service"
+	"goframework.io/app-plugin/client/ensure"
+	"goframework.io/app-plugin/client/ensure/webui"
 	"goframework.io/app-spec/protocol/transport"
 	"goframework.io/cliflags"
 	config "goframework.io/config-json"
 	source "goframework.io/config-source-file"
 	logconfig "goframework.io/logging-config"
 	httpserver "goframework.io/networking-http-server"
-	open "goframework.io/system-open"
 	disk "goframework.io/vfs-source-disk"
 )
 
@@ -189,7 +190,7 @@ func serve(invocation *cliflags.Invocation) error {
 		Version: chat.Version,
 		Logging: logconfig.Config{Level: logconfig.Info},
 		Start: func(ctx context.Context, a *app.Context[struct{}]) error {
-			key, err := launchKey(given.Socket)
+			key, err := page(given, disk.Places{}).LaunchKey()
 			if err != nil {
 				return err
 			}
@@ -223,7 +224,7 @@ func serve(invocation *cliflags.Invocation) error {
 			// the link is printed where only the person sees it: a terminal,
 			// not a log or a service's journal
 			if info, err := os.Stdout.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
-				link, err := handler.Link(pageAddress(listener.Addr().String()))
+				link, err := handler.Link((webui.Page{Listen: listener.Addr().String()}).Address())
 				if err != nil {
 					return err
 				}
@@ -247,46 +248,43 @@ func serve(invocation *cliflags.Invocation) error {
 	return nil
 }
 
-// launchKey is the key the links are signed with: the key file's, made
-// when missing, only the user may read it.
-func launchKey(socket string) ([]byte, error) {
-	text, err := transport.TokenFile(chat.RuntimeFile(socket, KeyName))
-	if err != nil {
-		return nil, err
-	}
-	return []byte(text), nil
-}
-
-// giveLink prints a new launch link, or opens it in the default browser
-// through a page beside the socket that sends the browser on, so that the
-// link is never on a command line other users of the machine may read
-// (xdg-open's, the browser's). With sign-in off, the page's plain address,
-// printed or opened as it is: it holds no secret.
-//
-// "open" first starts the server when none answers (serving), with the
-// flags it was given (the profile among them), so that App Katalog's Run
-// reaches the page whether it runs or not.
+// giveLink prints a new link to the page ("link"), or opens it in the
+// default browser ("open"): with sign-in on, a launch link, through a page
+// beside the socket that sends the browser on, so that it is never on a
+// command line other users of the machine may read; with sign-in off, the
+// page's plain address. "open" first starts the server when none answers,
+// with the flags it was given, so that App Katalog's Run reaches the page
+// whether it runs or not (goframework's app-plugin/client/ensure/webui,
+// R408).
 func giveLink(opening bool) func(*cliflags.Invocation) error {
 	return func(invocation *cliflags.Invocation) error {
 		given, err := settingsOf(invocation).withFile()
 		if err != nil {
 			return err
 		}
-		if opening {
-			places, err := disk.UserPlaces("comms-chat-lan")
-			if err != nil {
-				return err
-			}
-			if err := serving(Name, given.Listen, serverArgs(os.Args[1:]), places); err != nil {
-				return err
-			}
+		places, err := disk.UserPlaces("comms-chat-lan")
+		if err != nil {
+			return err
 		}
-		return give(opening, given)
+		return give(opening, given, places)
 	}
 }
 
-// serverArgs are the flags "open" was given, for the server it starts
-// (serving): its command line without "open".
+// give opens ("open") or prints the page's link for given.
+func give(opening bool, given settings, places disk.Places) error {
+	if opening {
+		return page(given, places).Open(context.Background())
+	}
+	link, err := page(given, places).Link()
+	if err != nil {
+		return err
+	}
+	fmt.Println(link)
+	return nil
+}
+
+// serverArgs are the flags "open" was given, for the server it starts:
+// its command line without "open".
 func serverArgs(args []string) []string {
 	for i, arg := range args {
 		if arg == "open" {
@@ -296,66 +294,18 @@ func serverArgs(args []string) []string {
 	return args
 }
 
-// give prints or opens the page's link for given.
-func give(opening bool, given settings) error {
-	if !given.SignIn {
-		address := pageAddress(given.Listen)
-		if !opening {
-			fmt.Println(address)
-			return nil
-		}
-		return openAddress(address)
-	}
-	key, err := launchKey(given.Socket)
-	if err != nil {
-		return err
-	}
-	link, err := httpserver.LaunchLink(key, pageAddress(given.Listen))
-	if err != nil {
-		return err
-	}
-	if !opening {
-		fmt.Println(link)
-		return nil
-	}
-	page, err := writeOpenPage(chat.RuntimeFile(given.Socket, Name+"-open.html"), link)
-	if err != nil {
-		return err
-	}
-	return open.File(page)
-}
+// The tests' hooks: nil, ensure.Daemon and the user's browser.
+var (
+	startServing func(context.Context, ensure.Options) (ensure.Result, error)
+	openBrowser  func(target string) error
+)
 
-// openAddress opens the page's plain address in the default browser; a
-// variable, for tests.
-var openAddress = func(address string) error { return open.URI(address, "http") }
-
-// writeOpenPage writes page, only the user may read it, a page refreshing
-// to link at once.
-func writeOpenPage(page, link string) (string, error) {
-	escaped := strings.NewReplacer("&", "&amp;", `"`, "&quot;", "<", "&lt;", ">", "&gt;").Replace(link)
-	content := "<!doctype html><meta charset=utf-8><meta name=referrer content=no-referrer><meta http-equiv=refresh content=\"0;url=" + escaped + "\"><title>comms-chat-lan</title><a href=\"" + escaped + "\">comms-chat-lan</a>\n"
-	os.Remove(page)
-	file, err := os.OpenFile(page, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return "", err
-	}
-	if _, err := file.WriteString(content); err != nil {
-		file.Close()
-		return "", err
-	}
-	return page, file.Close()
-}
-
-// pageAddress is the page's address for a link, from where the server
-// listens: an address of every interface (0.0.0.0, ::, none) is reached at
-// 127.0.0.1.
-func pageAddress(listen string) string {
-	host, port, err := net.SplitHostPort(listen)
-	if err != nil {
-		return "http://" + listen + "/"
-	}
-	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
-		host = "127.0.0.1"
-	}
-	return "http://" + net.JoinHostPort(host, port) + "/"
+// page is the web UI's page for given: its key and open page beside the
+// socket (chat.RuntimeFile), its locks in places' runtime folder, the server's
+// output in its logs folder.
+func page(given settings, places disk.Places) webui.Page {
+	return webui.Page{Name: Name, Title: "comms-chat-lan", Listen: given.Listen, SignIn: given.SignIn,
+		Runtime: places.Runtime, Logs: places.Logs,
+		Key: chat.RuntimeFile(given.Socket, KeyName), OpenPage: chat.RuntimeFile(given.Socket, Name+"-open.html"),
+		Args: serverArgs(os.Args[1:]), Start: startServing, Browser: openBrowser}
 }
