@@ -378,6 +378,7 @@ and worth the two minutes.
 
 | | |
 |---|---|
+| [guide.md](guide.md) | first steps: starting it, the first things to do, the keys |
 | [docs/protocol.md](docs/protocol.md) | the server's address, the session, enrolment, resuming, ordering, file transfer |
 | [docs/architecture.md](docs/architecture.md) | the five programs, the packages, how to extend it, testing |
 | [docs/security.md](docs/security.md) | what it protects against and what it does not |
