@@ -65,6 +65,12 @@ func DefaultSocket() string {
 	if profile := Profile(); profile != DefaultProfile {
 		dir = filepath.Join(dir, profile)
 	}
+	// a folder where the socket's whole path fits (vfs-source-disk's
+	// SocketFolder, R411: Windows' %TEMP% and macOS' $TMPDIR may be too
+	// deep), the same for clientd and every front end
+	if folder, err := disk.SocketFolder(dir, len("comms-chat-lan-clientd.sock")); err == nil {
+		dir = folder
+	}
 	return filepath.Join(dir, "comms-chat-lan-clientd.sock")
 }
 
