@@ -663,3 +663,7 @@ The owner answered round 2's questions (coordinator's scratchpad, `parity/owner-
 - R179 (the owner approved GoFramework UI and Code, 2026-11-21): nothing to re-record; the app keeps no goldens, and its tests pass with the host's fonts and with GOFRAMEWORK_DESKTOP_UI_SYSTEM_FONTS=0.
 - chatserver db1c6fb: a message filed while a client enrolled reached it twice (the backfill read past the welcome's cursor, and the live fan-out also sent it); the backfill now stops at that cursor. TestAResentMessageIsFiledOnce waits for a second message after the first, so it counts every copy. 27 of 1800 runs doubled under parallel load before, 0 of 1800 after.
 - pretry.py comms-chat-lan: desk PASS (r179-chatlan2, 2026-11-21); w11 last PASS r370-chatlan (2026-11-21), rerun waits for w11's SSH.
+
+## Start at login, 2026-11-26 (the owner: every daemon)
+
+- `comms-chat-lan-clientd install` / `uninstall` added (cmd/comms-chat-lan-clientd/install.go, test beside it): system-service-all/manage at user scope (systemd user unit, launchd agent, Run key, cron @reboot), started now unless one answers. Help is cliflags' final `help` (`--help` is goframework R406). Checked: vet linux/windows/darwin/freebsd, `go test -race` of the package; desk offline (systemd user unit written, enabled, active; removed on uninstall), w11 offline (HKCU Run value written, StartupApproved enabled, the daemon started; value gone and the daemon stopped on uninstall).

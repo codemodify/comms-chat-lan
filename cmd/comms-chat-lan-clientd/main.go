@@ -21,6 +21,8 @@
 //	comms-chat-lan-clientd --server kestrel        # kestrel:47772, for this run
 //	COMMS_CHAT_LAN_SERVER=10.0.0.5:47772 comms-chat-lan-clientd
 //	comms-chat-lan-clientd help
+//	comms-chat-lan-clientd install     # start at every login, as the user's service (and now)
+//	comms-chat-lan-clientd uninstall   # stop starting at login
 //
 // Because it caches, it is useful before it has reached the server: the front
 // ends open, the history is there, and a message composed while the
@@ -67,14 +69,22 @@ type Flags struct {
 }
 
 func main() {
-	err := cliflags.Execute(func() (*cliflags.Command, error) {
-		return &cliflags.Command{Name: Name, Version: chat.Version, Description: "The comms-chat-lan client daemon: the cache and the front ends' socket",
-			Flags: &Flags{}, Handler: serve}, nil
-	})
-	if err != nil {
+	if err := cliflags.Execute(commands); err != nil {
 		fmt.Fprintln(os.Stderr, Name+":", err)
 		os.Exit(1)
 	}
+}
+
+// commands is the daemon's command line: serve, and install and uninstall
+// (install.go).
+func commands() (*cliflags.Command, error) {
+	root := &cliflags.Command{Name: Name, Version: chat.Version, Description: "The comms-chat-lan client daemon: the cache and the front ends' socket",
+		Examples: []string{Name, Name + " --nick sam", Name + " install"},
+		Flags:    &Flags{}, Handler: serve}
+	if err := root.AddCommand(atLoginCommands()...); err != nil {
+		return nil, err
+	}
+	return root, nil
 }
 
 func flagsOf(invocation *cliflags.Invocation) *Flags {

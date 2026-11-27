@@ -238,6 +238,8 @@ comms-chat-lan-clientd --server kestrel        # kestrel:47772 for this run, ove
 comms-chat-lan-clientd --nick sam              # a different name for this run
 comms-chat-lan-clientd --web off               # no WebSocket: no web page
 comms-chat-lan-clientd help                    # every flag
+comms-chat-lan-clientd install                 # start at every login, as your user service (and now)
+comms-chat-lan-clientd uninstall               # stop starting it at login
 comms-chat-lan-client-wui --listen 127.0.0.1:8080   # with clientd --wui 127.0.0.1:8080
 comms-chat-lan-client-gui --light              # the light appearance
 GOFRAMEWORK_DESKTOP_UI_THEME=win95 comms-chat-lan-client-gui   # any desktop-ui theme pack

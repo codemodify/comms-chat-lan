@@ -21,6 +21,8 @@ channel keeps its history.
 Behind them runs `comms-chat-lan-clientd`, the client daemon: it talks to
 the server and keeps your copy of the conversations, and a window starts
 it when it is not running.
+To have it start at every login: `comms-chat-lan-clientd install`
+(`comms-chat-lan-clientd uninstall` undoes it).
 
 ## first things to do
 
