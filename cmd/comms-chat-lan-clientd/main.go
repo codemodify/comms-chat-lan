@@ -49,6 +49,7 @@ import (
 	"goframework.io/cliflags"
 	logconfig "goframework.io/logging-config"
 	httpserver "goframework.io/networking-http-server"
+	"goframework.io/terminal/console"
 )
 
 // Name names the program.
@@ -57,7 +58,7 @@ const Name = "comms-chat-lan-clientd"
 // Flags are the daemon's command line.
 type Flags struct {
 	Profile   string `flagName:"profile" flagDescription:"The profile: ~/.data/comms-chat-lan/<profile>, with a socket and web ports of its own (default: default; COMMS_CHAT_LAN_PROFILE)"`
-	Socket    string `flagName:"socket" flagDescription:"Unix socket to listen on (default: comms-chat-lan-clientd.sock in $XDG_RUNTIME_DIR, in comms-chat-lan-<profile>/ for a profile not default)"`
+	Socket    string `flagName:"socket" flagDescription:"Unix socket to listen on (default: comms-chat-lan-clientd.sock in $XDG_RUNTIME_DIR/comms-chat-lan, in <profile>/ there for a profile not default)"`
 	Data      string `flagName:"data" flagDescription:"Data directory: history, roster, identity (default: ~/.data/comms-chat-lan/<profile>)"`
 	Server    string `flagName:"server" flagDescription:"The server's address (host or host:port), over the one set in Settings › Me, for this run"`
 	Nick      string `flagName:"nick" flagDescription:"Nickname to use, over identity.json, for this run"`
@@ -69,6 +70,7 @@ type Flags struct {
 }
 
 func main() {
+	console.AttachParent() // Windows: no console window at logon, a prompt's when run from one
 	if err := cliflags.Execute(commands); err != nil {
 		fmt.Fprintln(os.Stderr, Name+":", err)
 		os.Exit(1)

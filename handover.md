@@ -12,6 +12,10 @@ left.
 To resume, open `~/go/src/github.com/codemodify/comms-chat-lan` and say:
 *"Read handover.md and carry on with the next step it lists."*
 
+## 2026-11-26: the suite's one layout
+
+- The suite's one layout (the owner, 2026-11-26): clientd's socket (its token and the WUI key beside it) is in R(comms-chat-lan), $XDG_RUNTIME_DIR/comms-chat-lan/, a profile not default in <profile>/ there, no longer at the top of $XDG_RUNTIME_DIR or /tmp (chat.DefaultSocket; runtime files, nothing to move).
+
 ## 2026-11-15: the smoke tests, the pre-try gate (the owner's decision)
 
 **After every change run `go test ./e2e/`** (about 8 s). **Before

@@ -89,8 +89,9 @@ func TestACutShortMoveIsFinished(t *testing.T) {
 	}
 }
 
-// A profile has its own folder, socket and ports; default keeps the old
-// ones; COMMS_CHAT_LAN_HOME names a profile's folder directly.
+// A profile has its own folder, socket and ports, the socket in the
+// app's own runtime folder (bob's in a folder of his in it); default
+// keeps the old ports; COMMS_CHAT_LAN_HOME names a profile's folder directly.
 func TestAProfileHasItsOwnPlaces(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -102,7 +103,7 @@ func TestAProfileHasItsOwnPlaces(t *testing.T) {
 		t.Fatalf("default: %q %s", Profile(), DataDir())
 	}
 	defSock := DefaultSocket()
-	if defSock != filepath.Join(home, "run", "comms-chat-lan-clientd.sock") {
+	if defSock != filepath.Join(home, "run", "comms-chat-lan", "comms-chat-lan-clientd.sock") {
 		t.Fatalf("default socket %s", defSock)
 	}
 	if ws, page := WebPorts(DefaultProfile); ws != 47774 || page != 47775 {
@@ -117,7 +118,7 @@ func TestAProfileHasItsOwnPlaces(t *testing.T) {
 	if DataDir() != filepath.Join(DataRoot(), "bob") {
 		t.Fatalf("bob's data %s", DataDir())
 	}
-	if s := DefaultSocket(); s == defSock || filepath.Dir(s) != filepath.Join(home, "run", "comms-chat-lan-bob") {
+	if s := DefaultSocket(); s == defSock || filepath.Dir(s) != filepath.Join(home, "run", "comms-chat-lan", "bob") {
 		t.Fatalf("bob's socket %s", s)
 	}
 	ws, page := WebPorts("bob")

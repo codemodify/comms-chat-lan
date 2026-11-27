@@ -47,27 +47,25 @@ func DataDir() string {
 }
 
 // DefaultSocket is where comms-chat-lan-clientd listens for front ends:
-// $COMMS_CHAT_LAN_SOCK, else $XDG_RUNTIME_DIR/comms-chat-lan-clientd.sock,
-// else a per-uid path under the temp directory. Another profile than
-// "default" has a folder of its own there, comms-chat-lan-<profile>
-// (-<uid> under the temp directory), so its socket, token and web UI key
-// never meet another profile's.
+// $COMMS_CHAT_LAN_SOCK, else comms-chat-lan-clientd.sock in the app's own
+// runtime folder (vfs-source-disk's UserPlaces("comms-chat-lan").Runtime:
+// $XDG_RUNTIME_DIR/comms-chat-lan, else a per-uid folder in the temp
+// folder), never at the top of $XDG_RUNTIME_DIR (the owner, 2026-11-26).
+// Another profile than "default" has a folder of its own in it, named
+// after the profile, so its socket, token and web UI key never meet
+// another profile's.
 func DefaultSocket() string {
 	if p := strings.TrimSpace(os.Getenv(EnvSock)); p != "" {
 		return p
 	}
-	profile := Profile()
-	if dir := strings.TrimSpace(os.Getenv("XDG_RUNTIME_DIR")); dir != "" {
-		if profile != DefaultProfile {
-			return filepath.Join(dir, "comms-chat-lan-"+profile, "comms-chat-lan-clientd.sock")
-		}
-		return filepath.Join(dir, "comms-chat-lan-clientd.sock")
+	dir := filepath.Join(os.TempDir(), "comms-chat-lan-"+strconv.Itoa(os.Getuid()))
+	if places, err := disk.UserPlaces("comms-chat-lan"); err == nil {
+		dir = places.Runtime
 	}
-	uid := strconv.Itoa(os.Getuid())
-	if profile != DefaultProfile {
-		return filepath.Join(os.TempDir(), "comms-chat-lan-"+profile+"-"+uid, "comms-chat-lan-clientd.sock")
+	if profile := Profile(); profile != DefaultProfile {
+		dir = filepath.Join(dir, profile)
 	}
-	return filepath.Join(os.TempDir(), "comms-chat-lan-clientd-"+uid+".sock")
+	return filepath.Join(dir, "comms-chat-lan-clientd.sock")
 }
 
 // RuntimeFile is the file name beside socket (DefaultSocket's, when it is

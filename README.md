@@ -119,8 +119,9 @@ preferences, the key and the pins, the cursor) is in a profile folder,
 `~/.data/comms-chat-lan/<profile>`; the first start makes `default`. Choose
 one with `--profile <name>` (clientd and the three front ends) or
 `COMMS_CHAT_LAN_PROFILE`, which a front end passes to the clientd it
-starts. Each profile has its own clientd socket (`$XDG_RUNTIME_DIR/
-comms-chat-lan-<profile>/` for one not `default`) and its own web ports
+starts. Each profile has its own clientd socket (in the app's runtime
+folder, `$XDG_RUNTIME_DIR/comms-chat-lan/`, and in `<profile>/` there for
+one not `default`) and its own web ports
 (47774 and 47775 for `default`, a pair from 49152 up for another), so two
 run side by side:
 

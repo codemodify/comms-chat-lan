@@ -95,7 +95,7 @@ type person struct {
 func newPerson(t *testing.T, nick string, places *apptest.Places) *person {
 	made := &person{nick: nick, places: places, web: apptest.Address(t), wui: apptest.Address(t)}
 	// the profile's own socket, where clientd and the UIs find it by --profile
-	made.socket = filepath.Join(places.Runtime, "comms-chat-lan-"+nick, "comms-chat-lan-clientd.sock")
+	made.socket = filepath.Join(places.Runtime, "comms-chat-lan", nick, "comms-chat-lan-clientd.sock")
 	os.MkdirAll(filepath.Join(places.Home, "Downloads"), 0o700)
 	return made
 }
@@ -164,7 +164,7 @@ func TestSmoke(t *testing.T) {
 		os.WriteFile(filepath.Join(root, "identity.json"), []byte(`{"id":"0123456789abcdef0123456789abcdef","nick":"carol"}`), 0o600)
 		os.WriteFile(filepath.Join(root, "history", "room_x.ndjson"), []byte("{}\n"), 0o600)
 		carol := apptest.Start(t, clientdBinary, apptest.Options{Env: old.Environ(), Args: []string{"--server", server, "--web", "off"}})
-		client, err := chatclient.DialWait(filepath.Join(old.Runtime, "comms-chat-lan-clientd.sock"), 10*time.Second)
+		client, err := chatclient.DialWait(filepath.Join(old.Runtime, "comms-chat-lan", "comms-chat-lan-clientd.sock"), 10*time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}
