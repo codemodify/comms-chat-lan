@@ -40,8 +40,14 @@ EOF
 		case ",$flags," in *,windowsgui,*) [ "$os" = windows ] && ldflags="$ldflags -H windowsgui" ;; esac
 		cgo=0
 		case ",$flags," in *,cgo,*) cgo=1 ;; esac
+		# FreeBSD and NetBSD: the GPU (goframework's graphics-paint2d-gpu-gles,
+		# through system-native-dl) needs the C library's environ exported,
+		# which these two flags allow (R426); a program that does not import
+		# system-native-dl (all but the GUIs) is built the same with them.
+		alltags=$tags gcflags=""
+		case $os in freebsd|netbsd) alltags=${tags:+$tags,}dl_std gcflags=-gcflags=goframework.io/system-native-dl=-std ;; esac
 		echo "build-all.sh: $os/$arch $name"
-		if ! (cd "$dir" && CGO_ENABLED=$cgo GOOS=$os GOARCH=$arch go build -tags "$tags" -ldflags "$ldflags" -o "$out/$name$ext" "$package"); then
+		if ! (cd "$dir" && CGO_ENABLED=$cgo GOOS=$os GOARCH=$arch go build -tags "$alltags" $gcflags -ldflags "$ldflags" -o "$out/$name$ext" "$package"); then
 			failed="$failed $os/$arch:$name"
 		fi
 	done
