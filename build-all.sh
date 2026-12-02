@@ -18,6 +18,11 @@ cd "$(dirname "$0")"
 here=$(pwd)
 platforms=${PLATFORMS:-"linux/amd64 linux/arm64 windows/amd64 windows/arm64 freebsd/amd64 darwin/amd64 darwin/arm64"}
 export GOPROXY="${GOPROXY:-off}" GOFLAGS="${GOFLAGS:+$GOFLAGS }-trimpath"
+# The version (the owner, 2026-12-02: every app's is its release's date,
+# yyyy.mm.dd): VERSION, set here into each program's version variable,
+# the one place; "dev" without it. VERSION=2026.12.02 ./build-all.sh
+VERSION=${VERSION:-dev}
+xversion="-X main.Version=$VERSION -X github.com/codemodify/comms-chat-lan/chat.Version=$VERSION"
 programs='
 .|comms-chat-lan-server|./cmd/comms-chat-lan-server||
 .|comms-chat-lan-clientd|./cmd/comms-chat-lan-clientd||windowsgui
@@ -36,7 +41,7 @@ for platform in $platforms; do
 		IFS='|' read -r dir name package tags flags <<EOF
 $line
 EOF
-		ldflags="-s -w"
+		ldflags="-s -w $xversion"
 		case ",$flags," in *,windowsgui,*) [ "$os" = windows ] && ldflags="$ldflags -H windowsgui" ;; esac
 		cgo=0
 		case ",$flags," in *,cgo,*) cgo=1 ;; esac

@@ -18,7 +18,7 @@ import (
 // daemons print and report (Status), and what the front ends' -version
 // prints. A release may set it with
 // -ldflags "-X github.com/codemodify/comms-chat-lan/chat.Version=...".
-var Version = "0.0.1"
+var Version = "dev" // the release's date (yyyy.mm.dd), set by build-all.sh's VERSION
 
 // PeerID identifies one person's comms-chat-lan client. It is 16 random
 // bytes, hex-encoded, generated on first run and kept in identity.json.
